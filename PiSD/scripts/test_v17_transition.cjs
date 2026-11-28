@@ -47,6 +47,19 @@ async function main() {
   late.resolve(response({ok:true}));
   await assert.rejects(lateCommand,/Stale command acknowledgement/);
   assert.deepEqual(releases,[token]);
-  console.log("V17 transition: acknowledgement, pending drain, duplicate navigation, refusal, retry, unknown-outcome and late-success checks passed");
+  const renewed=[];
+  const renewer=create({fenced:true,fetchImpl:async(path,options)=>{
+    if(path==="/api/v17/authority/claim")return response({ok:true,authority_token:token});
+    if(path==="/api/control/heartbeat"){renewed.push(options.headers);return response({ok:true});}
+    if(path==="/api/v17/authority/release")return response({ok:true});
+    throw Error(path);
+  },disarm:()=>{},status:()=>{},navigate:()=>{}});
+  await assert.rejects(renewer.request("/api/control/heartbeat",{method:"POST"}),/current driving authority/);
+  assert(await renewer.claim());
+  await renewer.request("/api/control/heartbeat",{method:"POST",body:'{"lease_id":"fixture"}'});
+  assert.deepEqual(renewed,[{"X-PiSD-V17":"1","X-PiSD-Authority":token}]);
+  renewer.abandon();
+  await assert.rejects(renewer.request("/api/control/heartbeat",{method:"POST"}),/current driving authority/);
+  console.log("V17 transition: acknowledgement, pending drain, duplicate navigation, refusal, retry, unknown-outcome, late-success and scoped-renewal checks passed");
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});

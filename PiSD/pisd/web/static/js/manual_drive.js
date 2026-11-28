@@ -189,6 +189,7 @@
   let keyboardLoopHandle = 0;
   let keyboardLastFrameAt = 0;
   const manualLease = window.PiSDManualLease.create({
+    fetchImpl: (path, options) => window.PiSDV17Transition?.request(path, options) ?? fetch(path, options),
     active: () => !document.hidden && Boolean(arm?.checked) && (dragging || manualDriveActive),
     onLost: () => { void resetKeyboardControl('manual-lease-lost'); },
   });

@@ -27,14 +27,20 @@ def capture_v17_authority(browser,runtime,origin,output,revision):
         assert post("/api/control/stop").ok
         token=claim()
         assert post("/api/control/manual",{"throttle":.2}).status==409
-        assert send(token,2).ok
+        movement=send(token,2)
+        assert movement.ok
+        lease=movement.json()["manual_lease_id"]
+        assert post("/api/control/heartbeat",{"lease_id":lease}).status==409
+        assert post("/api/control/heartbeat",{"lease_id":lease},{"X-PiSD-V17":"1","X-PiSD-Authority":token}).ok
+        report["checks"].append({"case":"owner_bound_manual_renewal","legacy_status":409,"owner_status":200})
         m=runtime.status()["engine"]["motor"]
         assert m["left_intended"]>0 and m["right_intended"]>0,m
         assert send(token,1).status==409 and send(token,2).status==409
         report["checks"].append({"case":"exclusive_sequence","virtual_output":[m["left_intended"],m["right_intended"]]})
         assert post("/api/control/stop").ok
         assert send(token,3).status==409
-        report["checks"].append({"case":"stale_after_stop","output":neutral()})
+        assert post("/api/control/heartbeat",{"lease_id":lease},{"X-PiSD-V17":"1","X-PiSD-Authority":token}).status==409
+        report["checks"].append({"case":"stale_after_stop","output":neutral(),"stale_renewal_status":409})
         fresh=claim()
         assert fresh!=token and send(token,4).status==409 and send(fresh,1).ok
         deadline=time.monotonic()+3

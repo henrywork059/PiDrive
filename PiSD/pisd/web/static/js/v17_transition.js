@@ -62,6 +62,21 @@
     }
     const pending = new Set();
     function request(path, options = {}) {
+      if (fenced && path === "/api/control/heartbeat" && String(options.method || "GET").toUpperCase() === "POST") {
+        if (locked || !token) return Promise.reject(new Error("Manual renewal requires current driving authority."));
+        const stamp = generation;
+        const current = token;
+        return Promise.resolve().then(() => fetchImpl(path, {
+          ...options, headers: {...options.headers, "X-PiSD-V17":"1","X-PiSD-Authority":current}
+        })).then(response => {
+          if (stamp !== generation) throw new Error("Stale manual renewal ignored.");
+          if (!response.ok) loseAuthority("Manual lease renewal refused; fresh input required.");
+          return response;
+        }, error => {
+          if (stamp === generation) loseAuthority("Manual renewal feedback lost; output state unknown.");
+          throw error;
+        });
+      }
       const tracked = String(options.method || "GET").toUpperCase() === "POST" && motion.has(path);
       if (fenced && String(options.method || "GET").toUpperCase() === "POST" &&
           ["/api/control/stop","/api/ai/stop","/api/camera/stop"].includes(path)) {

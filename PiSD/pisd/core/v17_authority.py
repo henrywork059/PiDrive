@@ -145,7 +145,7 @@ def install_authority_fence(app, motor, ai):
 
     fence = AuthorityFence(motor, ai)
     app.config["pisd_authority_fence"] = fence
-    protected = {"/api/control/manual", "/api/ai/start", "/api/ai/manual-correction",
+    protected = {"/api/control/manual", "/api/control/heartbeat", "/api/ai/start", "/api/ai/manual-correction",
                  "/api/motor/test-channel", "/api/motor/tune-run", "/api/motor/apply",
                  "/api/settings/apply", "/api/settings/reset", "/api/camera/apply",
                  "/api/ai/load-model", "/api/ai/delete-model", "/api/safety/rearm"}
@@ -205,6 +205,16 @@ def install_authority_fence(app, motor, ai):
         token = request.headers.get("X-PiSD-Authority")
         preview = path == "/api/ai/start" and str(data.get("mode","preview")).strip().lower() != "drive"
         zero_correction = path == "/api/ai/manual-correction" and all(abs(clamp_float(data.get(k,0),-1,1,0))<=1e-6 for k in ("steering","throttle"))
+        if path == "/api/control/heartbeat":
+            # Heartbeat already has the independent MotorService lease ID.
+            # Do not consume motion sequence numbers for renewals: a renewal
+            # must not supersede a queued fresh input or an AI start ticket.
+            # An expired/foreign V17 owner cannot renew even a valid lease ID.
+            if marked and not fence._valid_token(token):
+                return denied("Driving authority expired or revoked.")
+            if not marked and fence.token is not None:
+                return denied("V17 owner required for manual lease renewal.")
+            return None
         if marked:
             if token is None and fence.token is None and (preview or zero_correction):
                 pass  # unarmed preview/zero correction never authorizes motion
@@ -223,6 +233,10 @@ def install_authority_fence(app, motor, ai):
                     fence.manual_used = True
         elif fence.token is not None:
             return denied("V17 authority is active; STOP before using another controller.")
+        elif path == "/api/control/manual":
+            # New manual intent supersedes any previously admitted legacy AI
+            # start still preparing a model. Keep legacy API body/lease contract.
+            fence._invalidate()
         # Timed legacy tests must not hold the fence lock while sleeping.
         # Keep claims excluded until they finish; STOP still works.
         if path in long_legacy or path == "/api/ai/start":

@@ -123,6 +123,30 @@ class AuthorityTests(unittest.TestCase):
         self.assertFalse(self.ai.status()["manual_correction"]["active"])
         self.assertEqual(self.ai.status()["manual_correction"]["throttle"],0)
 
+    def test_manual_renewal_requires_current_authority(self):
+        token=self.claim()
+        result=self.send(token,1)
+        self.assertEqual(result.status_code,200)
+        lease=result.get_json()["manual_lease_id"]
+        self.assertTrue(lease)
+        for headers in ({}, {"X-PiSD-V17":"1","X-PiSD-Authority":"a"*64}):
+            self.assertEqual(self.client.post("/api/control/heartbeat",json={"lease_id":lease},headers=headers).status_code,409)
+        self.assertEqual(self.client.post("/api/control/heartbeat",json={"lease_id":lease},headers={"X-PiSD-V17":"1","X-PiSD-Authority":token}).status_code,200)
+        self.assertEqual(self.fence.sequence,1)
+        self.client.post("/api/control/stop",json={})
+        self.assertEqual(self.client.post("/api/control/heartbeat",json={"lease_id":lease},headers={"X-PiSD-V17":"1","X-PiSD-Authority":token}).status_code,409)
+        classic=self.client.post("/api/control/manual",json={"throttle":.2})
+        self.assertEqual(classic.status_code,200)
+        self.assertEqual(self.client.post("/api/control/heartbeat",json={"lease_id":classic.get_json()["manual_lease_id"]}).status_code,200)
+
+    def test_manual_supersedes_preparing_legacy_ai_start(self):
+        with self.fence.lock:
+            ticket=(self.fence.epoch,self.fence.sequence,None)
+        self.assertEqual(self.client.post("/api/control/manual",json={"throttle":.2}).status_code,200)
+        with self.fence.start_guard(ticket) as permitted:
+            self.assertFalse(permitted)
+        self.assertGreater(self.motor.last_left,0)
+
     def test_failed_neutral_claim(self):
         with patch.object(self.motor.left,"stop",return_value=False):
             r=self.client.post("/api/v17/authority/claim",json={"safety_ack":True,"enable_motor_output":True})

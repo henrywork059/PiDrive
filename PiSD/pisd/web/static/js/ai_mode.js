@@ -970,6 +970,7 @@
   }
 
   const manualLease = window.PiSDManualLease.create({
+    fetchImpl: (path, options) => window.PiSDV17Transition?.request(path, options) ?? fetch(path, options),
     active: () => !document.hidden && fullManualOutputEnabled() && (manualDrivePanelActive() || aiAssistPanelActive()),
     onLost: () => { if (manualDrivePanelActive()) void stopFullManualDrive('manual-lease-lost'); else if (aiAssistPanelActive()) void stopAssistDrive('assist-lease-lost'); },
   });
