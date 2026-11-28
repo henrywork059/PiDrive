@@ -72,7 +72,7 @@ test("actual Manual recording handler never reports success on HTTP or payload r
       const notices=[],requests=[],states=[],gate=globalThis.PiSDRecordingReader.createRecordingGate();
       let refresh=0, folders=0;
       const ctx=vm.createContext({
-        recordingGate:gate, recordingRunning:stopping, DEFAULTS:{recording_fps:6},
+        recordingGate:gate, recordingRunning:stopping, v17Capture:null, DEFAULTS:{recording_fps:6},
         readRuntimeLocal:()=>({}), overlaySettingsForRecording:()=>({}),
         api:async(method,path)=>{requests.push([method,path]);return {response:{ok:httpOk},payload};},
         renderRecording:value=>states.push(value), isOk:code=>String(code).startsWith("PISD-OK"),

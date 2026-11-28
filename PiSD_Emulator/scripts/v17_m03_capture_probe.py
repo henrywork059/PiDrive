@@ -11,7 +11,7 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
     output=Path(output)
     report={'revision':revision,'hardware_enabled':False,'checks':[]}
     assert runtime.status()['hardware_enabled'] is False
-    ctx=browser.new_context(viewport={'width':1440,'height':900})
+    ctx=browser.new_context(viewport={'width':1440,'height':900},accept_downloads=True)
     page=ctx.new_page()
     errors=[]; page.on('pageerror',lambda e:errors.append(str(e)))
     api=ctx.request
@@ -33,7 +33,7 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
         page.locator('#mdrvRecordToggle').click()
         expect(page.locator('#mdrvRecordingIndicator')).to_have_attribute('data-v17-capture-state','active',timeout=15000)
         state=status();sid=state['active_session']['session_id']
-        page.wait_for_function("document.querySelector('#mdrvRecordingIndicator').textContent !== 'REC 00:00'",timeout=15000)
+        page.wait_for_function("/REC [0-9]+:[0-9]{2}/.test(document.querySelector('#mdrvRecordingIndicator').textContent) && document.querySelector('#mdrvRecordingIndicator').textContent !== 'REC 00:00'",timeout=15000)
         report['checks'].append({'case':'manual_start','session_id':sid,**screenshot('v17-m03-manual.png')})
         # A lost read cannot retain a confirmed active indicator; no new mutation.
         def lost(route): route.abort()
@@ -75,6 +75,37 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
                 assert row['steering']==0 and row['throttle']==0
                 with Image.open(io.BytesIO(z.read(prefix+'/'+row['frame']))) as im: im.verify()
         report['checks'].append({'case':'finalised_zip','frames':len(rows),'file':p.name,'sha256':hashlib.sha256(data).hexdigest()})
+        # Exercise the existing saved-data UI, not merely the download API.
+        page.locator('#aiFileKind').select_option('recording')
+        page.locator('#aiRefreshFiles').click()
+        expect(page.locator('#aiFileSelect option[value="'+item['id']+'"]')).to_have_count(1,timeout=15000)
+        page.locator('#aiFileSelect').select_option(item['id'])
+        expect(page.locator('#aiDownloadZip')).to_be_enabled()
+        with page.expect_download(timeout=15000) as event:
+            page.locator('#aiDownloadZip').click()
+        downloaded=output/'v17-m03-browser-download.zip'
+        event.value.save_as(str(downloaded))
+        with zipfile.ZipFile(downloaded) as a, zipfile.ZipFile(io.BytesIO(data)) as b:
+            assert a.testzip() is None
+            assert {n:hashlib.sha256(a.read(n)).hexdigest() for n in a.namelist()}=={n:hashlib.sha256(b.read(n)).hexdigest() for n in b.namelist()}
+        page.locator('#aiFileKind').select_option('snapshot')
+        page.locator('#aiSaveSnapshot').click()
+        expect(page.locator('#aiRecordingNotice')).to_contain_text('Snapshot saved:',timeout=15000)
+        expect(page.locator('#aiFileSelect option').first).not_to_have_attribute('value','',timeout=15000)
+        page.locator('#aiFileKind').select_option('recording')
+        page.locator('#aiFileSelect').select_option(item['id'])
+        expect(page.locator('#aiDeleteFolder')).to_be_enabled()
+        page.locator('#aiDeleteFolder').click()
+        confirm=page.get_by_role('group',name='Confirm destructive action')
+        expect(confirm).to_contain_text(item['id'])
+        confirm.get_by_role('button',name='Cancel').click()
+        assert any(x['id']==item['id'] for x in api.get(origin+'/api/recording/items').json()['collections']['recordings'])
+        page.locator('#aiDeleteFolder').click()
+        with page.expect_response(lambda r:r.request.method=='POST' and r.url.endswith('/api/recording/delete')) as response:
+            confirm.get_by_role('button',name='Delete permanently').click()
+        assert response.value.ok and response.value.json()['ok']
+        expect(page.locator('#aiFileSelect option[value="'+item['id']+'"]')).to_have_count(0,timeout=15000)
+        report['checks'].append({'case':'saved_data_ui_download_filter_cancel_confirm_delete','file':downloaded.name,'sha256':hashlib.sha256(downloaded.read_bytes()).hexdigest()})
         neutral(); assert not errors,errors
     finally:
         try:

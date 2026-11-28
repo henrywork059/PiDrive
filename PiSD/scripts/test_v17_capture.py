@@ -1,5 +1,7 @@
 """M03: real JPEG/JSONL/ZIP writer, current trainer loader and finalisation."""
 import io
+import subprocess
+import numpy as np
 import json
 import sys
 import tempfile
@@ -102,7 +104,8 @@ class CaptureTests(unittest.TestCase):
         names=list_sessions(copied)
         df=load_records_dataframe(copied,names)
         self.assertEqual(len(df),len(rows))
-        self.assertEqual(sorted(zip(df.steering,df.throttle)),sorted((x['steering'],x['throttle']) for x in rows))
+        self.assertEqual(sorted(zip(df.steering,df.throttle)),
+                         sorted((float(np.float32(x['steering'])),float(np.float32(x['throttle']))) for x in rows))
         self.assertTrue(all(Path(p).is_file() for p in df.abs_image))
     def test_failed_finalisation_preserved_and_retry_does_not_reopen(self):
         r=self.svc.start(self.cam,self.motor,command_source='v17_actual_command')
@@ -118,4 +121,49 @@ class CaptureTests(unittest.TestCase):
             self.assertFalse(self.svc.start(self.cam,self.motor)['ok'])
         self.assertTrue(self.svc.stop()['ok'])
         self.assertFalse(self.svc.status()['finalising'])
+    def test_process_exit_and_explicit_offline_recovery(self):
+        # Run the actual writer in a separate process, kill without close,
+        # then reopen the recording root. Never fake labels or auto-rearm.
+        child = subprocess.Popen([sys.executable,'-c',"""
+import sys,time
+from pathlib import Path
+sys.path.insert(0,str(Path(sys.argv[2]).parent))
+from test_v17_capture import Camera,Motor,RecordingService,prediction
+svc=RecordingService(Path(sys.argv[1]))
+assert svc.start(Camera(),Motor(),fps=20,command_source='v17_actual_command',ai_status_provider=prediction)['ok']
+while svc.status()['frame_count']<3: time.sleep(.02)
+print('READY',flush=True)
+time.sleep(60)
+""",str(self.root),__file__],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+        try:
+            # Bounded process lifetime, independent of stdout buffering.
+            deadline=time.monotonic()+10
+            session=None
+            while time.monotonic()<deadline:
+                folders=list((self.root/'recordings').glob('*/*/manifest.json'))
+                if folders:
+                    m=json.loads(folders[0].read_text())
+                    if m.get('frame_count',0)>=3:
+                        session=folders[0].parent
+                        break
+                if child.poll() is not None: self.fail(child.communicate()[1])
+                time.sleep(.025)
+            self.assertIsNotNone(session)
+        finally:
+            child.kill(); child.communicate(timeout=5)
+        from pisd.services.recording_recovery import inspect_session,recover_session
+        reopened=RecordingService(self.root)
+        try:
+            self.assertFalse(reopened.status()['running'])
+            self.assertEqual(reopened.status()['active_session'],{})
+            self.assertTrue(inspect_session(session)['needs_attention'])
+            before=(session/'labels.jsonl').read_bytes()
+            with self.assertRaises(RuntimeError): recover_session(session)
+            report=recover_session(session,confirm_offline=True)
+            self.assertTrue(report['repaired'],report)
+            self.assertFalse(json.loads((session/'manifest.json').read_text())['running'])
+            self.assertTrue((session/'labels.jsonl').read_bytes().startswith(before))
+            self.assertGreaterEqual(len(load_records_dataframe(self.root/'recordings',list_sessions(self.root/'recordings'))),3)
+        finally: reopened.close()
+
 if __name__=='__main__': unittest.main()

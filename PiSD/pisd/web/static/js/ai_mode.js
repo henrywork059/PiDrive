@@ -1462,8 +1462,9 @@
     v17Capture?.begin('snapshot');
     try {
       await api('/api/camera/start', { method: 'POST', body: {} }).catch(() => null);
-      const data = await api('/api/recording/capture', { method: 'POST', body: { label: 'ai_mode_capture', command_source: v17Capture ? 'v17_actual_command' : 'ai_safe_command' } });
-      if (data.ok !== true || (v17Capture && !(data.record?.frame_id && data.record?.relative_file))) throw new Error('Recording acknowledgement missing.');
+      const data = await api('/api/recording/capture', { method: 'POST', body: { label: 'ai_mode_capture', command_source: 'ai_safe_command', ...(v17Capture ? {command_source:'v17_actual_command'} : {}) } });
+      if (data.ok !== true) throw new Error('Recording acknowledgement missing.');
+      if (v17Capture && !(data.record?.frame_id && data.record?.relative_file)) throw new Error('Capture file identity missing.');
       renderRecording(data.recording || {});
       if (els.aiPreviewCaption) {
         const livePreviewActive = els.aiPreviewFrame?.dataset.previewMode === 'live' || String(els.aiPreviewImage?.src || '').includes('/video_feed');
@@ -1501,7 +1502,7 @@
       } else {
         await api('/api/camera/start', { method: 'POST', body: {} }).catch(() => null);
         const fps = clamp(Number(els.aiUpdateHz?.value || 20), 0.2, 30, 20);
-        const data = await api('/api/recording/start', { method: 'POST', body: { label: 'ai_mode', fps, command_source: v17Capture ? 'v17_actual_command' : 'ai_safe_command' } });
+        const data = await api('/api/recording/start', { method: 'POST', body: { label: 'ai_mode', fps, command_source: 'ai_safe_command', ...(v17Capture ? {command_source:'v17_actual_command'} : {}) } });
         if (data.ok !== true) throw new Error('Recording acknowledgement missing.');
         renderRecording(data.recording || {});
         if (v17Capture && v17Capture.phase() !== 'active') throw new Error('Active recording session not confirmed.');

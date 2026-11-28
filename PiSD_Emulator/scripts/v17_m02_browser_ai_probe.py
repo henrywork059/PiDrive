@@ -3,6 +3,9 @@
 All movement is virtual. Never save authority credentials in reports.
 """
 import hashlib
+import io
+import zipfile
+from PIL import Image
 import json
 import time
 from pathlib import Path
@@ -16,6 +19,10 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
     target=Path(evidence)/"v17-m02-browser-authority.json"
     services=runtime._app.config["pisd_services"]
     ai,motor,camera=(services[k] for k in ("ai_drive","motor","camera"))
+    def recording_status():
+        r=page.request.get(origin+"/api/recording/status"); assert r.ok
+        return r.json()["recording"]
+    m03_sid=None
     assert motor.hardware_enabled is False
     arm=page.locator("#aiEnableMotor")
     pad=page.locator("#aiManualDrivePad")
@@ -52,8 +59,14 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
         page.locator("#aiLive").click()
         expect(page.locator("#aiPreviewFrame")).to_have_attribute("data-preview-mode","live")
         page.locator("#aiManualDriveTab").click()
+        # Begin capture before explicit AI authority, keep one session through takeover.
+        expect(page.locator("#aiRecordingState")).to_have_attribute("data-v17-capture-state","off")
+        page.locator("#aiRecordToggle").click()
+        expect(page.locator("#aiRecordingState")).to_have_attribute("data-v17-capture-state","active",timeout=15000)
+        m03_sid=recording_status()["active_session"]["session_id"]
         raw=drive()
         assert abs(raw["throttle"]-.8)<1e-4,raw
+        wait(lambda: recording_status()["last_saved_record"].get("motor_state",{}).get("last_command",{}).get("control_source")=="ai")
         shot("ai-drive")
         # Actual keyboard takeover request must stop AI, but not apply itself.
         pad.focus()
@@ -79,6 +92,8 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
         snapshot=runtime.status()["engine"]["motor"]
         record("held_input_rejected_fresh_accepted",manual_status=accepted.value.status,
                virtual_output=[snapshot["left_intended"],snapshot["right_intended"]])
+        wait(lambda: recording_status()["last_saved_record"].get("motor_state",{}).get("last_command",{}).get("control_source")=="manual")
+        assert recording_status()["active_session"]["session_id"]==m03_sid
         shot("manual-takeover")
         # Settings pause while actual manual motion owns motors.
         page.locator("#aiWorkflowSettingsOpen").click()
@@ -91,6 +106,35 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
         expect(arm).to_be_enabled()
         quiet()
         record("settings_pause",neutral=True,auto_resume=False)
+        wait(lambda: recording_status()["last_saved_record"].get("motor_state",{}).get("last_command",{}).get("control_source")=="stopped")
+        assert recording_status()["active_session"]["session_id"]==m03_sid
+        page.locator("#aiRecordToggle").click()
+        expect(page.locator("#aiRecordingState")).to_have_attribute("data-v17-capture-state","off",timeout=15000)
+        assert not recording_status()["active_session"]
+        items=page.request.get(origin+"/api/recording/items").json()["collections"]["recordings"]
+        item=next(x for x in items if x["id"].endswith(m03_sid))
+        download=page.request.get(origin+"/api/recording/download.zip",params={"kind":"recording","id":item["id"]})
+        assert download.ok
+        data=download.body(); dest=Path(evidence)/"v17-m03-active-ai-recording.zip"; dest.write_bytes(data)
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            assert z.testzip() is None
+            manifest=json.loads(z.read(next(n for n in z.namelist() if n.endswith("/manifest.json"))))
+            rn=next(n for n in z.namelist() if n.endswith("/records.jsonl")); prefix=rn.rsplit("/",1)[0]
+            records=[json.loads(x) for x in z.read(rn).splitlines()]
+            labels=[json.loads(x) for x in z.read(prefix+"/labels.jsonl").splitlines()]
+            assert len(records)==len(labels)==manifest["frame_count"] and not manifest["running"]
+            sources=set()
+            for row,label in zip(records,labels):
+                cmd=row["motor_state"]["last_command"]
+                sources.add(cmd.get("control_source"))
+                assert label["control_label_source"]=="manual_command"
+                assert (label["steering"],label["throttle"])==(cmd.get("steering",0),cmd.get("throttle",0))
+                assert row["session_id"]==m03_sid and label["session_id"]==m03_sid
+                with Image.open(io.BytesIO(z.read(prefix+"/"+label["frame"]))) as im: im.verify()
+            assert {"ai","manual","stopped"}<=sources,sources
+            assert any(r["ai_output"].get("raw",{}).get("throttle",0)>.7 for r in records)
+        (Path(evidence)/"v17-m03-active-ai.json").write_text(json.dumps({"revision":revision,"hardware_enabled":False,"session_id":m03_sid,"frames":len(labels),"sources":sorted(str(x) for x in sources),"zip_sha256":hashlib.sha256(data).hexdigest(),"zip_file":dest.name},indent=2),encoding="utf-8")
+        m03_sid=None
         # Hold a real browser motion HTTP request until STOP revokes its token.
         arm_fresh()
         delayed=[]
@@ -148,4 +192,5 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
         # Existing server STOP and restoration, including exceptional exit.
         controller.post("/api/scenarios/camera-fault",base_url=control_origin,json={"active":False})
         page.request.post(origin+"/api/control/stop",data={})
+        if m03_sid is not None: page.request.post(origin+"/api/recording/stop",data={})
         target.write_text(json.dumps(report,indent=2),encoding="utf-8")
