@@ -53,6 +53,7 @@
   let readinessOffline = false;
   function renderOperatingReadiness(status = lastReadinessStatus, offline = readinessOffline) {
     readinessOffline = offline;
+    window.PiSDV17CapturePlacement?.observeMotor(status, offline);
     const readiness = window.PiSDOperatingReadiness.projectReadiness(status, {
       screen: 'ai',
       confirmed: Boolean(els.aiEnableMotor?.checked),

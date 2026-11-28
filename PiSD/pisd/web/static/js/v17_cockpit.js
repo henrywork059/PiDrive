@@ -26,6 +26,72 @@
   readiness.setAttribute("aria-live", "polite");
   readiness.append(reason);
   panel.prepend(readiness);
+
+  // M03: move the original controls, never clone or rebind an action.
+  // Keep the camera image and its overlay as the original siblings.
+  const record = byId(manual ? "mdrvRecordToggle" : "aiRecordToggle");
+  const snapshot = byId(manual ? "mdrvCaptureFrame" : "aiSaveSnapshot");
+  const indicator = byId(manual ? "mdrvRecordingIndicator" : "aiRecordingState");
+  const predict = manual ? null : byId("aiPredictOnce");
+  let placeCapture = () => {};
+  let captureObserver = null;
+  if (record && snapshot && indicator) {
+    const dock = document.createElement("div");
+    dock.className = "v17-capture-dock";
+    dock.setAttribute("role","group");
+    dock.setAttribute("aria-label","Capture controls");
+    const buttons = document.createElement("div");
+    buttons.className = "v17-capture-actions";
+    buttons.append(record,snapshot);
+    if (predict) {
+      predict.classList.add("v17-capture-button","v17-predict-button");
+      predict.setAttribute("aria-label","Predict once");
+      predict.title = "Predict once (does not authorize motors)";
+      buttons.append(predict);
+    }
+    const readout = document.createElement("div");
+    readout.className = "v17-capture-readout";
+    readout.setAttribute("aria-label","Last confirmed motor command, not measured motion");
+    const makeValue = (name) => {
+      const line = document.createElement("span");
+      line.append(name + " ");
+      const value = document.createElement("strong");
+      value.textContent = "—";
+      line.append(value); readout.append(line);
+      return value;
+    };
+    const steer = makeValue("S"), throttle = makeValue("T");
+    dock.append(buttons,readout);
+    indicator.classList.add("v17-capture-indicator");
+    indicator.setAttribute("role","status");
+    const format = value => typeof value === "number" && Number.isFinite(value) && Math.abs(value)<=1 ?
+      (value>=0?"+":"") + value.toFixed(2) : "—";
+    window.PiSDV17CapturePlacement = {
+      observeMotor(status, offline) {
+        const command = offline ? null : status?.motor?.last_command;
+        const a=format(command?.steering), b=format(command?.throttle);
+        if (steer.textContent!==a) steer.textContent=a;
+        if (throttle.textContent!==b) throttle.textContent=b;
+      }
+    };
+    // Small images cannot safely fit three 44px buttons and the existing
+    // guide/readouts. Use an immediately adjacent rail at those sizes.
+    // Moving the same elements retains their IDs/listeners and state.
+    placeCapture = () => {
+      const r = frame.getBoundingClientRect();
+      const placement = r.width>=700 && r.height>=340 ? "overlay" : "rail";
+      if (frame.dataset.v17CapturePlacement===placement) return;
+      const focused = document.activeElement;
+      const keepFocus = dock.contains(focused) || indicator.contains(focused);
+      frame.dataset.v17CapturePlacement = placement;
+      if (placement==="overlay") frame.append(dock,indicator);
+      else { frame.after(dock); dock.append(indicator); }
+      if (keepFocus && focused?.isConnected) focused.focus({preventScroll:true});
+    };
+    placeCapture();
+    captureObserver = new ResizeObserver(placeCapture);
+    captureObserver.observe(frame);
+  }
   const classicToggle = byId("drivingCockpitToggle");
   if (classicToggle) classicToggle.hidden = true; // reversible via Classic layout
   const nav = byId("v17ModeNav");
@@ -101,13 +167,14 @@
   measure();
   const observer = new ResizeObserver(measure);
   observer.observe(header);
-  window.addEventListener("pagehide", () => observer.disconnect());
+  window.addEventListener("pagehide", () => { observer.disconnect(); captureObserver?.disconnect(); });
   // BFCache restoration must reattach the presentation observer, not a
   // controller or a stream. Existing controllers own lifecycle/STOP.
   window.addEventListener("pageshow", event => {
     if (event.persisted) {
       observer.observe(header);
-      measure();
+      captureObserver?.observe(frame);
+      measure(); placeCapture();
     }
   });
   document.body.dataset.pisdV17Ready = "true";
