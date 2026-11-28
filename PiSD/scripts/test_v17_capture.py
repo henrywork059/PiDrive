@@ -127,13 +127,25 @@ class CaptureTests(unittest.TestCase):
         child = subprocess.Popen([sys.executable,'-c',"""
 import sys,time
 from pathlib import Path
+from unittest.mock import patch
 sys.path.insert(0,str(Path(sys.argv[2]).parent))
 from test_v17_capture import Camera,Motor,RecordingService,prediction
 svc=RecordingService(Path(sys.argv[1]))
-assert svc.start(Camera(),Motor(),fps=20,command_source='v17_actual_command',ai_status_provider=prediction)['ok']
-while svc.status()['frame_count']<3: time.sleep(.02)
-print('READY',flush=True)
-time.sleep(60)
+# Interrupt the real writer at the fourth label append, after its record/JPEG
+# already exist. The marker lives outside the recording tree.
+original_open=Path.open
+appends=0
+def interrupt_label(self,*args,**kwargs):
+    global appends
+    if self.name=='labels.jsonl' and args and args[0]=='a':
+        appends+=1
+        if appends==4:
+            (Path(sys.argv[1])/'interrupt-ready').write_text('record written, label pending')
+            time.sleep(60)
+    return original_open(self,*args,**kwargs)
+with patch.object(Path,'open',interrupt_label):
+    assert svc.start(Camera(),Motor(),fps=20,command_source='v17_actual_command',ai_status_provider=prediction)['ok']
+    time.sleep(60)
 """,str(self.root),__file__],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
         try:
             # Bounded process lifetime, independent of stdout buffering.
@@ -141,11 +153,9 @@ time.sleep(60)
             session=None
             while time.monotonic()<deadline:
                 folders=list((self.root/'recordings').glob('*/*/manifest.json'))
-                if folders:
-                    m=json.loads(folders[0].read_text())
-                    if m.get('frame_count',0)>=3:
-                        session=folders[0].parent
-                        break
+                if folders and (self.root/'interrupt-ready').exists():
+                    session=folders[0].parent
+                    break
                 if child.poll() is not None: self.fail(child.communicate()[1])
                 time.sleep(.025)
             self.assertIsNotNone(session)
@@ -156,14 +166,34 @@ time.sleep(60)
         try:
             self.assertFalse(reopened.status()['running'])
             self.assertEqual(reopened.status()['active_session'],{})
-            self.assertTrue(inspect_session(session)['needs_attention'])
+            inspection=inspect_session(session)
+            self.assertTrue(inspection['manifest_running'])
+            self.assertTrue(inspection['needs_attention'])
+            self.assertEqual(inspection['complete_pairs'],3)
+            self.assertEqual(len(inspection['missing_labels']),1)
+            self.assertEqual(inspection['missing_records'],[])
             before=(session/'labels.jsonl').read_bytes()
+            before_records=(session/'records.jsonl').read_bytes()
+            before_manifest=(session/'manifest.json').read_bytes()
             with self.assertRaises(RuntimeError): recover_session(session)
             report=recover_session(session,confirm_offline=True)
             self.assertTrue(report['repaired'],report)
+            self.assertEqual(report['added_labels'],1)
+            self.assertEqual(report['added_records'],0)
+            self.assertEqual(report['complete_pairs'],4)
+            self.assertFalse(report['needs_attention'])
             self.assertFalse(json.loads((session/'manifest.json').read_text())['running'])
             self.assertTrue((session/'labels.jsonl').read_bytes().startswith(before))
-            self.assertGreaterEqual(len(load_records_dataframe(self.root/'recordings',list_sessions(self.root/'recordings'))),3)
+            self.assertEqual((session/'records.jsonl').read_bytes(),before_records)
+            backup=Path(report['backup_dir'])
+            self.assertEqual((backup/'labels.jsonl').read_bytes(),before)
+            self.assertEqual((backup/'records.jsonl').read_bytes(),before_records)
+            self.assertEqual((backup/'manifest.json').read_bytes(),before_manifest)
+            self.assertFalse(recover_session(session,confirm_offline=True)['repaired'])
+            df=load_records_dataframe(self.root/'recordings',list_sessions(self.root/'recordings'))
+            self.assertEqual(len(df),4)
+            self.assertEqual(set(zip(df.steering,df.throttle)),{(float(np.float32(.2)),float(np.float32(.3)))})
+            self.assertTrue(all(Path(p).is_file() for p in df.abs_image))
         finally: reopened.close()
 
 if __name__=='__main__': unittest.main()
