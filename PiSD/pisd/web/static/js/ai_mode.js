@@ -1704,6 +1704,7 @@
         if (!event.repeat) saveAISnapshot();
         return;
       }
+      if (window.PiSDV17Transition && isPanelDriveKey && key !== ' ' && (!driveConfirmationEnabled() || event.repeat)) return;
       if (aiAssistPanelActive()) {
         if (key === ' ') {
           if (!event.repeat) window.PiSDGlobalSpaceStop?.sendSpaceStop?.();
@@ -1867,6 +1868,26 @@
       if (els.aiRunMode) els.aiRunMode.textContent = 'stopped';
       log('Space STOP shortcut sent.', { source: 'global_space_stop' });
       setTimeout(() => refreshStatus(), 180);
+    });
+    window.addEventListener('pisd:v17-reset-input', () => {
+      manualLease.cancel();
+      correctionDragging = manualDriveDragging = assistDragging = false;
+      correctionKeyboardSteering = correctionKeyboardThrottle = 0;
+      manualDriveKeyboardSteering = manualDriveKeyboardThrottle = 0;
+      assistKeyboardSteering = assistKeyboardThrottle = 0;
+      correctionKeyboardLeftHeld = correctionKeyboardRightHeld = false;
+      manualDriveKeyboardLeftHeld = manualDriveKeyboardRightHeld = false;
+      assistKeyboardLeftHeld = assistKeyboardRightHeld = false;
+      stopCorrectionKeyboardLoop();
+      stopManualDriveKeyboardLoop();
+      stopAssistKeyboardLoop();
+      setCorrectionKnob(0, 0);
+      setManualDriveKnob(0, 0);
+      setAssistKnob(0, 0);
+      renderOperatingReadiness();
+      updateCorrectionStatus('Fresh acknowledgement and input required.', 'locked');
+      updateManualDriveStatus('Fresh acknowledgement and input required.', 'locked');
+      updateAssistStatus('Fresh acknowledgement and input required.', 'locked');
     });
     bindCorrectionPad();
     bindKeyboardShortcuts();

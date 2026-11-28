@@ -1297,6 +1297,7 @@
         if (!event.repeat) captureFrame();
         return;
       }
+      if (window.PiSDV17Transition && (!arm?.checked || event.repeat)) return;
       if (key === 'ArrowUp' || key === 'ArrowDown') {
         if (event.repeat) return;
         const delta = key === 'ArrowUp' ? KEYBOARD_THROTTLE_STEP : -KEYBOARD_THROTTLE_STEP;
@@ -1510,6 +1511,18 @@
       if (event.target === overlaySettingsPopup) closeOverlaySettingsPopup();
     });
     window.addEventListener('pisd:space-stop', handleGlobalSpaceStop);
+    window.addEventListener('pisd:v17-reset-input', () => {
+      manualLease.cancel();
+      dragging = false;
+      manualDriveActive = false;
+      keyboardThrottle = keyboardSteering = 0;
+      keyboardLeftHeld = keyboardRightHeld = false;
+      stopKeyboardSteeringLoop();
+      setKnobForCommand(0, 0);
+      updateLock();
+      renderOperatingReadiness();
+      setKeyboardStatus('Fresh motor acknowledgement and input required.', 'locked');
+    });
     document.addEventListener('keydown', event => {
       if (event.key !== 'Escape') return;
       if (overlaySettingsPopup && !overlaySettingsPopup.hidden) closeOverlaySettingsPopup();

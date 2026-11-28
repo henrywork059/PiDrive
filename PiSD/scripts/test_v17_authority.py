@@ -86,6 +86,27 @@ class AuthorityTests(unittest.TestCase):
         with self.fence.start_guard(ticket) as permitted:
             self.assertFalse(permitted)
 
+    def test_camera_stop_revokes_active_claim(self):
+        token=self.claim()
+        self.assertEqual(self.send(token,1).status_code,200)
+        self.client.post("/api/camera/stop",json={})
+        self.assertIsNone(self.fence.token)
+        self.assertEqual(self.motor.last_left,0)
+        self.assertEqual(self.send(token,2).status_code,409)
+
+    def test_nonascii_token_and_failed_stop_require_explicit_recovery(self):
+        token=self.claim()
+        self.assertEqual(self.send("é"*64,1).status_code,409)
+        self.assertEqual(self.send(token,1).status_code,200)
+        with patch.object(self.motor.left,"stop",return_value=False):
+            result=self.client.post("/api/control/stop",json={})
+            self.assertEqual(result.status_code,503)
+        self.assertTrue(self.fence.neutral_unconfirmed)
+        self.assertEqual(self.client.post("/api/v17/authority/claim",json={"safety_ack":True,"enable_motor_output":True}).status_code,503)
+        self.assertEqual(self.client.post("/api/control/stop",json={}).status_code,200)
+        self.assertFalse(self.fence.neutral_unconfirmed)
+        self.assertNotEqual(self.claim(),token)
+
     def test_failed_neutral_claim(self):
         with patch.object(self.motor.left,"stop",return_value=False):
             r=self.client.post("/api/v17/authority/claim",json={"safety_ack":True,"enable_motor_output":True})

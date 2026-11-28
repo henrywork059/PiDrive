@@ -25,9 +25,10 @@ class AuthorityFence:
         self.busy = 0
         self.timer = None
         self.manual_used = False
+        self.neutral_unconfirmed = False
 
     def _valid_token(self, token):
-        return isinstance(token, str) and len(token) == 64 and self.token is not None and hmac.compare_digest(token, self.token)
+        return isinstance(token, str) and token.isascii() and len(token) == 64 and self.token is not None and hmac.compare_digest(token, self.token)
 
     def _invalidate(self):
         self.epoch += 1
@@ -42,9 +43,13 @@ class AuthorityFence:
     def _neutral(self):
         # Same lock order as admission: fence -> AI -> motor. Revoking AI
         # output precedes STOP so an in-flight prediction cannot restart it.
-        ai = self.ai.keep_preview_for_manual_override(self.motor, stop_motors=False, reason="v17_authority_revoke")
-        stopped = self.motor.stop()
-        return bool(ai.get("ok") and stopped is True)
+        self.neutral_unconfirmed = True
+        try:
+            ai = self.ai.keep_preview_for_manual_override(self.motor, stop_motors=False, reason="v17_authority_revoke")
+        finally:
+            stopped = self.motor.stop()
+        self.neutral_unconfirmed = not bool(ai.get("ok") and stopped is True)
+        return not self.neutral_unconfirmed
 
     def revoke(self):
         with self.lock:
@@ -76,12 +81,15 @@ class AuthorityFence:
                 return {"ok": False, "message": "Explicit motor acknowledgement required."}, 403
             if self.token or self.busy:
                 return {"ok": False, "message": "Another operation owns driving authority."}, 409
+            if self.neutral_unconfirmed:
+                return {"ok": False, "message": "Previous neutral output unconfirmed; explicit STOP required."}, 503
             if self.ai.safety_status()["latched"]:
                 return {"ok": False, "message": "Camera fault latched; explicit rearm required."}, 423
             motor, ai = self.motor.status(), self.ai.status()
             if ai["drive_output_enabled"] or motor["manual_lease_active"] or any(abs(motor[k]) > 1e-6 for k in ("last_left","last_right","last_intended_left","last_intended_right")):
                 return {"ok": False, "message": "STOP and confirm neutral before claiming authority."}, 409
             if self.motor.stop() is not True:
+                self.neutral_unconfirmed = True
                 return {"ok": False, "message": "Motor adapter did not confirm neutral."}, 503
             self.epoch += 1
             self.token = secrets.token_hex(32)
@@ -131,10 +139,10 @@ def install_authority_fence(app, motor, ai):
     app.config["pisd_authority_fence"] = fence
     protected = {"/api/control/manual", "/api/ai/start", "/api/ai/manual-correction",
                  "/api/motor/test-channel", "/api/motor/tune-run", "/api/motor/apply",
-                 "/api/settings/apply", "/api/settings/reset", "/api/camera/stop",
+                 "/api/settings/apply", "/api/settings/reset", "/api/camera/apply",
                  "/api/ai/load-model", "/api/ai/delete-model", "/api/safety/rearm"}
     long_legacy = {"/api/motor/test-channel", "/api/motor/tune-run"}
-    stop_paths = {"/api/control/stop", "/api/ai/stop", "/logout"}
+    stop_paths = {"/api/control/stop", "/api/ai/stop", "/api/camera/stop", "/logout"}
 
     def denied(message, status=409):
         return jsonify(ok=False, message=message), status
@@ -162,9 +170,18 @@ def install_authority_fence(app, motor, ai):
         g.pisd_fence_locked = True
         fence._expire_if_needed()
         if path in stop_paths:
-            # Preserve existing STOP implementation and outcome reporting.
-            fence._invalidate()
+            # STOP has priority. Revoke a live claim immediately even for
+            # camera-stop/logout; full STOP routes still run their original
+            # acknowledgement/error path and can retry an adapter failure.
+            if fence.token:
+                confirmed = fence.revoke()
+                if not confirmed and path in {"/api/camera/stop", "/logout"}:
+                    return denied("Neutral output not confirmed; explicit motor STOP required.",503)
+            else:
+                fence._invalidate()
             return None
+        if fence.neutral_unconfirmed:
+            return denied("Previous neutral output unconfirmed; explicit STOP required.",503)
         data = request.get_json(silent=True)
         data = data if isinstance(data,dict) else {}
         marked = request.headers.get("X-PiSD-V17") == "1" or request.headers.get("X-PiSD-Authority") is not None
@@ -199,6 +216,14 @@ def install_authority_fence(app, motor, ai):
             g.pisd_fence_locked = False
             fence.lock.release()
         return None
+
+    @app.after_request
+    def observe_stop_confirmation(response):
+        if request.method == "POST" and request.path == "/api/control/stop" and getattr(g,"pisd_fence_locked",False):
+            data = response.get_json(silent=True)
+            if isinstance(data,dict) and data.get("ok") is True and response.status_code == 200:
+                fence.neutral_unconfirmed = False
+        return response
 
     @app.teardown_request
     def release_authority(_error):

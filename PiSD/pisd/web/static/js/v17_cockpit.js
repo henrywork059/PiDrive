@@ -41,10 +41,12 @@
     fenced: true,
     onAuthorityLost: message => {
       if (arm) { arm.checked = false; arm.disabled = false; }
+      window.dispatchEvent(new Event("pisd:v17-reset-input"));
       feedback.hidden = false; feedback.textContent = message;
     },
     disarm: () => {
       if (arm) { arm.checked = false; arm.disabled = true; }
+      window.dispatchEvent(new Event("pisd:v17-reset-input"));
       document.body.dataset.pisdV17Transition = "locked";
     },
     status: (state, message) => {
@@ -61,6 +63,7 @@
     if (armReplay || !arm.checked) return;
     event.stopImmediatePropagation();
     arm.checked = false; arm.disabled = true;
+    window.dispatchEvent(new Event("pisd:v17-reset-input"));
     const granted = await transition.claim();
     if (document.body.dataset.pisdV17Transition === "locked" || document.body.dataset.pisdV17Transition === "pending") return;
     arm.disabled = false; arm.checked = granted;
