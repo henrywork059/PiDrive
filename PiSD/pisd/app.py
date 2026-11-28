@@ -12,6 +12,7 @@ from pisd import __version__
 from pisd.core.errors import ErrorReporter, PiSDErrorCodes, ok_payload, report_payload
 from pisd.core.request_trace import install_mutation_trace
 from pisd.core.access_control import configured_access_token, install_access_control
+from pisd.core.v17_authority import install_authority_fence
 from pisd.core.preflight import build_preflight
 from pisd.core.recent_events import RecentEvents, ROUTES
 from pisd.core.panel_contracts import build_panel_testing_manifest, get_panel_contracts
@@ -70,7 +71,7 @@ def create_app(
     if emulator_frame_port is not None and (emulator is None or type(emulator_frame_port) is not int or not 1024 <= emulator_frame_port <= 65535):
         raise ValueError("Frame permission requires an emulator and a valid local control port.")
     try:
-        from flask import Flask, Response, jsonify, render_template, request, send_file, url_for
+        from flask import Flask, Response, g, jsonify, render_template, request, send_file, url_for
     except ImportError as exc:  # pragma: no cover
         APP_ERRORS.report(
             PiSDErrorCodes.APP_DEPENDENCY_MISSING,
@@ -116,6 +117,7 @@ def create_app(
     app.config["pisd_errors"] = APP_ERRORS
     install_mutation_trace(app)
     install_access_control(app, access_token, emulator_frame_port=emulator_frame_port)
+    authority_fence = install_authority_fence(app, motor_service, ai_drive_service)
     recent_events = RecentEvents()
 
     @app.after_request
@@ -894,6 +896,7 @@ def create_app(
                 mode=data.get("mode", "preview"),
                 safety_ack=data.get("safety_ack", False),
                 enable_motor_output=data.get("enable_motor_output", False),
+                commit_guard=lambda: authority_fence.start_guard(g.pisd_start_ticket),
             )
             return jsonify(result), 200 if result.get("ok") else 409
         except Exception as exc:

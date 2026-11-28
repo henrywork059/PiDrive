@@ -244,13 +244,14 @@
   }
 
   async function api(path, options = {}) {
-    const response = await fetch(path, {
+    const fetchOptions = {
       method: options.method || 'GET',
       headers: { 'Content-Type': 'application/json' },
       body: options.body ? JSON.stringify(options.body) : undefined,
       cache: 'no-store',
       keepalive: Boolean(options.keepalive),
-    });
+    };
+    const response = await (window.PiSDV17Transition?.request(path, fetchOptions) ?? fetch(path, fetchOptions));
     const data = await response.json().catch(() => ({ ok: false, message: `HTTP ${response.status}` }));
     if (!response.ok || data.ok === false) {
       const traceId = String(data?.correlation_id || '');
@@ -719,8 +720,13 @@
     }
   }
 
-  function openWorkflowSettingsPopup() {
+  async function openWorkflowSettingsPopup() {
     if (!els.aiWorkflowSettingsPopup) return;
+    if (window.PiSDV17Transition) {
+      if (!await window.PiSDV17Transition.pause()) return;
+      // Remain disarmed for the entire settings dialog lifetime.
+      if (els.aiEnableMotor) els.aiEnableMotor.disabled = true;
+    }
     els.aiWorkflowSettingsPopup.hidden = false;
     document.body.classList.add('mdrv-overlay-settings-open-body');
     setWorkflowSettingsStatus('Loading global rate settings...', 'ready');
@@ -733,6 +739,7 @@
     if (!els.aiWorkflowSettingsPopup) return;
     els.aiWorkflowSettingsPopup.hidden = true;
     document.body.classList.remove('mdrv-overlay-settings-open-body');
+    if (window.PiSDV17Transition && els.aiEnableMotor) els.aiEnableMotor.disabled = false;
     els.aiWorkflowSettingsOpen?.focus?.();
   }
 
@@ -963,6 +970,7 @@
   }
 
   const manualLease = window.PiSDManualLease.create({
+    fetchImpl: (path, options) => window.PiSDV17Transition?.request(path, options) ?? fetch(path, options),
     active: () => !document.hidden && fullManualOutputEnabled() && (manualDrivePanelActive() || aiAssistPanelActive()),
     onLost: () => { if (manualDrivePanelActive()) void stopFullManualDrive('manual-lease-lost'); else if (aiAssistPanelActive()) void stopAssistDrive('assist-lease-lost'); },
   });
@@ -1377,7 +1385,9 @@
   async function startAI(mode) {
     const enableMotorOutput = driveConfirmationEnabled();
     const safetyAck = enableMotorOutput;
+    const authorityGeneration = window.PiSDV17Transition?.generation();
     await saveConfig();
+    if (window.PiSDV17Transition && authorityGeneration !== window.PiSDV17Transition.generation()) return;
     try {
       const data = await api('/api/ai/start', {
         method: 'POST',
@@ -1391,7 +1401,12 @@
       log(mode === 'drive' ? 'AI drive started.' : 'AI preview started.', data.ai || {});
       startStatusLoop();
     } catch (err) {
-      renderAI((err.payload || {}).ai || {});
+      // Failed or revoked Start is not an idle/stopped acknowledgement.
+      if (err.payload?.ai) renderAI(err.payload.ai);
+      else if (window.PiSDV17Transition) {
+        if (els.aiRunMode) els.aiRunMode.textContent = 'Unknown — checking backend';
+        void refreshStatus();
+      } else renderAI({});
       log(err.message, err.payload || {});
     }
   }
@@ -1697,6 +1712,7 @@
         if (!event.repeat) saveAISnapshot();
         return;
       }
+      if (window.PiSDV17Transition && isPanelDriveKey && key !== ' ' && (!driveConfirmationEnabled() || event.repeat)) return;
       if (aiAssistPanelActive()) {
         if (key === ' ') {
           if (!event.repeat) window.PiSDGlobalSpaceStop?.sendSpaceStop?.();
@@ -1860,6 +1876,26 @@
       if (els.aiRunMode) els.aiRunMode.textContent = 'stopped';
       log('Space STOP shortcut sent.', { source: 'global_space_stop' });
       setTimeout(() => refreshStatus(), 180);
+    });
+    window.addEventListener('pisd:v17-reset-input', () => {
+      manualLease.cancel();
+      correctionDragging = manualDriveDragging = assistDragging = false;
+      correctionKeyboardSteering = correctionKeyboardThrottle = 0;
+      manualDriveKeyboardSteering = manualDriveKeyboardThrottle = 0;
+      assistKeyboardSteering = assistKeyboardThrottle = 0;
+      correctionKeyboardLeftHeld = correctionKeyboardRightHeld = false;
+      manualDriveKeyboardLeftHeld = manualDriveKeyboardRightHeld = false;
+      assistKeyboardLeftHeld = assistKeyboardRightHeld = false;
+      stopCorrectionKeyboardLoop();
+      stopManualDriveKeyboardLoop();
+      stopAssistKeyboardLoop();
+      setCorrectionKnob(0, 0);
+      setManualDriveKnob(0, 0);
+      setAssistKnob(0, 0);
+      renderOperatingReadiness();
+      updateCorrectionStatus('Fresh acknowledgement and input required.', 'locked');
+      updateManualDriveStatus('Fresh acknowledgement and input required.', 'locked');
+      updateAssistStatus('Fresh acknowledgement and input required.', 'locked');
     });
     bindCorrectionPad();
     bindKeyboardShortcuts();

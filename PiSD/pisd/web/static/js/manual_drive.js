@@ -189,6 +189,7 @@
   let keyboardLoopHandle = 0;
   let keyboardLastFrameAt = 0;
   const manualLease = window.PiSDManualLease.create({
+    fetchImpl: (path, options) => window.PiSDV17Transition?.request(path, options) ?? fetch(path, options),
     active: () => !document.hidden && Boolean(arm?.checked) && (dragging || manualDriveActive),
     onLost: () => { void resetKeyboardControl('manual-lease-lost'); },
   });
@@ -623,8 +624,13 @@
     return normaliseOverlaySettings(overlaySettings);
   }
 
-  function openOverlaySettingsPopup() {
+  async function openOverlaySettingsPopup() {
     if (!overlaySettingsPopup) return;
+    if (window.PiSDV17Transition) {
+      if (!await window.PiSDV17Transition.pause()) return;
+      // Remain disarmed for the entire settings dialog lifetime.
+      if (arm) arm.disabled = true;
+    }
     writeOverlayControls();
     overlaySettingsPopup.hidden = false;
     document.body.classList.add('mdrv-overlay-settings-open-body');
@@ -636,6 +642,7 @@
     if (!overlaySettingsPopup) return;
     overlaySettingsPopup.hidden = true;
     document.body.classList.remove('mdrv-overlay-settings-open-body');
+    if (window.PiSDV17Transition && arm) arm.disabled = false;
     overlaySettingsOpen?.focus?.();
   }
 
@@ -1042,7 +1049,7 @@
       options.headers['Content-Type'] = 'application/json';
       options.body = JSON.stringify(body);
     }
-    const response = await fetch(path, options);
+    const response = await (window.PiSDV17Transition?.request(path, options) ?? fetch(path, options));
     const contentType = response.headers.get('content-type') || '';
     const payload = contentType.includes('application/json') ? await response.json() : { ok: response.ok, code: response.ok ? 'PISD-OK-000' : 'PISD-API-002', message: await response.text() };
     setCode(codeTarget, payload.code);
@@ -1293,6 +1300,7 @@
         if (!event.repeat) captureFrame();
         return;
       }
+      if (window.PiSDV17Transition && (!arm?.checked || event.repeat)) return;
       if (key === 'ArrowUp' || key === 'ArrowDown') {
         if (event.repeat) return;
         const delta = key === 'ArrowUp' ? KEYBOARD_THROTTLE_STEP : -KEYBOARD_THROTTLE_STEP;
@@ -1506,6 +1514,18 @@
       if (event.target === overlaySettingsPopup) closeOverlaySettingsPopup();
     });
     window.addEventListener('pisd:space-stop', handleGlobalSpaceStop);
+    window.addEventListener('pisd:v17-reset-input', () => {
+      manualLease.cancel();
+      dragging = false;
+      manualDriveActive = false;
+      keyboardThrottle = keyboardSteering = 0;
+      keyboardLeftHeld = keyboardRightHeld = false;
+      stopKeyboardSteeringLoop();
+      setKnobForCommand(0, 0);
+      updateLock();
+      renderOperatingReadiness();
+      setKeyboardStatus('Fresh motor acknowledgement and input required.', 'locked');
+    });
     document.addEventListener('keydown', event => {
       if (event.key !== 'Escape') return;
       if (overlaySettingsPopup && !overlaySettingsPopup.hidden) closeOverlaySettingsPopup();
