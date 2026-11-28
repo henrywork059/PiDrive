@@ -162,6 +162,7 @@ def capture_v17_shell(browser, runtime, origin, output, revision, outer_page):
                         assert payload.get("steering")==0 and payload.get("throttle")==0,payload
             neutral()
             page.get_by_role("link",name="Classic layout").click()
+            page.wait_for_url(origin+"/manual-drive",timeout=20000)
             expect(page.locator("#manualDriveShell")).to_be_visible()
             assert page.locator("body").get_attribute("data-pisd-v17") is None
             assert page.locator("#drivingCockpitToggle").is_visible()
@@ -187,6 +188,7 @@ def capture_v17_shell(browser, runtime, origin, output, revision, outer_page):
     outer_page.screenshot(path=str(path))
     report["iframe"]={"file":path.name,"sha256":hashlib.sha256(path.read_bytes()).hexdigest(),"generation":generation,"authorization":False}
     frame.get_by_role("link",name="Classic layout").click()
+    expect(frame.locator("body:not([data-pisd-v17]) #aiModeShell")).to_be_visible(timeout=20000)
     expect(frame.locator("#aiModeShell")).to_be_visible()
     assert frame.locator("body").get_attribute("data-pisd-v17") is None
     neutral()

@@ -627,7 +627,8 @@
     if (!overlaySettingsPopup) return;
     if (window.PiSDV17Transition) {
       if (!await window.PiSDV17Transition.pause()) return;
-      if (arm) arm.disabled = false;
+      // Remain disarmed for the entire settings dialog lifetime.
+      if (arm) arm.disabled = true;
     }
     writeOverlayControls();
     overlaySettingsPopup.hidden = false;
@@ -640,6 +641,7 @@
     if (!overlaySettingsPopup) return;
     overlaySettingsPopup.hidden = true;
     document.body.classList.remove('mdrv-overlay-settings-open-body');
+    if (window.PiSDV17Transition && arm) arm.disabled = false;
     overlaySettingsOpen?.focus?.();
   }
 

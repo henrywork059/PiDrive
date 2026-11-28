@@ -14,6 +14,7 @@ from unittest.mock import patch
 from test_scenarios import ROOT, PiSDRuntime, create_control_app, free_port, wait, zero
 from playwright.sync_api import sync_playwright, expect
 from PIL import Image
+from v17_m02_browser_ai_probe import exercise_v17_ai
 
 sys.path.insert(0, str(ROOT / "piTrainer"))
 from piTrainer.services.data.session_service import list_sessions
@@ -153,6 +154,11 @@ class AIBrowserScenario(unittest.TestCase):
                             "screenshots":screenshots,"page_errors":page_errors,
                             "scope":"deterministic virtual integration, not model accuracy or physical acceptance"}
                         (evidence/"report.json").write_text(json.dumps(report,indent=2),encoding="utf-8")
+                        # Preserve the original scenario evidence and run the
+                        # new V17 gate using its already qualified real model.
+                        exercise_v17_ai(page,runtime,controller,url,origin,evidence,
+                                        os.environ.get("GITHUB_SHA"))
+                        self.assertFalse(page_errors,page_errors)
                     finally:
                         browser.close()
             finally:

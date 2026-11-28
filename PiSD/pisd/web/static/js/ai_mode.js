@@ -724,7 +724,8 @@
     if (!els.aiWorkflowSettingsPopup) return;
     if (window.PiSDV17Transition) {
       if (!await window.PiSDV17Transition.pause()) return;
-      if (els.aiEnableMotor) els.aiEnableMotor.disabled = false;
+      // Remain disarmed for the entire settings dialog lifetime.
+      if (els.aiEnableMotor) els.aiEnableMotor.disabled = true;
     }
     els.aiWorkflowSettingsPopup.hidden = false;
     document.body.classList.add('mdrv-overlay-settings-open-body');
@@ -738,6 +739,7 @@
     if (!els.aiWorkflowSettingsPopup) return;
     els.aiWorkflowSettingsPopup.hidden = true;
     document.body.classList.remove('mdrv-overlay-settings-open-body');
+    if (window.PiSDV17Transition && els.aiEnableMotor) els.aiEnableMotor.disabled = false;
     els.aiWorkflowSettingsOpen?.focus?.();
   }
 
@@ -1398,7 +1400,12 @@
       log(mode === 'drive' ? 'AI drive started.' : 'AI preview started.', data.ai || {});
       startStatusLoop();
     } catch (err) {
-      renderAI((err.payload || {}).ai || {});
+      // Failed or revoked Start is not an idle/stopped acknowledgement.
+      if (err.payload?.ai) renderAI(err.payload.ai);
+      else if (window.PiSDV17Transition) {
+        if (els.aiRunMode) els.aiRunMode.textContent = 'Unknown — checking backend';
+        void refreshStatus();
+      } else renderAI({});
       log(err.message, err.payload || {});
     }
   }

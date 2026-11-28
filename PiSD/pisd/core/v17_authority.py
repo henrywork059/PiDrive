@@ -26,6 +26,7 @@ class AuthorityFence:
         self.timer = None
         self.manual_used = False
         self.neutral_unconfirmed = False
+        self.ai_used = False
 
     def _valid_token(self, token):
         return isinstance(token, str) and token.isascii() and len(token) == 64 and self.token is not None and hmac.compare_digest(token, self.token)
@@ -36,6 +37,7 @@ class AuthorityFence:
         self.sequence = 0
         self.deadline = 0.0
         self.manual_used = False
+        self.ai_used = False
         if self.timer:
             self.timer.cancel()
             self.timer = None
@@ -58,7 +60,8 @@ class AuthorityFence:
 
     def _expire_if_needed(self):
         if self.token and (time.monotonic() >= self.deadline or self.ai.safety_status()["latched"] or
-                           (self.manual_used and self.motor.status()["manual_command_timed_out"])):
+                           (self.manual_used and self.motor.status()["manual_command_timed_out"]) or
+                           (self.ai_used and not self.ai.safety_status()["state"] == "running")):
             self._invalidate()
             self._neutral()
             return True
@@ -88,6 +91,9 @@ class AuthorityFence:
             motor, ai = self.motor.status(), self.ai.status()
             if ai["drive_output_enabled"] or motor["manual_lease_active"] or any(abs(motor[k]) > 1e-6 for k in ("last_left","last_right","last_intended_left","last_intended_right")):
                 return {"ok": False, "message": "STOP and confirm neutral before claiming authority."}, 409
+            # A claim starts with no residual additive input, including input
+            # from a previously authorized classic preview session.
+            self.ai.clear_manual_correction()
             if self.motor.stop() is not True:
                 self.neutral_unconfirmed = True
                 return {"ok": False, "message": "Motor adapter did not confirm neutral."}, 503
@@ -130,6 +136,8 @@ class AuthorityFence:
                 (token is None and self.token is None) or
                 (self._valid_token(token) and sequence == self.sequence))
             yield permitted
+            if permitted and token is not None and self.ai.status()["drive_output_enabled"]:
+                self.ai_used = True
 
 
 def install_authority_fence(app, motor, ai):
@@ -160,6 +168,15 @@ def install_authority_fence(app, motor, ai):
         if not fence.renew(request.headers.get("X-PiSD-Authority")):
             return denied("Authority expired or revoked; fresh acknowledgement required.")
         return jsonify(ok=True)
+
+    @app.post("/api/v17/authority/release")
+    def v17_authority_release():
+        # An obsolete client may revoke only its own claim, not a new owner.
+        with fence.lock:
+            if not fence._valid_token(request.headers.get("X-PiSD-Authority")):
+                return denied("Authority already expired or revoked.")
+            confirmed = fence.revoke()
+            return jsonify(ok=confirmed), 200 if confirmed else 503
 
     @app.before_request
     def protect_authority():

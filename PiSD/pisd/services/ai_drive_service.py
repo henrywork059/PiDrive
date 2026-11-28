@@ -510,6 +510,12 @@ class AIDriveService:
         )
         return report_payload(False, report, ai=self.status())
 
+    def clear_manual_correction(self) -> None:
+        """Discard transient input without modifying persisted AI settings."""
+        with self._lock:
+            self._manual_correction = {"steering": 0.0, "throttle": 0.0, "source": "idle", "updated_at_utc": ""}
+            self._manual_correction_at = 0.0
+
     def set_manual_correction(self, steering: Any = 0.0, throttle: Any = 0.0, *, source: Any = "ai-correction") -> dict[str, Any]:
         """Update the live manual-correction vector used by AI Mode.
 
@@ -621,6 +627,8 @@ class AIDriveService:
             if was_drive or self._drive_output_enabled:
                 self._mode = "preview"
                 self._drive_output_enabled = False
+            if clean_reason == "v17_authority_revoke":
+                self.clear_manual_correction()
         if stop_motors and motor_service is not None and was_drive:
             try:
                 if motor_service.stop() is False:

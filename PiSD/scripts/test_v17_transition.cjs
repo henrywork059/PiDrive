@@ -34,6 +34,19 @@ async function main() {
   const unknown=create({fetchImpl:async path=>{if(path==="/api/control/manual")throw Error("network");return response(ok);},disarm:()=>{},status:()=>{},navigate:()=>{throw Error("must not navigate");}});
   await assert.rejects(unknown.request("/api/control/manual",{method:"POST"}),/network/);
   assert.equal(await unknown.switchTo("/"),false);
-  console.log("V17 transition: acknowledgement, pending drain, duplicate navigation, refusal, retry and unknown-outcome checks passed");
+  const token="a".repeat(64), late=deferred(), releases=[];
+  const fenced=create({fenced:true,fetchImpl:async(path,options)=>{
+    if(path==="/api/v17/authority/claim")return response({ok:true,authority_token:token});
+    if(path==="/api/control/manual")return late.promise;
+    if(path==="/api/v17/authority/release"){releases.push(options.headers["X-PiSD-Authority"]);return response({ok:true});}
+    throw Error(path);
+  },disarm:()=>{},status:()=>{},navigate:()=>{}});
+  assert(await fenced.claim());
+  const lateCommand=fenced.request("/api/control/manual",{method:"POST",body:"{}"});
+  fenced.abandon();
+  late.resolve(response({ok:true}));
+  await assert.rejects(lateCommand,/Stale command acknowledgement/);
+  assert.deepEqual(releases,[token]);
+  console.log("V17 transition: acknowledgement, pending drain, duplicate navigation, refusal, retry, unknown-outcome and late-success checks passed");
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});

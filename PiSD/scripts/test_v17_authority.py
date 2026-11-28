@@ -107,6 +107,22 @@ class AuthorityTests(unittest.TestCase):
         self.assertFalse(self.fence.neutral_unconfirmed)
         self.assertNotEqual(self.claim(),token)
 
+    def test_scoped_release_cannot_revoke_new_owner(self):
+        old=self.claim()
+        self.client.post("/api/control/stop",json={})
+        fresh=self.claim()
+        self.assertEqual(self.client.post("/api/v17/authority/release",headers={"X-PiSD-Authority":old}).status_code,409)
+        self.assertEqual(self.send(fresh,1).status_code,200)
+        self.assertEqual(self.client.post("/api/v17/authority/release",headers={"X-PiSD-Authority":fresh}).status_code,200)
+        self.assertEqual(self.motor.last_left,0)
+        self.assertEqual(self.send(fresh,2).status_code,409)
+
+    def test_claim_discards_old_correction(self):
+        self.ai.set_manual_correction(.4,.3)
+        self.claim()
+        self.assertFalse(self.ai.status()["manual_correction"]["active"])
+        self.assertEqual(self.ai.status()["manual_correction"]["throttle"],0)
+
     def test_failed_neutral_claim(self):
         with patch.object(self.motor.left,"stop",return_value=False):
             r=self.client.post("/api/v17/authority/claim",json={"safety_ack":True,"enable_motor_output":True})

@@ -1,5 +1,5 @@
-/* M02 first slice: same-document quiescence and acknowledged STOP before
- * navigation. Not a server-issued authority token or a cross-client fence.
+/* V17 authority client: ephemeral server claim, sequenced commands,
+ * token-scoped release, acknowledged neutral navigation/settings pause.
  * Never auto-arm, rearm, replay input, or infer physical motor feedback.
  */
 (function(root) {
@@ -19,9 +19,17 @@
       generation += 1; token = null; seq = 0;
       if (heartbeat !== null) { clearInterval(heartbeat); heartbeat = null; }
     }
+    function releaseClaim(previous) {
+      if (!previous) return;
+      try { fetchImpl("/api/v17/authority/release", {
+        method:"POST", headers:{"X-PiSD-Authority":previous}, cache:"no-store", keepalive:true,
+      }).catch(()=>{}); } catch (_) {}
+    }
     function loseAuthority(message) {
+      const previous = token;
       clearAuthority();
       onAuthorityLost(message);
+      releaseClaim(previous);
     }
     async function claim() {
       if (locked || switching || token) return false;
@@ -32,7 +40,8 @@
           body: JSON.stringify({safety_ack:true,enable_motor_output:true}),
         });
         const data = await response.json();
-        if (stamp !== generation || locked || !response.ok || data.ok !== true || !/^[a-f0-9]{64}$/.test(data.authority_token)) return false;
+        if (!response.ok || data.ok !== true || !/^[a-f0-9]{64}$/.test(data.authority_token)) return false;
+        if (stamp !== generation || locked) { releaseClaim(data.authority_token); return false; }
         token = data.authority_token; seq = 0;
         heartbeat = setInterval(async () => {
           if (!token || renewing) return;
@@ -76,7 +85,11 @@
       }, () => { if (stamp === generation && token) loseAuthority("Command feedback lost; output state unknown."); });
       pending.add(task);
       task.then(() => pending.delete(task), () => { pending.delete(task); uncertain = true; });
-      return task;
+      // A late success cannot resurrect an old lease or motor readout.
+      return fenced ? task.then(response => {
+        if (stamp !== generation && response.ok) throw new Error("Stale command acknowledgement ignored.");
+        return response;
+      }) : task;
     }
     async function stop() {
       const response = await fetchImpl("/api/control/stop", {
@@ -133,10 +146,9 @@
     }
     function abandon() {
       if (!token) { clearAuthority(); return; }
-      clearAuthority();
-      onAuthorityLost("Authority released.");
-      // Watchdog remains independent of browser/beacon delivery.
-      try { fetchImpl("/api/control/stop",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}",keepalive:true}).catch(()=>{}); } catch (_) {}
+      // A scoped release cannot stop a different newly authorized owner.
+      // Independent watchdog remains active if the browser cannot deliver it.
+      loseAuthority("Authority released; verify backend motor state.");
     }
     return {request, switchTo, pause, claim, abandon, clearAuthority, generation:()=>generation};
   }

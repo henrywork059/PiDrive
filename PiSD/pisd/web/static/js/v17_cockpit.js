@@ -1,6 +1,6 @@
 /* V17 shared shell. Reuse the original DOM and controller.
  * Navigation waits for the existing backend STOP acknowledgement.
- * No automatic arm, settings write, additional polling or new authority.
+ * No automatic arm, settings write or additional idle polling.
  */
 (() => {
   "use strict";
@@ -60,7 +60,8 @@
   window.PiSDV17Transition = transition;
   let armReplay = false;
   arm?.addEventListener("change", async event => {
-    if (armReplay || !arm.checked) return;
+    if (armReplay) return;
+    if (!arm.checked) { transition.abandon(); return; }
     event.stopImmediatePropagation();
     arm.checked = false; arm.disabled = true;
     window.dispatchEvent(new Event("pisd:v17-reset-input"));
@@ -77,6 +78,8 @@
   window.addEventListener("pisd:space-stop", () => {
     transition.clearAuthority();
     if (arm) arm.checked = false;
+    window.dispatchEvent(new Event("pisd:v17-reset-input"));
+    feedback.hidden = false; feedback.textContent = "STOP requested; confirm backend status.";
   });
   window.addEventListener("pagehide", () => transition.abandon());
   document.addEventListener("visibilitychange", () => { if (document.hidden) transition.abandon(); });
