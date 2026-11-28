@@ -720,8 +720,12 @@
     }
   }
 
-  function openWorkflowSettingsPopup() {
+  async function openWorkflowSettingsPopup() {
     if (!els.aiWorkflowSettingsPopup) return;
+    if (window.PiSDV17Transition) {
+      if (!await window.PiSDV17Transition.pause()) return;
+      if (els.aiEnableMotor) els.aiEnableMotor.disabled = false;
+    }
     els.aiWorkflowSettingsPopup.hidden = false;
     document.body.classList.add('mdrv-overlay-settings-open-body');
     setWorkflowSettingsStatus('Loading global rate settings...', 'ready');
@@ -1378,7 +1382,9 @@
   async function startAI(mode) {
     const enableMotorOutput = driveConfirmationEnabled();
     const safetyAck = enableMotorOutput;
+    const authorityGeneration = window.PiSDV17Transition?.generation();
     await saveConfig();
+    if (window.PiSDV17Transition && authorityGeneration !== window.PiSDV17Transition.generation()) return;
     try {
       const data = await api('/api/ai/start', {
         method: 'POST',

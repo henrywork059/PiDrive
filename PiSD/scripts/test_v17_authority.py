@@ -1,0 +1,97 @@
+"""M02 process-local authority contract, simulation only."""
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+from pisd.app import create_app
+
+
+class AuthorityTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory()
+        self.app=create_app(hardware_enabled=False,runtime_root=self.tmp.name)
+        self.client=self.app.test_client()
+        self.motor=self.app.config["pisd_services"]["motor"]
+        self.ai=self.app.config["pisd_services"]["ai_drive"]
+        self.fence=self.app.config["pisd_authority_fence"]
+
+    def tearDown(self):
+        self.client.post("/api/control/stop",json={})
+        self.ai.close()
+        self.motor.close()
+        self.app.config["pisd_services"]["camera"].stop()
+        self.tmp.cleanup()
+
+    def claim(self):
+        r=self.client.post("/api/v17/authority/claim",json={"safety_ack":True,"enable_motor_output":True})
+        self.assertEqual(r.status_code,200,r.get_json())
+        return r.get_json()["authority_token"]
+
+    def send(self,token,seq,throttle=.2):
+        return self.client.post("/api/control/manual",json={"steering":0,"throttle":throttle,"safety_ack":True,"enable_motor_output":True},
+                                headers={"X-PiSD-V17":"1","X-PiSD-Authority":token,"X-PiSD-Sequence":str(seq)})
+
+    def test_fence_sequence_stop_and_legacy(self):
+        self.assertEqual(self.client.post("/api/v17/authority/claim",json={"safety_ack":"true","enable_motor_output":True}).status_code,403)
+        token=self.claim()
+        self.assertEqual(self.client.post("/api/v17/authority/claim",json={"safety_ack":True,"enable_motor_output":True}).status_code,409)
+        self.assertEqual(self.client.post("/api/control/manual",json={"throttle":.3}).status_code,409)
+        self.assertEqual(self.send(token,2).status_code,200)
+        self.assertGreater(self.motor.last_left,0)
+        self.assertEqual(self.send(token,1).status_code,409)
+        self.assertEqual(self.send(token,2).status_code,409)
+        self.assertEqual(self.client.post("/api/control/stop",json={}).status_code,200)
+        self.assertEqual(self.send(token,3).status_code,409)
+        self.assertEqual(self.motor.last_left,0)
+        fresh=self.claim()
+        self.assertNotEqual(fresh,token)
+        self.assertEqual(self.send(token,4).status_code,409)
+        self.assertEqual(self.send(fresh,1).status_code,200)
+        self.client.post("/api/control/stop",json={})
+        self.assertEqual(self.client.post("/api/control/manual",json={"throttle":.2}).status_code,200)
+
+    def test_timeout_no_replay(self):
+        token=self.claim()
+        self.assertEqual(self.send(token,1).status_code,200)
+        deadline=time.monotonic()+2.5
+        while self.fence.token is not None and time.monotonic()<deadline:
+            time.sleep(.02)
+        self.assertIsNone(self.fence.token)
+        self.assertEqual(self.motor.last_left,0)
+        self.assertEqual(self.send(token,2).status_code,409)
+        self.assertEqual(self.client.post("/api/v17/authority/renew",headers={"X-PiSD-Authority":token}).status_code,409)
+
+    def test_fault_and_takeover_require_new_claim(self):
+        token=self.claim()
+        with self.ai._lock:
+            self.ai._drive_output_enabled=True
+            self.ai._mode="drive"
+        self.assertEqual(self.send(token,1).status_code,409)
+        self.assertFalse(self.ai.status()["drive_output_enabled"])
+        self.assertEqual(self.motor.last_left,0)
+        self.assertEqual(self.send(token,2).status_code,409)
+        fresh=self.claim()
+        with self.ai._lock:
+            self.ai._camera_frame_fault_latched=True
+        self.assertEqual(self.send(fresh,1).status_code,409)
+        self.assertTrue(self.ai.safety_status()["latched"])
+        self.assertEqual(self.client.post("/api/v17/authority/claim",json={"safety_ack":True,"enable_motor_output":True}).status_code,423)
+
+    def test_revoked_start_ticket_cannot_commit(self):
+        token=self.claim()
+        with self.fence.lock:
+            self.assertTrue(self.fence.authorize(token,"1"))
+            ticket=(self.fence.epoch,self.fence.sequence,token)
+        self.client.post("/api/control/stop",json={})
+        with self.fence.start_guard(ticket) as permitted:
+            self.assertFalse(permitted)
+
+    def test_failed_neutral_claim(self):
+        with patch.object(self.motor.left,"stop",return_value=False):
+            r=self.client.post("/api/v17/authority/claim",json={"safety_ack":True,"enable_motor_output":True})
+            self.assertEqual(r.status_code,503)
+        self.assertIsNone(self.fence.token)
+
+
+if __name__=="__main__":
+    unittest.main()

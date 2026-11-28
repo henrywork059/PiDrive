@@ -1,0 +1,213 @@
+"""Process-local V17 authority fence. Existing access control runs first.
+
+The token is ephemeral, never a substitute for authorization. Legacy clients
+remain supported when no V17 claim is active. STOP always remains accessible.
+"""
+from __future__ import annotations
+
+import hmac
+import secrets
+import threading
+import time
+from contextlib import contextmanager
+
+from pisd.core.value_utils import clamp_float
+
+
+class AuthorityFence:
+    def __init__(self, motor, ai):
+        self.motor, self.ai = motor, ai
+        self.lock = threading.RLock()
+        self.token = None
+        self.epoch = 0
+        self.sequence = 0
+        self.deadline = 0.0
+        self.busy = 0
+        self.timer = None
+        self.manual_used = False
+
+    def _valid_token(self, token):
+        return isinstance(token, str) and len(token) == 64 and self.token is not None and hmac.compare_digest(token, self.token)
+
+    def _invalidate(self):
+        self.epoch += 1
+        self.token = None
+        self.sequence = 0
+        self.deadline = 0.0
+        self.manual_used = False
+        if self.timer:
+            self.timer.cancel()
+            self.timer = None
+
+    def _neutral(self):
+        # Same lock order as admission: fence -> AI -> motor. Revoking AI
+        # output precedes STOP so an in-flight prediction cannot restart it.
+        ai = self.ai.keep_preview_for_manual_override(self.motor, stop_motors=False, reason="v17_authority_revoke")
+        stopped = self.motor.stop()
+        return bool(ai.get("ok") and stopped is True)
+
+    def revoke(self):
+        with self.lock:
+            self._invalidate()
+            return self._neutral()
+
+    def _expire_if_needed(self):
+        if self.token and (time.monotonic() >= self.deadline or self.ai.safety_status()["latched"] or
+                           (self.manual_used and self.motor.status()["manual_command_timed_out"])):
+            self._invalidate()
+            self._neutral()
+            return True
+        return False
+
+    def _watch(self, epoch):
+        with self.lock:
+            if epoch != self.epoch or not self.token:
+                return
+            if self._expire_if_needed():
+                return
+            self.timer = threading.Timer(min(0.25, max(0.01, self.deadline-time.monotonic())), self._watch, args=(epoch,))
+            self.timer.daemon = True
+            self.timer.start()
+
+    def claim(self, data):
+        with self.lock:
+            self._expire_if_needed()
+            if data.get("safety_ack") is not True or data.get("enable_motor_output") is not True:
+                return {"ok": False, "message": "Explicit motor acknowledgement required."}, 403
+            if self.token or self.busy:
+                return {"ok": False, "message": "Another operation owns driving authority."}, 409
+            if self.ai.safety_status()["latched"]:
+                return {"ok": False, "message": "Camera fault latched; explicit rearm required."}, 423
+            motor, ai = self.motor.status(), self.ai.status()
+            if ai["drive_output_enabled"] or motor["manual_lease_active"] or any(abs(motor[k]) > 1e-6 for k in ("last_left","last_right","last_intended_left","last_intended_right")):
+                return {"ok": False, "message": "STOP and confirm neutral before claiming authority."}, 409
+            if self.motor.stop() is not True:
+                return {"ok": False, "message": "Motor adapter did not confirm neutral."}, 503
+            self.epoch += 1
+            self.token = secrets.token_hex(32)
+            self.sequence = 0
+            self.manual_used = False
+            self.deadline = time.monotonic() + self.motor.manual_command_timeout_s
+            self._watch(self.epoch)
+            return {"ok": True, "authority_token": self.token, "epoch": self.epoch,
+                    "lease_timeout_s": self.motor.manual_command_timeout_s}, 200
+
+    def renew(self, token):
+        with self.lock:
+            self._expire_if_needed()
+            if not self._valid_token(token):
+                return False
+            self.deadline = time.monotonic() + self.motor.manual_command_timeout_s
+            return True
+
+    def authorize(self, token, seq):
+        # Caller holds lock. Consume sequence before executing the mutation.
+        self._expire_if_needed()
+        if not self._valid_token(token) or not isinstance(seq,str) or not seq.isascii() or not seq.isdecimal() or len(seq)>16:
+            return False
+        number = int(seq)
+        if not self.sequence < number <= 9007199254740991:
+            return False
+        self.sequence = number
+        return True
+
+    @contextmanager
+    def start_guard(self, ticket):
+        # Expensive model preparation is outside the fence. Recheck the
+        # admission epoch and sequence immediately before starting AI worker.
+        with self.lock:
+            self._expire_if_needed()
+            epoch, sequence, token = ticket
+            permitted = epoch == self.epoch and (
+                (token is None and self.token is None) or
+                (self._valid_token(token) and sequence == self.sequence))
+            yield permitted
+
+
+def install_authority_fence(app, motor, ai):
+    from flask import g, jsonify, request
+
+    fence = AuthorityFence(motor, ai)
+    app.config["pisd_authority_fence"] = fence
+    protected = {"/api/control/manual", "/api/ai/start", "/api/ai/manual-correction",
+                 "/api/motor/test-channel", "/api/motor/tune-run", "/api/motor/apply",
+                 "/api/settings/apply", "/api/settings/reset", "/api/camera/stop",
+                 "/api/ai/load-model", "/api/ai/delete-model", "/api/safety/rearm"}
+    long_legacy = {"/api/motor/test-channel", "/api/motor/tune-run"}
+    stop_paths = {"/api/control/stop", "/api/ai/stop", "/logout"}
+
+    def denied(message, status=409):
+        return jsonify(ok=False, message=message), status
+
+    @app.post("/api/v17/authority/claim")
+    def v17_authority_claim():
+        data = request.get_json(silent=True)
+        if not isinstance(data,dict):
+            return denied("JSON object required.",400)
+        result, status = fence.claim(data)
+        return jsonify(result), status
+
+    @app.post("/api/v17/authority/renew")
+    def v17_authority_renew():
+        if not fence.renew(request.headers.get("X-PiSD-Authority")):
+            return denied("Authority expired or revoked; fresh acknowledgement required.")
+        return jsonify(ok=True)
+
+    @app.before_request
+    def protect_authority():
+        if request.method != "POST" or request.path not in protected | stop_paths:
+            return None
+        path = request.path
+        fence.lock.acquire()
+        g.pisd_fence_locked = True
+        fence._expire_if_needed()
+        if path in stop_paths:
+            # Preserve existing STOP implementation and outcome reporting.
+            fence._invalidate()
+            return None
+        data = request.get_json(silent=True)
+        data = data if isinstance(data,dict) else {}
+        marked = request.headers.get("X-PiSD-V17") == "1" or request.headers.get("X-PiSD-Authority") is not None
+        token = request.headers.get("X-PiSD-Authority")
+        preview = path == "/api/ai/start" and str(data.get("mode","preview")).strip().lower() != "drive"
+        zero_correction = path == "/api/ai/manual-correction" and all(abs(clamp_float(data.get(k,0),-1,1,0))<=1e-6 for k in ("steering","throttle"))
+        if marked:
+            if token is None and fence.token is None and (preview or zero_correction):
+                pass  # unarmed preview/zero correction never authorizes motion
+            elif not fence.authorize(token,request.headers.get("X-PiSD-Sequence")):
+                return denied("Authority expired, revoked or command out of order.")
+            elif path in {"/api/control/manual","/api/ai/start"} and not preview:
+                if data.get("safety_ack") is not True or data.get("enable_motor_output") is not True:
+                    return denied("Explicit motor acknowledgement required.",403)
+                if (path == "/api/control/manual" and ai.status()["drive_output_enabled"]) or (
+                    path == "/api/ai/start" and motor.status()["manual_lease_active"]):
+                    fence._invalidate()
+                    if not fence._neutral():
+                        return denied("Neutral output not confirmed; STOP and recover explicitly.",503)
+                    return denied("Previous authority stopped. Reconfirm and issue fresh input.")
+                if path == "/api/control/manual":
+                    fence.manual_used = True
+        elif fence.token is not None:
+            return denied("V17 authority is active; STOP before using another controller.")
+        # Timed legacy tests must not hold the fence lock while sleeping.
+        # Keep claims excluded until they finish; STOP still works.
+        if path in long_legacy or path == "/api/ai/start":
+            fence.busy += 1
+            g.pisd_fence_busy = True
+            if path == "/api/ai/start":
+                g.pisd_start_ticket = (fence.epoch, fence.sequence, token if marked else None)
+            g.pisd_fence_locked = False
+            fence.lock.release()
+        return None
+
+    @app.teardown_request
+    def release_authority(_error):
+        if getattr(g,"pisd_fence_busy",False):
+            with fence.lock:
+                fence.busy -= 1
+            g.pisd_fence_busy = False
+        if getattr(g,"pisd_fence_locked",False):
+            g.pisd_fence_locked = False
+            fence.lock.release()
+
+    return fence

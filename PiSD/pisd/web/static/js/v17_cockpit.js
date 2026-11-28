@@ -38,6 +38,11 @@
   nav.append(feedback);
   const transition = window.PiSDV17TransitionFactory.create({
     fetchImpl: (...args) => window.fetch(...args),
+    fenced: true,
+    onAuthorityLost: message => {
+      if (arm) { arm.checked = false; arm.disabled = false; }
+      feedback.hidden = false; feedback.textContent = message;
+    },
     disarm: () => {
       if (arm) { arm.checked = false; arm.disabled = true; }
       document.body.dataset.pisdV17Transition = "locked";
@@ -51,6 +56,28 @@
     navigate: url => window.location.assign(url),
   });
   window.PiSDV17Transition = transition;
+  let armReplay = false;
+  arm?.addEventListener("change", async event => {
+    if (armReplay || !arm.checked) return;
+    event.stopImmediatePropagation();
+    arm.checked = false; arm.disabled = true;
+    const granted = await transition.claim();
+    if (document.body.dataset.pisdV17Transition === "locked" || document.body.dataset.pisdV17Transition === "pending") return;
+    arm.disabled = false; arm.checked = granted;
+    feedback.hidden = false;
+    feedback.textContent = granted ? "Backend authority confirmed; fresh operator input required." : "Authority refused; STOP or check readiness before retrying.";
+    if (granted) {
+      armReplay = true;
+      try { arm.dispatchEvent(new Event("change",{bubbles:true})); } finally { armReplay = false; }
+    }
+  }, true);
+  window.addEventListener("pisd:space-stop", () => {
+    transition.clearAuthority();
+    if (arm) arm.checked = false;
+  });
+  window.addEventListener("pagehide", () => transition.abandon());
+  document.addEventListener("visibilitychange", () => { if (document.hidden) transition.abandon(); });
+  window.addEventListener("blur", () => transition.abandon());
   for (const link of [...nav.querySelectorAll("a"), ...header.querySelectorAll("a.pisd-front-link")]) {
     link.addEventListener("click", event => {
       event.preventDefault();

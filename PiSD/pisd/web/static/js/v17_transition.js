@@ -12,14 +12,68 @@
         typeof motor[k] === "number" && Number.isFinite(motor[k]) && Math.abs(motor[k]) <= 1e-6) &&
       ai?.running === false && ai?.drive_output_enabled === false;
   }
-  function create({fetchImpl, disarm, status, navigate}) {
+  function create({fetchImpl, disarm, status, navigate, fenced = false, onAuthorityLost = () => {}}) {
     let locked = false, switching = false, uncertain = false;
+    let token = null, seq = 0, generation = 0, heartbeat = null, renewing = false;
+    function clearAuthority() {
+      generation += 1; token = null; seq = 0;
+      if (heartbeat !== null) { clearInterval(heartbeat); heartbeat = null; }
+    }
+    function loseAuthority(message) {
+      clearAuthority();
+      onAuthorityLost(message);
+    }
+    async function claim() {
+      if (locked || switching || token) return false;
+      const stamp = ++generation;
+      try {
+        const response = await fetchImpl("/api/v17/authority/claim", {
+          method: "POST", headers: {"Content-Type":"application/json"}, cache:"no-store",
+          body: JSON.stringify({safety_ack:true,enable_motor_output:true}),
+        });
+        const data = await response.json();
+        if (stamp !== generation || locked || !response.ok || data.ok !== true || !/^[a-f0-9]{64}$/.test(data.authority_token)) return false;
+        token = data.authority_token; seq = 0;
+        heartbeat = setInterval(async () => {
+          if (!token || renewing) return;
+          renewing = true;
+          const current = token, stamp = generation;
+          try {
+            const response = await fetchImpl("/api/v17/authority/renew", {
+              method:"POST", headers:{"X-PiSD-Authority":current}, cache:"no-store"
+            });
+            const data = await response.json();
+            if (stamp === generation && (!response.ok || data.ok !== true)) loseAuthority("Authority expired; reconfirm before driving.");
+          } catch (_) {
+            if (stamp === generation) loseAuthority("Authority feedback lost; output state unknown.");
+          } finally { renewing = false; }
+        },250);
+        return true;
+      } catch (_) { return false; }
+    }
     const pending = new Set();
     function request(path, options = {}) {
       const tracked = String(options.method || "GET").toUpperCase() === "POST" && motion.has(path);
+      if (fenced && String(options.method || "GET").toUpperCase() === "POST" &&
+          ["/api/control/stop","/api/ai/stop","/api/camera/stop"].includes(path)) {
+        clearAuthority();
+        onAuthorityLost("Authority released; fresh acknowledgement required.");
+      }
       if (!tracked) return fetchImpl(path, options);
       if (locked) return Promise.reject(new Error("Driving locked for neutral transition; fresh authorization required."));
+      let stamp = generation;
+      if (fenced) {
+        const body = JSON.parse(options.body || "{}");
+        const unarmed = (path === "/api/ai/start" && body.mode === "preview") ||
+          (path === "/api/ai/manual-correction" && Number(body.steering || 0) === 0 && Number(body.throttle || 0) === 0);
+        if (!token && !unarmed) return Promise.reject(new Error("Fresh motor acknowledgement required."));
+        options = {...options, headers:{...options.headers,"X-PiSD-V17":"1"}};
+        if (token) options.headers = {...options.headers,"X-PiSD-Authority":token,"X-PiSD-Sequence":String(++seq)};
+      }
       const task = Promise.resolve().then(() => fetchImpl(path, options));
+      if (fenced) task.then(response => {
+        if (stamp === generation && token && [403,409,423,503].includes(response.status)) loseAuthority("Driving authority refused; reconfirm before driving.");
+      }, () => { if (stamp === generation && token) loseAuthority("Command feedback lost; output state unknown."); });
       pending.add(task);
       task.then(() => pending.delete(task), () => { pending.delete(task); uncertain = true; });
       return task;
@@ -35,6 +89,7 @@
     async function switchTo(url) {
       if (switching) return false;
       switching = locked = true;
+      clearAuthority();
       disarm();
       status("pending", "Stopping — waiting for backend confirmation.");
       try {
@@ -57,7 +112,33 @@
         switching = false;
       }
     }
-    return {request, switchTo};
+    async function pause() {
+      if (switching) return false;
+      switching = locked = true;
+      clearAuthority();
+      disarm();
+      status("pending","Pausing driving — awaiting STOP.");
+      try {
+        const outstanding = [...pending];
+        await stop();
+        if (outstanding.length) { await Promise.allSettled(outstanding); await stop(); }
+        if (uncertain) throw new Error("Previous command outcome unknown.");
+        status("confirmed","Neutral confirmed; fresh acknowledgement required.");
+        locked = false;
+        return true;
+      } catch (error) {
+        status("failed","Settings blocked: " + String(error?.message || error));
+        return false;
+      } finally { switching = false; }
+    }
+    function abandon() {
+      if (!token) { clearAuthority(); return; }
+      clearAuthority();
+      onAuthorityLost("Authority released.");
+      // Watchdog remains independent of browser/beacon delivery.
+      try { fetchImpl("/api/control/stop",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}",keepalive:true}).catch(()=>{}); } catch (_) {}
+    }
+    return {request, switchTo, pause, claim, abandon, clearAuthority, generation:()=>generation};
   }
   const exported = {create, neutralAck};
   if (typeof module !== "undefined" && module.exports) module.exports = exported;

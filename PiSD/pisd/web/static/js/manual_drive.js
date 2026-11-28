@@ -623,8 +623,12 @@
     return normaliseOverlaySettings(overlaySettings);
   }
 
-  function openOverlaySettingsPopup() {
+  async function openOverlaySettingsPopup() {
     if (!overlaySettingsPopup) return;
+    if (window.PiSDV17Transition) {
+      if (!await window.PiSDV17Transition.pause()) return;
+      if (arm) arm.disabled = false;
+    }
     writeOverlayControls();
     overlaySettingsPopup.hidden = false;
     document.body.classList.add('mdrv-overlay-settings-open-body');

@@ -11,6 +11,7 @@ import re
 import shutil
 import sys
 import threading
+from contextlib import nullcontext
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -552,7 +553,7 @@ class AIDriveService:
             "manual_active": bool(manual.get("active")),
         }
 
-    def start(self, camera_service: Any, motor_service: Any, *, mode: Any = "preview", safety_ack: Any = False, enable_motor_output: Any = False) -> dict[str, Any]:
+    def start(self, camera_service: Any, motor_service: Any, *, mode: Any = "preview", safety_ack: Any = False, enable_motor_output: Any = False, commit_guard=None) -> dict[str, Any]:
         with self._lock:
             if self._camera_frame_fault_latched:
                 report = self._record_error(PiSDErrorCodes.AI_UNARMED, "AI camera fault is latched; stop and explicitly rearm before starting.", severity="warning")
@@ -563,41 +564,46 @@ class AIDriveService:
         requested_mode = str(mode or "preview").strip().lower()
         if requested_mode not in {"preview", "drive"}:
             requested_mode = "preview"
-        with self._lock:
-            if not self._model_ready:
-                report = self._record_error(PiSDErrorCodes.AI_MODEL_NOT_LOADED, "AI mode cannot start because no runnable model is loaded.", severity="warning", context={"runtime_support": self.runtime_diagnostics()})
-                return report_payload(False, report, ai=self.status())
-            if self._thread and self._thread.is_alive():
-                report = self._record_error(PiSDErrorCodes.AI_RUNTIME_FAILED, "AI mode is already running.", severity="warning")
-                return report_payload(False, report, ai=self.status())
-            if requested_mode == "drive":
-                if not bool(safety_ack):
-                    report = self._record_error(PiSDErrorCodes.AI_UNARMED, "AI drive refused because the safety acknowledgement was not checked.", severity="warning")
+        with (commit_guard() if commit_guard else nullcontext(True)) as permitted:
+            if not permitted:
+                return {"ok": False, "message": "AI start authority revoked; fresh start required.", "ai": self.status()}
+            with self._lock:
+                if self._camera_frame_fault_latched:
+                    return {"ok": False, "message": "Camera fault latched; explicit rearm required.", "ai": self.status()}
+                if not self._model_ready:
+                    report = self._record_error(PiSDErrorCodes.AI_MODEL_NOT_LOADED, "AI mode cannot start because no runnable model is loaded.", severity="warning", context={"runtime_support": self.runtime_diagnostics()})
                     return report_payload(False, report, ai=self.status())
-                if motor_service.hardware_enabled and not bool(enable_motor_output):
-                    report = self._record_error(PiSDErrorCodes.AI_UNARMED, "AI drive refused because motor output was not enabled.", severity="warning")
+                if self._thread and self._thread.is_alive():
+                    report = self._record_error(PiSDErrorCodes.AI_RUNTIME_FAILED, "AI mode is already running.", severity="warning")
                     return report_payload(False, report, ai=self.status())
-            try:
-                camera_service.start()
-            except Exception:
-                pass
-            self._stop_event.clear()
-            self._mode = requested_mode
-            self._drive_output_enabled = bool(requested_mode == "drive")
-            self._loop_consecutive_failures = 0
-            self._last_fresh_frame_seq = 0
-            self._last_fresh_frame_monotonic = None
-            # U28: do not clear a previously latched camera fault on start/stop.
-            self._last_prediction_at = ""
-            self._last_inference_frame_seq = 0
-            self._running = True
-            self._thread = threading.Thread(
-                target=self._run_loop,
-                args=(camera_service, motor_service),
-                name="PiSDAIDriveThread",
-                daemon=True,
-            )
-            self._thread.start()
+                if requested_mode == "drive":
+                    if not bool(safety_ack):
+                        report = self._record_error(PiSDErrorCodes.AI_UNARMED, "AI drive refused because the safety acknowledgement was not checked.", severity="warning")
+                        return report_payload(False, report, ai=self.status())
+                    if motor_service.hardware_enabled and not bool(enable_motor_output):
+                        report = self._record_error(PiSDErrorCodes.AI_UNARMED, "AI drive refused because motor output was not enabled.", severity="warning")
+                        return report_payload(False, report, ai=self.status())
+                try:
+                    camera_service.start()
+                except Exception:
+                    pass
+                self._stop_event.clear()
+                self._mode = requested_mode
+                self._drive_output_enabled = bool(requested_mode == "drive")
+                self._loop_consecutive_failures = 0
+                self._last_fresh_frame_seq = 0
+                self._last_fresh_frame_monotonic = None
+                # U28: do not clear a previously latched camera fault on start/stop.
+                self._last_prediction_at = ""
+                self._last_inference_frame_seq = 0
+                self._running = True
+                self._thread = threading.Thread(
+                    target=self._run_loop,
+                    args=(camera_service, motor_service),
+                    name="PiSDAIDriveThread",
+                    daemon=True,
+                )
+                self._thread.start()
         return ok_payload("AI mode started.", ai=self.status())
 
     def keep_preview_for_manual_override(self, motor_service: Any | None = None, *, stop_motors: bool = False, reason: Any = "manual_override") -> dict[str, Any]:

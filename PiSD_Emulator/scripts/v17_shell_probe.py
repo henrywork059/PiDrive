@@ -137,9 +137,17 @@ def capture_v17_shell(browser, runtime, origin, output, revision, outer_page):
             # No authority/config write, camera start or nonzero manual
             # request may be caused by mode selection.
             offset=len(requests)
-            with page.expect_response(lambda r:r.request.method=="POST" and urlsplit(r.url).path=="/api/control/stop" and r.ok) as ack:
-                link.click()
-            acknowledgement=ack.value.json()
+            acknowledgements=[]
+            def capture_ack(route):
+                result=route.fetch()
+                acknowledgements.append(result.json())
+                route.fulfill(response=result)
+            page.route("**/api/control/stop",capture_ack)
+            link.click()
+            expect(page.locator("body")).to_have_attribute("data-pisd-v17","manual")
+            page.unroute("**/api/control/stop",capture_ack)
+            assert acknowledgements, "No backend STOP acknowledgement captured"
+            acknowledgement=acknowledgements[0]
             assert acknowledgement["ok"] and acknowledgement["motor"]["manual_lease_active"] is False
             assert not acknowledgement["ai"]["running"] and not acknowledgement["ai"]["drive_output_enabled"]
             assert all(abs(acknowledgement["motor"][k])<=1e-6 for k in ("last_left","last_right","last_intended_left","last_intended_right"))
