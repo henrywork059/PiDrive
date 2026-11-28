@@ -24,6 +24,7 @@ from v17_baseline_probe import capture_v17_baseline
 from v17_shell_probe import capture_v17_shell
 from v17_m01_comparison import capture_v17_comparison
 from v17_m02_authority_probe import capture_v17_authority
+from v17_m03_capture_probe import capture_v17_capture
 
 
 def free_port():
@@ -341,6 +342,8 @@ class FrameTest(unittest.TestCase):
                                                os.environ.get("PISD_EMULATOR_EVIDENCE_REVISION"))
                         capture_v17_authority(browser, runtime, pisd, evidence_dir,
                                               os.environ.get("PISD_EMULATOR_EVIDENCE_REVISION"))
+                        capture_v17_capture(browser, runtime, pisd, evidence_dir,
+                                            os.environ.get("PISD_EMULATOR_EVIDENCE_REVISION"))
                 finally:
                     browser.close()
             runtime.close()

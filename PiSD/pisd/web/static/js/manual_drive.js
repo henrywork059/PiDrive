@@ -109,6 +109,8 @@
   let recordingRunning = Boolean(initialStatus.recording?.running);
   let confirmedRecording = null;
   const recordingGate = window.PiSDRecordingReader.createRecordingGate();
+  const v17Capture = document.body.dataset.pisdV17 === 'manual' ?
+    window.PiSDRecordingReader.createV17CaptureHUD({record: recordButton, snapshot: $('mdrvCaptureFrame'), indicator: recordingIndicator}) : null;
   let recordingCollections = { recordings: [], snapshots: [] };
   const folderReader = window.PiSDRecordingReader.createReader();
   const PREVIEW_STALE_MS = 2500;
@@ -172,6 +174,7 @@
       if (recordingGate.accept(recordingRead)) renderRecording(status.recording);
     } catch (error) {
       renderOperatingReadiness(lastReadinessStatus, true);
+      if (recordingGate.accept(recordingRead)) v17Capture?.unverified();
     } finally {
       readinessPollBusy = false;
     }
@@ -1075,6 +1078,7 @@
     if (counter) counter.textContent = Number.isInteger(count) && count >= 0 ? `Frames: ${count} (last confirmed)` : 'Frames: unknown';
     const session = $('mdrvRecordingSession');
     if (session) session.textContent = window.PiSDRecordingReader.describeRecording(recording).sessionText;
+    v17Capture?.observe(incoming);
   }
 
   function renderStatus(status, includeRecording = true) {
@@ -1089,8 +1093,8 @@
   }
 
   async function refreshStatus(userVisible = false) {
+    const recordingRead = recordingGate.read();
     try {
-      const recordingRead = recordingGate.read();
       const { response, payload } = await api('GET', '/api/status', undefined, 'status');
       if (!response.ok || payload?.ok === false) throw new Error('Status read not confirmed');
       renderStatus(payload, recordingGate.accept(recordingRead));
@@ -1100,6 +1104,7 @@
       }
     } catch (err) {
       renderOperatingReadiness(lastReadinessStatus, true);
+      if (recordingGate.accept(recordingRead)) v17Capture?.unverified();
       writeLog('refresh status failed', { ok: false, code: 'PISD-API-002', message: String(err) });
     }
   }
@@ -1388,11 +1393,17 @@
   }
 
   async function captureFrame() {
+    if (v17Capture && !v17Capture.can('snapshot')) return;
     if (!recordingGate.begin()) return;
+    v17Capture?.begin('snapshot');
     try {
-      const { response, payload } = await api('POST', '/api/recording/capture', { label: 'manual_capture', overlay_settings: overlaySettingsForRecording() }, 'camera');
+      const { response, payload } = await api('POST', '/api/recording/capture', { label: 'manual_capture', overlay_settings: overlaySettingsForRecording(), ...(v17Capture ? {command_source:'v17_actual_command'} : {}) }, 'camera');
       const record = payload?.record || {};
-      if (response.ok && payload?.ok === true) {
+      if (v17Capture) {
+        if (typeof payload?.recording?.running === 'boolean') renderRecording(payload.recording);
+        else v17Capture.unverified();
+      }
+      if (response.ok && payload?.ok === true && (!v17Capture || (record.frame_id && record.relative_file))) {
         renderRecording(payload.recording);
         const file = record.relative_file || record.file || '';
         showCaptureNotice(`Frame captured: ${record.frame_id || 'saved'} ${file ? '(' + shortPath(file) + ')' : ''}`, payload.code);
@@ -1401,23 +1412,28 @@
         showCaptureNotice(`Capture failed: ${code}`, code);
       }
     } catch (err) {
-      showCaptureNotice(`Capture failed: ${String(err)}`, 'PISD-REC-002');
+      v17Capture?.unverified();
+      showCaptureNotice(`Capture not confirmed: ${String(err)}`, 'PISD-REC-002');
       writeLog('capture frame failed', { ok: false, code: 'PISD-REC-002', message: String(err) });
-    } finally { recordingGate.finish(); }
+    } finally { recordingGate.finish(); v17Capture?.finish(); }
     await refreshStatus();
     await refreshRecordingItems();
   }
 
   async function toggleRecording() {
+    const stopping = v17Capture?.needsStop() ?? recordingRunning;
+    const action = stopping ? 'stop' : 'start';
+    if (v17Capture && !v17Capture.can(action)) return;
     if (!recordingGate.begin()) return;
-    const stopping = recordingRunning;
+    v17Capture?.begin(action);
     const manual = readRuntimeLocal().manual_drive || {};
     try {
       const {response, payload} = await api('POST', stopping ? '/api/recording/stop' : '/api/recording/start',
         stopping ? {} : {label:'manual_drive', fps:manual.recording_fps || DEFAULTS.recording_fps,
-          overlay_settings:overlaySettingsForRecording()}, 'camera');
+          overlay_settings:overlaySettingsForRecording(), ...(v17Capture ? {command_source:'v17_actual_command'} : {})}, 'camera');
       if (typeof payload?.recording?.running === 'boolean') renderRecording(payload.recording);
-      if (!response.ok || payload?.ok !== true) {
+      else v17Capture?.unverified();
+      if (!response.ok || payload?.ok !== true || (v17Capture && v17Capture.phase() !== (stopping ? 'off' : 'active'))) {
         const code = !payload?.code || isOk(payload.code) ? 'PISD-REC-002' : payload.code;
         showCaptureNotice('Recording request not confirmed. Refresh status.', code);
       } else {
@@ -1426,9 +1442,10 @@
           'Recording start acknowledged.' + (session ? ' Session: ' + session : ''), payload.code || 'PISD-OK-000');
       }
     } catch (err) {
+      v17Capture?.unverified();
       showCaptureNotice('Recording request not confirmed. Refresh status.', 'PISD-REC-002');
       writeLog('toggle recording failed', {ok:false, code:'PISD-REC-002', message:String(err)});
-    } finally { recordingGate.finish(); }
+    } finally { recordingGate.finish(); v17Capture?.finish(); }
     await refreshStatus();
     await refreshRecordingItems();
   }

@@ -157,3 +157,29 @@ body[data-pisd-v17] :is(#mdrvPreviewFrame,#aiPreviewFrame) .mdrv-overlay-wheel-r
 @media (prefers-reduced-motion: reduce) {
   body[data-pisd-v17] .v17-mode-nav a { transition: none !important; }
 }
+
+/* M03: same existing controls, icon-only in V17, never alter classic layout. */
+body[data-pisd-v17] .v17-capture-button {
+  min-width: 44px !important; min-height: 44px !important;
+  font-size: 0 !important; line-height: 1 !important;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+body[data-pisd-v17] .v17-capture-button::before {
+  content: ""; width: 20px; height: 20px; display: inline-block;
+  background: currentColor;
+  mask: var(--v17-capture-icon) center / contain no-repeat;
+}
+body[data-pisd-v17] .v17-record-button {
+  --v17-capture-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='8'/%3E%3C/svg%3E");
+}
+body[data-pisd-v17] .v17-record-button[data-v17-record-action="stop"] {
+  --v17-capture-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='5' y='5' width='14' height='14' rx='2'/%3E%3C/svg%3E");
+}
+body[data-pisd-v17] .v17-snapshot-button {
+  --v17-capture-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 6h5l2-3h4l2 3h5v15H3z' fill='none' stroke='black' stroke-width='2'/%3E%3Ccircle cx='12' cy='13' r='4' fill='none' stroke='black' stroke-width='2'/%3E%3C/svg%3E");
+}
+body[data-pisd-v17] [data-v17-capture-state] { font-variant-numeric: tabular-nums; }
+@media (forced-colors: active) {
+  body[data-pisd-v17] .v17-capture-button { font-size: inherit !important; }
+  body[data-pisd-v17] .v17-capture-button::before { display:none; }
+}

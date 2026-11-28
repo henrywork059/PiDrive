@@ -67,6 +67,7 @@ class RecordingService:
         self._thread: threading.Thread | None = None
         self._active_session: dict[str, Any] | None = None
         self._frame_count = 0
+        self._session_started_monotonic: float | None = None
         self._last_saved_record: dict[str, Any] = {}
         self._last_error = ""
         self._last_error_code = PiSDErrorCodes.OK
@@ -92,11 +93,15 @@ class RecordingService:
     def status(self) -> dict[str, Any]:
         with self._lock:
             session = dict(self._active_session or {})
+            running = bool(self._thread and self._thread.is_alive() and self._active_session)
             data = {
                 "root_dir": str(self.root_dir),
                 "single_capture_dir_today": str(self.root_dir / "single_captures" / _date_folder()),
                 "recording_sessions_dir_today": str(self.root_dir / _date_folder()),
-                "running": bool(self._thread and self._thread.is_alive() and self._active_session),
+                "running": running,
+                "finalising": bool(session and (self._stop_event.is_set() or not running)),
+                "elapsed_seconds": max(0.0, time.monotonic() - self._session_started_monotonic)
+                    if session and self._session_started_monotonic is not None else None,
                 "active_session": session,
                 "frame_count": int(self._frame_count),
                 "last_saved_record": dict(self._last_saved_record),
@@ -112,6 +117,9 @@ class RecordingService:
         record_fps = clamp_float(fps, 0.2, 30.0, 6.0)
         session_label = _safe_label(label, "manual_drive")
         selected_command_source = _normalise_command_source(command_source, session_label)
+        # V17 uses motor-service intent throughout a session, with AI diagnostics
+        # independent of training labels. Keep the existing on-disk source enum.
+        capture_source = "v17_actual_command" if command_source == "v17_actual_command" else selected_command_source
         with self._lock:
             if self._active_session:
                 report = self._record_error(
@@ -210,6 +218,7 @@ class RecordingService:
                 **({"data_source": self.source_metadata} if self.source_metadata else {}),
             }
             self._frame_count = 0
+            self._session_started_monotonic = time.monotonic()
             self._last_session_dir = session_dir
             self._storage_abort_pending = False
             self._last_saved_record = {}
@@ -218,7 +227,7 @@ class RecordingService:
             self._stop_event.clear()
             self._thread = threading.Thread(
                 target=self._record_loop,
-                args=(camera_service, motor_service, record_fps, ai_status_provider, selected_command_source),
+                args=(camera_service, motor_service, record_fps, ai_status_provider, capture_source),
                 name="PiSDRecordingThread",
                 daemon=True,
             )
@@ -247,6 +256,12 @@ class RecordingService:
                 )
                 return report_payload(False, report, recording=self.status())
         with self._lock:
+            # Another stop or a storage-abort finaliser may have completed while
+            # we joined. Never finalise or clear a different/new session.
+            if not self._active_session or self._active_session.get("session_id") != session.get("session_id"):
+                report = self._record_error(PiSDErrorCodes.RECORDING_STOP_FAILED,
+                    "Recording session changed while stopping; refresh status.")
+                return report_payload(False, report, recording=self.status())
             try:
                 self._finalise_manifest_locked()
             except Exception as exc:
@@ -265,6 +280,7 @@ class RecordingService:
     def capture_once(self, camera_service: Any, motor_service: Any, *, label: Any = "capture", overlay_settings: Any | None = None, command_source: Any = None, ai_status_provider: Callable[[], dict[str, Any]] | None = None) -> dict[str, Any]:
         label_text = _safe_label(label, "capture")
         selected_command_source = _normalise_command_source(command_source, label_text)
+        capture_source = "v17_actual_command" if command_source == "v17_actual_command" else selected_command_source
         try:
             self.storage.require_space()
             frame, seq, source_frame_at, byte_count = self._get_frame(camera_service)
@@ -277,6 +293,10 @@ class RecordingService:
                 return report_payload(False, report, recording=self.status())
             with self._lock:
                 if self._active_session:
+                    if self._stop_event.is_set() or not (self._thread and self._thread.is_alive()):
+                        report = self._record_error(PiSDErrorCodes.RECORDING_STOP_FAILED,
+                            "Recording finalisation pending; finish the session before capturing.")
+                        return report_payload(False, report, recording=self.status())
                     session = dict(self._active_session)
                     frame_index = self._frame_count + 1
                     record = self._save_frame_record_locked(
@@ -290,7 +310,7 @@ class RecordingService:
                         frame_index=frame_index,
                         session=session,
                         overlay_settings=overlay_settings,
-                        command_source=selected_command_source,
+                        command_source=capture_source,
                         ai_status_provider=ai_status_provider,
                     )
                     self._frame_count = frame_index
@@ -308,7 +328,7 @@ class RecordingService:
                     frame_index=frame_index,
                     session=session,
                     overlay_settings=overlay_settings,
-                    command_source=selected_command_source,
+                    command_source=capture_source,
                     ai_status_provider=ai_status_provider,
                 )
                 self._write_json(
@@ -808,7 +828,8 @@ class RecordingService:
         motor_status = motor_service.status()
         last_command = motor_status.get("last_command") or {}
         selected_command_source = _normalise_command_source(command_source, session.get("label", ""))
-        ai_status = _safe_status_from_provider(ai_status_provider if selected_command_source == "ai_safe_command" else None)
+        v17_actual = command_source == "v17_actual_command"
+        ai_status = _safe_status_from_provider(ai_status_provider if v17_actual or selected_command_source == "ai_safe_command" else None)
         ai_raw = _command_dict(ai_status.get("last_raw_prediction") if ai_status else {})
         ai_corrected = _command_dict(ai_status.get("last_corrected_command") or ai_status.get("last_mixed_command") if ai_status else {})
         ai_safe = _command_dict(ai_status.get("last_safe_command") if ai_status else {})
@@ -824,7 +845,7 @@ class RecordingService:
             "raw": ai_raw,
             "corrected": ai_corrected,
             "safe": ai_safe,
-        } if selected_command_source == "ai_safe_command" else {}
+        } if selected_command_source == "ai_safe_command" or (v17_actual and ai_status) else {}
         overlay_snapshot = self._current_overlay_settings(overlay_settings, session=session)
         overlay_settings_file, overlay_settings_history_file = self._write_overlay_settings_sidecar_locked(
             session,
