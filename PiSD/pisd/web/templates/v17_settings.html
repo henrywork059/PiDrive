@@ -37,6 +37,7 @@
           <div class="v17-calibration-actions" role="group" aria-label="Calibration preview">
             <button id="v17CalLive" type="button">Start live preview</button>
             <button id="v17CalFreeze" type="button" disabled>Close preview</button>
+            <label>Engine <select id="v17CalEngine" data-field="manual_drive.physical_overlay.engine" data-kind="choice"><option value='"legacy"'>Legacy</option><option value='"physical_v1"'>Experimental physical V1</option></select></label>
             <label>View <select id="v17CalView"><option value="manual">Manual</option><option value="ai">AI (fixed)</option><option value="both">Both</option></select></label>
             <label><input id="v17CalShow" type="checkbox" checked> Show preview guides</label>
           </div>
@@ -50,6 +51,7 @@
                 <circle data-point="start" r="0.7"/><circle data-point="end" r="1"/>
               </g>
               {% endfor %}
+              <g id="v17PhysicalGuide" hidden><path data-physical="surface"/><path data-physical="left"/><path data-physical="right"/><path data-physical="center"/></g>
             </svg>
           </div>
           <p id="v17CalCameraStatus" role="status">Preview idle. Start explicitly; closing the preview does not stop the shared camera or recording.</p>
@@ -63,7 +65,13 @@
         </div>
         <div class="v17-calibration-side">
           <div class="v17-calibration-diagram">
-            <h3>Image geometry</h3>
+            <h3 id="v17CalDiagramTitle">Image geometry</h3>
+            <div id="v17PhysicalTabs" role="group" aria-label="Physical technical diagrams" hidden>
+              <button type="button" data-physical-tab="side" aria-pressed="true">Side</button>
+              <button type="button" data-physical-tab="top" aria-pressed="false">Top</button>
+              <button type="button" data-physical-tab="image" aria-pressed="false">Image</button>
+            </div>
+            <svg id="v17PhysicalDiagram" viewBox="0 0 100 100" role="img" aria-label="Experimental physical geometry diagram" hidden></svg>
             <svg id="v17CalDiagram" viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="Projected legacy path geometry">
               <rect x="0.5" y="0.5" width="99" height="99" class="v17-calibration-outline"/>
               {% for profile in ['manual','ai'] %}
@@ -80,14 +88,17 @@
       {% endif %}
       <div class="st-form-grid">
       {% for path,label,kind,args in fields %}
-        <label>{{ label }}
+        {% if path != 'manual_drive.physical_overlay.engine' %}
+        <label {% if path.startswith('manual_drive.physical_overlay.') %}data-cal-engine="physical_v1" hidden{% elif path.startswith('manual_drive.overlay.') and path != 'manual_drive.overlay.enabled' %}data-cal-engine="legacy"{% endif %}>{{ label }}
         {% if kind == 'choice' %}<select data-field="{{ path }}" data-kind="{{ kind }}">{% for choice in args %}<option value='{{ choice|tojson }}'>{{ choice }}</option>{% endfor %}</select>
         {% elif kind == 'bool' %}<input type="checkbox" data-field="{{ path }}" data-kind="{{ kind }}">
         {% elif kind == 'crop' %}<input type="text" data-field="{{ path }}" data-kind="{{ kind }}" placeholder="null or [0,0,640,480]" required>
         {% elif kind == 'finite' %}<input type="number" data-field="{{ path }}" data-kind="{{ kind }}" step="any" required>
         <input type="range" data-cal-slider="{{ path }}" aria-label="{{ label }} slider" min="{{ args[0] }}" max="{{ args[1] }}" step="{{ args[2] }}">
         {% else %}<input type="number" data-field="{{ path }}" data-kind="{{ kind }}" min="{{ args[0] }}" max="{{ args[1] }}" step="any" required>
+        {% if path.startswith('manual_drive.physical_overlay.') %}<input type="range" data-physical-slider="{{ path }}" aria-label="{{ label }} slider" min="{{ args[0] }}" max="{{ args[1] }}" step="0.01">{% endif %}
         {% endif %}</label>
+        {% endif %}
       {% endfor %}
       </div>
       {% if category == 'AI Model' %}
@@ -98,7 +109,8 @@
         <p>Camera settings are staged until Apply. Applying camera settings during active recording is blocked. Hardware support remains dependent on camera capabilities.</p>
         <a href="{{ url_for('v17_drive',mode='ai') }}#aiWorkflowSettingsOpen">Existing camera workflow</a>
       {% elif category == 'Overlays' %}
-          <p>Sliders cover common values only. Numeric inputs preserve uncapped finite legacy values. Apply, Reset and Discard use the settings toolbar.</p>
+          <p data-cal-engine="legacy">Sliders cover common values only. Numeric inputs preserve uncapped finite legacy values. Apply, Reset and Discard use the settings toolbar.</p>
+          <p data-cal-engine="physical_v1" hidden>Experimental V1 only. Distances use metres, angles use degrees, speed uses metres per second, time uses seconds; optical Y and opacity use fractions. Defaults are illustrations, not measurements. No collision or motor authority. The driving renderer remains legacy pending separate physical approval.</p>
           </div>
         </div>
       </div>
@@ -156,6 +168,8 @@
 <script src="{{ static_asset('js/recording_download_panel.js') }}"></script>
 <script src="{{ static_asset('js/v17_transition.js') }}"></script>
 <script src="{{ static_asset('js/overlay_geometry.js') }}"></script>
+<script src="{{ static_asset('js/physical_overlay_geometry.js') }}"></script>
+<script src="{{ static_asset('js/v17_physical_calibration.js') }}"></script>
 <script src="{{ static_asset('js/v17_legacy_calibration.js') }}"></script>
 <script src="{{ static_asset('js/v17_settings.js') }}"></script>
 </body></html>

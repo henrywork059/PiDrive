@@ -1,0 +1,30 @@
+"use strict";
+const assert=require("node:assert/strict");
+require("../pisd/web/static/js/physical_overlay_geometry.js");
+const G=globalThis.PiSDPhysicalGeometry;
+const p={schema_version:1,camera_height:.22,pitch:10,horizontal_fov:80,forward_offset:.1,optical_y:.5,wheel_track:.2,corridor_width:.18,turn_correction:1,maximum_speed:.8,lookahead:2,opacity:.85};
+const close=(a,b,t=1e-10)=>assert.ok(Math.abs(a-b)<=t,`${a} != ${b}`);
+const straight=G.trajectory(.4,.4,p);close(straight.center.at(-1).x,0);close(straight.center.at(-1).z,.8);
+const right=G.trajectory(.4,.3,p),left=G.trajectory(.3,.4,p);
+for(let i=0;i<right.center.length;i++){close(right.center[i].x,-left.center[i].x);close(right.center[i].z,left.center[i].z);close(Math.hypot(right.left[i].x-right.right[i].x,right.left[i].z-right.right[i].z),p.corridor_width);}
+close(right.center.at(-1).x,.35/.5*(1-Math.cos(1)));close(right.center.at(-1).z,.35/.5*Math.sin(1));
+assert.equal(G.trajectory(0,0,p).state,"stationary");assert.equal(G.trajectory(.4,-.4,p).state,"pivot");assert.equal(G.trajectory(-.4,-.4,p).state,"reverse");
+assert.equal(G.trajectory(.8,0,p).state,"center_only");
+const g=G.geometry(p,640,480,0,.5,{});assert.ok(g.ok&&g.projected.center.length>0);
+close(g.k.fx,640/(2*Math.tan(40*Math.PI/180)));close(g.k.horizon,240-g.k.fy*Math.tan(10*Math.PI/180));
+for(const t of [0,.2,.7,-1])close(G.geometry(p,640,480,.2,t,{}).k.horizon,g.k.horizon);
+assert.equal(G.geometry(p,640,480,0,-.5,{}).projected.center.length,0);
+assert.equal(G.geometry(p,640,480,0,.5,{}, {scaler_crop:[0,0,640,480]}).ok,false);
+assert.equal(G.geometry(p,640,480,0,.5,{}, {hflip:true}).ok,false);
+assert.equal(G.geometry({...p,camera_height:NaN},640,480,0,.5,{}).ok,false);
+assert.deepEqual(G.paths(G.geometry(p,1280,960,0,.5,{})),G.paths(g));
+let count=0;
+for(const pitch of [-45,0,80])for(const fov of [10,80,150])for(const offset of [-2,0,2])for(const wh of [[426,240],[640,480],[390,844]])for(const s of [-1,0,1])for(const t of [-1,0,1]){
+  const r=G.geometry({...p,pitch,horizontal_fov:fov,forward_offset:offset},...wh,s,t,{allow_pivot_turn:true});
+  assert.ok(r.ok);assert.ok(!/NaN|Infinity/.test(JSON.stringify(G.paths(r))));
+  for(const q of [...r.projected.center.flat(),...r.projected.left.flat(),...r.projected.right.flat(),...r.projected.surface]){
+    assert.ok(Number.isFinite(q.x)&&Number.isFinite(q.y)&&q.z>=.01-1e-9);
+    assert.ok(q.x>=-1e-7&&q.x<=wh[0]+1e-7&&q.y>=-1e-7&&q.y<=wh[1]+1e-7);
+  }count++;
+}
+console.log("Physical V1 analytic, clipping, scale and extreme cases:",count);
