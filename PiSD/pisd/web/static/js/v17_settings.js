@@ -41,6 +41,7 @@
     $("v17Reload").disabled=busy;
     for(const e of inputs)e.disabled=busy||!confirmed||uncertain;
     for(const e of document.querySelectorAll(".v17-service-actions button"))if(e.id!=="v17ExportDiagnostics")e.disabled=busy||uncertain||!confirmed;
+    window.PiSDV17Calibration?.update({confirmed,defaults,active:category==="Overlays",locked:busy||uncertain||!confirmed});
   }
   function show(data){lastResponse=data;$("v17SettingsResponse").textContent=JSON.stringify(data,null,2);}
   async function api(path,method="GET",body){
@@ -105,6 +106,7 @@
     category=name;
     document.querySelectorAll("[data-category]").forEach(e=>e.setAttribute("aria-pressed",String(e.dataset.category===name)));
     document.querySelectorAll("[data-settings-category]").forEach(e=>e.hidden=e.dataset.settingsCategory!==name);
+    render();
   }
   document.querySelectorAll("[data-category]").forEach(e=>e.addEventListener("click",()=>selectCategory(e.dataset.category)));
   inputs.forEach(e=>e.addEventListener("input",render));

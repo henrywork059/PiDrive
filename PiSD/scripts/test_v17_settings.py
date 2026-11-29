@@ -137,6 +137,32 @@ s['recording'].close();s['ai_drive'].close();s['motor'].close();s['camera'].stop
             self.assertFalse(outputs[1]['ai']['motor_output_enabled'])
             self.assertTrue(outputs[1]['neutral'])
 
+    def test_legacy_overlay_uncapped_transaction_roundtrip(self):
+        before=self.read()
+        keys=("turn_rate_visual_scale","path_length_scale","path_width_scale","base_y","horizon_y","perspective_scale","opacity")
+        values=(8.25,5.5,-.2,175,-80,220,1.25)
+        changes={"manual_drive.overlay."+k:v for k,v in zip(keys,values)}
+        response=self.apply(before,changes)
+        self.assertEqual(response.status_code,200,response.get_json())
+        after=self.read()
+        for k,v in zip(keys,values):
+            self.assertEqual(after["manual_drive"]["overlay"][k],v)
+        import copy
+        expected=copy.deepcopy(before)
+        expected["manual_drive"]["overlay"].update(dict(zip(keys,values)))
+        self.assertEqual(after,expected)
+        from pisd.core.settings_manager import SettingsManager
+        self.assertEqual(SettingsManager(self.s["settings"].path,self.s["settings"].defaults).get(),after)
+        for value in ("3",True,None,float("inf"),float("nan")):
+            result=self.apply(after,{"manual_drive.overlay.opacity":value})
+            self.assertEqual(result.status_code,400,result.get_json())
+            self.assertEqual(self.read(),after)
+        restore={"manual_drive.overlay."+k:before["manual_drive"]["overlay"][k] for k in keys}
+        self.assertEqual(self.apply(after,restore).status_code,200)
+        self.assertEqual(self.read(),before)
+        self.assertEqual(self.s["motor"].last_left,0)
+        self.assertEqual(self.s["motor"].last_right,0)
+
     def test_active_owner_blocked_and_classic_unchanged(self):
         before=self.read()
         claim=self.c.post("/api/v17/authority/claim",json={"safety_ack":True,"enable_motor_output":True})

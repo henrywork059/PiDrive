@@ -1,0 +1,122 @@
+"""Actual M05 browser: production helper parity and isolated calibration draft."""
+import json,hashlib
+from pathlib import Path
+from copy import deepcopy
+from playwright.sync_api import expect
+
+def capture_v17_calibration(browser,runtime,origin,output,revision):
+    output=Path(output);ctx=browser.new_context(viewport={"width":1440,"height":900})
+    page=ctx.new_page();api=ctx.request;requests=[];errors=[]
+    page.on("request",lambda r:requests.append((r.method,r.url.split("?")[0])))
+    page.on("pageerror",lambda e:errors.append(str(e)))
+    before=api.get(origin+"/api/settings").json()["settings"]
+    defaults=api.get(origin+"/api/settings?layout=v17").json()["defaults"]
+    report={"revision":revision,"hardware_enabled":False,"checks":[]}
+    def neutral():
+        s=runtime.status()
+        assert s["hardware_enabled"] is False
+        assert all(abs(s["engine"]["motor"][k])<.001 for k in ("left_intended","right_intended"))
+    def field(key):return page.locator('[data-field="manual_drive.overlay.'+key+'"]')
+    def choose(name):page.locator("#v17CalView").select_option(name)
+    def test_input(s,t):
+        for id,v in (("v17CalSteering",s),("v17CalThrottle",t)):
+            page.locator("#"+id).fill(str(v))
+    def compare(s,t,profile,settings,motor):
+        actual=page.evaluate("""({s,t,profile,settings,defaults,motor})=>{
+            const expected=PiSDOverlayGeometry.roadGuideGeometry({steering:s,throttle:t,settings,defaults,motorSettings:motor});
+            const groups=[...document.querySelectorAll('#v17Calibration [data-cal-profile='+profile+']')];
+            return {expected,groups:groups.map(g=>({visible:getComputedStyle(g).display!=='none',
+                paths:Object.fromEntries([...g.querySelectorAll('[data-part]')].map(p=>[p.dataset.part,p.getAttribute('d')])),
+                points:Object.fromEntries([...g.querySelectorAll('[data-point]')].map(p=>[p.dataset.point,[Number(p.getAttribute('cx')),Number(p.getAttribute('cy'))]]))}))};
+        }""",{"s":s,"t":t,"profile":profile,"settings":settings,"defaults":defaults["manual_drive"]["overlay"] if profile=="manual" else settings,"motor":motor})
+        g=actual["expected"]
+        for group in actual["groups"]:
+            assert group["paths"]=={k:g[k] for k in ("surfacePath","leftPath","rightPath","centerPath")}
+            for k in ("start","end"):
+                assert all(abs(x-y)<=.0051 for x,y in zip(group["points"][k],[g[k]["x"],g[k]["y"]]))
+            assert group["visible"] is (not g["movingReverse"])
+        report["checks"].append({"case":"helper_parity","profile":profile,"steering":s,"throttle":t,"end":g["end"],"reverse":g["movingReverse"],"path_sha256":hashlib.sha256(g["centerPath"].encode()).hexdigest()})
+        return g
+    def shot(name):
+        p=output/(name+".png");page.screenshot(path=str(p))
+        report["checks"].append({"case":"screenshot","file":p.name,"sha256":hashlib.sha256(p.read_bytes()).hexdigest()})
+    try:
+        page.goto(origin+"/settings?layout=v17&return=manual",wait_until="domcontentloaded")
+        expect(page.locator("#v17SettingsStatus")).to_contain_text("Saved settings loaded")
+        page.get_by_role("button",name="Overlays",exact=True).click()
+        expect(page.locator("#v17DraftCount")).to_have_text("0 unsaved changes")
+        neutral()
+        mark=len(requests)
+        overlay=deepcopy(before["manual_drive"]["overlay"]);motor=before["motor"]
+        field("enabled").check();overlay["enabled"]=True
+        choose("both")
+        fixed={"path_length_scale":1,"curve_strength":3.35,"opacity":.94,"path_width_scale":.34,"turn_rate_visual_scale":2.2}
+        for steering,throttle in ((0,.4),(-.65,.4),(.65,.4),(0,0),(.65,-.4)):
+            test_input(steering,throttle)
+            compare(steering,throttle,"manual",overlay,motor)
+            compare(steering,throttle,"ai",fixed,motor)
+        test_input(.55,.4)
+        right=compare(.55,.4,"manual",overlay,motor)
+        test_input(-.55,.4);left=compare(-.55,.4,"manual",overlay,motor)
+        assert left["end"]["x"]<50<right["end"]["x"]
+        test_input(.55,.4)
+        old=float(overlay["turn_rate_visual_scale"]);new=8.25 if old!=8.25 else 8.5
+        field("turn_rate_visual_scale").fill(str(new));overlay["turn_rate_visual_scale"]=new
+        compare(.55,.4,"manual",overlay,motor);compare(.55,.4,"ai",fixed,motor)
+        field("base_y").focus()
+        assert page.locator("#v17CalHighlight").is_visible()
+        field("enabled").uncheck()
+        assert page.locator('#v17CalGuide [data-cal-profile="manual"]').evaluate("g=>getComputedStyle(g).display==='none'")
+        field("enabled").check()
+        page.locator("#v17CalShow").uncheck()
+        assert page.locator('#v17CalGuide [data-cal-profile="ai"]').evaluate("g=>getComputedStyle(g).display==='none'")
+        page.locator("#v17CalShow").check()
+        assert not [r for r in requests[mark:] if r[0]=="POST"]
+        assert api.get(origin+"/api/settings").json()["settings"]==before
+        page.locator("#v17CalLive").click()
+        expect(page.locator("#v17CalImage")).to_be_visible(timeout=15000)
+        for w,h in ((1440,900),(390,844),(1440,900)):
+            page.set_viewport_size({"width":w,"height":h})
+            rect=page.evaluate("""()=>{const a=document.getElementById('v17CalImage').getBoundingClientRect(),b=document.getElementById('v17CalGuide').getBoundingClientRect();return {delta:Math.max(...['x','y','width','height'].map(k=>Math.abs(a[k]-b[k]))),overflow:document.documentElement.scrollWidth>innerWidth+1,streams:document.querySelectorAll('img[src="/video_feed"]').length}}""")
+            assert rect["delta"]<=1 and not rect["overflow"] and rect["streams"]==1,rect
+            compare(.55,.4,"manual",overlay,motor)
+            report["checks"].append({"case":"image_alignment","size":[w,h],**rect})
+            if w==390 or len([x for x in report["checks"] if x["case"]=="image_alignment" and x["size"]==[1440,900]])==1:
+                page.locator("#v17CalFrame").scroll_into_view_if_needed();shot("v17-m05-calibration-"+str(w))
+        page.locator("#v17CalFreeze").click()
+        expect(page.locator("#v17CalImage")).to_be_hidden()
+        page.locator("#v17Discard").click()
+        expect(page.locator("#v17DraftCount")).to_have_text("0 unsaved changes")
+        page.locator("#v17Reset").click()
+        if page.locator("#v17Discard").is_enabled():page.locator("#v17Discard").click()
+        assert api.get(origin+"/api/settings").json()["settings"]==before
+        field("turn_rate_visual_scale").fill("")
+        page.locator("#v17Apply").click()
+        expect(page.locator("#v17SettingsStatus")).to_contain_text("Invalid value")
+        assert not [r for r in requests[mark:] if r[0]=="POST"]
+        field("turn_rate_visual_scale").fill(str(new))
+        with page.expect_request(lambda r:r.method=="POST" and r.url.endswith("/api/settings/apply")) as sent:
+            page.locator("#v17Apply").click()
+        assert sent.value.post_data_json["changes"]=={"manual_drive.overlay.turn_rate_visual_scale":new}
+        expect(page.locator("#v17SettingsStatus")).to_contain_text("Applied and read back")
+        after=deepcopy(before);after["manual_drive"]["overlay"]["turn_rate_visual_scale"]=new
+        assert api.get(origin+"/api/settings").json()["settings"]==after
+        page.reload(wait_until="domcontentloaded")
+        expect(page.locator("#v17SettingsStatus")).to_contain_text("Saved settings loaded")
+        page.get_by_role("button",name="Overlays",exact=True).click()
+        expect(field("turn_rate_visual_scale")).to_have_value(str(new))
+        expect(page.locator("#v17DraftCount")).to_have_text("0 unsaved changes")
+        expect(page.locator("#v17CalImage")).to_be_hidden()
+        neutral();report["checks"].append({"case":"draft_reset_discard_apply_reload","changed_keys":sent.value.post_data_json["changes"],"posts":len([r for r in requests[mark:] if r[0]=="POST"])})
+        assert len([r for r in requests[mark:] if r[0]=="POST"])==1
+        assert not errors,errors
+    finally:
+        current=api.get(origin+"/api/settings").json()["settings"]
+        changes={"manual_drive.overlay."+k:v for k,v in before["manual_drive"]["overlay"].items() if current["manual_drive"]["overlay"].get(k)!=v}
+        if changes:
+            r=api.post(origin+"/api/settings/apply",headers={"X-PiSD-Settings-Transaction":"1"},data={"expected":current,"changes":changes})
+            assert r.ok,r.text()
+        assert api.get(origin+"/api/settings").json()["settings"]==before
+        neutral();ctx.close()
+        report["original_settings_restored"]=True;report["page_errors"]=errors
+        (output/"v17-m05-calibration.json").write_text(json.dumps(report,indent=2))
