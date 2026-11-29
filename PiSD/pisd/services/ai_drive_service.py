@@ -715,6 +715,9 @@ class AIDriveService:
                 with self._lock:
                     self._last_motor = {"left": 0.0, "right": 0.0}
             except Exception as exc:
+                self._remember_actuator_fault(motor_service)
+                with self._lock:
+                    self._last_motor.update(adapter_output_confirmed=False, adapter_accepted_output=None)
                 report = self._record_error(PiSDErrorCodes.AI_RUNTIME_FAILED, f"AI stop could not stop motors: {exc}", exc=exc)
                 return report_payload(False, report, ai=self.status())
         return ok_payload("AI mode stopped.", ai=self.status())
@@ -888,6 +891,7 @@ class AIDriveService:
             message = "AI prediction reused latest result." if prediction_reused else "AI prediction completed."
             return ok_payload(message, raw_prediction=self._last_raw, corrected_command=self._last_mixed, mixed_command=self._last_mixed, safe_command=self._last_safe, motor_output=self._last_motor, prediction_reused=prediction_reused, motor_generation=committed_generation, ai=self.status())
         except Exception as exc:
+            actuator_status = None
             self.performance.count("inference_failures")
             if self._camera_frame_fault_latched:
                 self.performance.count("stale_frames")
@@ -898,7 +902,7 @@ class AIDriveService:
                         self._stop_owned_output(motor_service, expected_generation)
                     except Exception:
                         pass
-                self._remember_actuator_fault(motor_service)
+                actuator_status = self._remember_actuator_fault(motor_service)
                 if isinstance(exc, StaleOutputGeneration) or getattr(motor_service, "output_inhibited", lambda: False)() is True:
                     with self._lock:
                         self._drive_output_enabled = False
@@ -910,6 +914,8 @@ class AIDriveService:
                 self._last_mixed = {"steering": 0.0, "throttle": 0.0}
                 self._last_safe = {"steering": 0.0, "throttle": 0.0}
                 self._last_motor = {"left": 0.0, "right": 0.0}
+                if actuator_status and actuator_status.get("adapter_output_confirmed") is False:
+                    self._last_motor.update(adapter_output_confirmed=False, adapter_accepted_output=None)
                 self._last_prediction_at = ""
                 self._last_inference_frame_seq = 0
                 self._last_prediction_reused = False
@@ -1381,10 +1387,11 @@ class AIDriveService:
         except Exception as exc:
             self._record_error(PiSDErrorCodes.AI_RUNTIME_FAILED, f"AI runtime loop failed: {exc}", exc=exc)
         finally:
+            actuator_status = None
             if drove_motors:
                 try:
                     self._stop_owned_output(motor_service, owned_generation)
-                    self._remember_actuator_fault(motor_service)
+                    actuator_status = self._remember_actuator_fault(motor_service)
                 except Exception:
                     pass
             with self._lock:
@@ -1394,3 +1401,5 @@ class AIDriveService:
                 self._thread = None
                 if drove_motors:
                     self._last_motor = {"left": 0.0, "right": 0.0}
+                    if actuator_status and actuator_status.get("adapter_output_confirmed") is False:
+                        self._last_motor.update(adapter_output_confirmed=False, adapter_accepted_output=None)
