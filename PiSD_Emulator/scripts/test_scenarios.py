@@ -130,10 +130,18 @@ class ScenarioTests(unittest.TestCase):
                 before_disconnect = runtime.status()["engine"]
                 self.assertEqual(post("/api/scenarios/motor-disconnect", {"confirm":True}).status_code, 200)
                 self.assertTrue(zero(runtime))
+                rejected = []
                 for _ in range(3):
-                    motor.update(steering=0, throttle=.5)
+                    with self.assertRaises(RuntimeError) as failure:
+                        motor.update(steering=0, throttle=.5)
+                    rejected.append(str(failure.exception))
                     self.assertTrue(zero(runtime))
-                self.assertIn("Injected virtual motor disconnect", motor.status()["last_error"])
+                    self.assertTrue(motor.status()["actuator_fault_latched"])
+                    self.assertIsNone(motor.status()["adapter_accepted_output"])
+                # Containment adds a higher-level error; retain the underlying
+                # injected disconnect in diagnostic history.
+                self.assertIn("Injected virtual motor disconnect", str(motor.errors.history()))
+                fault_status = motor.status()
                 wait(lambda: abs(runtime.engine.snapshot()["vehicle"]["speed_mps"]) < .01)
                 after_disconnect = runtime.status()["engine"]
                 motor_error = motor.status()["last_error"]
@@ -156,7 +164,8 @@ class ScenarioTests(unittest.TestCase):
                     "decoded_bgr_sha256":[hashlib.sha256(frame.tobytes()).hexdigest() for frame in decoded],
                     "loop_order":loop_order, "replay_status":replay_status,
                     "before_disconnect":before_disconnect, "after_disconnect":after_disconnect,
-                    "motor_error":motor_error, "restart_zero":zero(runtime)
+                    "motor_error":motor_error, "fault_status":fault_status,
+                    "rejected_motion":rejected, "restart_zero":zero(runtime)
                 },indent=2),encoding="utf-8")
             finally:
                 runtime.close()
