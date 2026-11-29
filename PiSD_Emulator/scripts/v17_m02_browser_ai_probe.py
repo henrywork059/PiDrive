@@ -85,9 +85,14 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
         page.locator("#aiOverlayToggle").click()
         expect(page.locator("#aiOverlayToggle")).to_have_attribute("aria-pressed","false")
         expect(raw_guide).to_be_visible()
-        assert actual_guide.evaluate("el=>Number(getComputedStyle(el.closest('.mdrv-drive-overlay')).opacity)")<.01
+        # Existing overlay opacity animates for 140ms. Assert settled
+        # visibility rather than sampling the first animation frame.
+        page.wait_for_function("Number(getComputedStyle(document.querySelector('#aiOverlayPathSvg').closest('.mdrv-drive-overlay')).opacity)<.01",timeout=3000)
+        expect(raw_guide).to_be_visible()
         page.locator("#aiOverlayToggle").click()
         expect(page.locator("#aiOverlayToggle")).to_have_attribute("aria-pressed","true")
+        page.wait_for_function("Number(getComputedStyle(document.querySelector('#aiOverlayPathSvg').closest('.mdrv-drive-overlay')).opacity)>.99",timeout=3000)
+        expect(raw_guide).to_be_visible()
         shot("m07-dual-guide")
         record("m07_independent_guides",raw_center=center,actual_center=actual_center,independent_toggles=True)
         # Actual keyboard takeover request must stop AI, but not apply itself.

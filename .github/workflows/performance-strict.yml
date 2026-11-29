@@ -59,6 +59,12 @@ jobs:
           CANDIDATE_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           python tools/benchmark_performance_strict.py --kind trainer --base bbc07dda3a162ce6fc17f646dcfe8688b7bf1c56 --prior 4ee5e3022e0cbd4031d26fd99edf306d147a9441 --candidate "$CANDIDATE_SHA" --rounds 5 --duration 8 --rows 30000 --output "$RUNNER_TEMP/strict-trainer/visual-parity.json"
+      - name: Matched simulated-frame parity and isolated CPU diagnostic
+        if: ${{ matrix.kind == 'camera' && github.head_ref == 'update/pisd-v17-m07' }}
+        env:
+          CANDIDATE_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python tools/diagnose_m07_simulation.py --revision "$CANDIDATE_SHA" --output "$RUNNER_TEMP/strict-camera/simulation-diagnostic.json"
       - name: Preserve completed evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4

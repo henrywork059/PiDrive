@@ -224,6 +224,19 @@ class AIBrowserScenario(unittest.TestCase):
                         page.on("request",observe)
                         page.wait_for_timeout(1800)
                         self.assertEqual(idle_requests,[])
+                        # Exercise actual browser STOP while a continuous preview
+                        # is enabled, not merely the independent HTTP STOP test.
+                        with page.expect_response(lambda r:r.url.endswith("/api/ai/predict-once") and r.request.method=="POST",timeout=8000):
+                            button.click()
+                        expect(guide).to_be_visible()
+                        page.locator("#mdrvStopTop").click()
+                        expect(button).to_have_attribute("aria-pressed","false")
+                        expect(guide).to_be_hidden()
+                        self.assertTrue(zero(runtime))
+                        idle_requests.clear()
+                        page.wait_for_timeout(1800)
+                        self.assertEqual(idle_requests,[])
+                        expect(guide).to_be_hidden()
                         page.remove_listener("request",observe)
                         page.locator("#mdrvRecordToggle").click()
                         expect(page.locator("#mdrvRecordingIndicator")).to_have_attribute("data-v17-capture-state","off",timeout=15000)
@@ -247,7 +260,7 @@ class AIBrowserScenario(unittest.TestCase):
                                 self.assertEqual((label["steering"],label["throttle"]),(cmd.get("steering",0),cmd.get("throttle",0)))
                                 self.assertEqual((label["steering"],label["throttle"]),(0,0))
                                 with Image.open(io.BytesIO(z.read(prefix+"/"+label["frame"]))) as im:im.verify()
-                        (evidence/"v17-m07-manual-prediction.json").write_text(json.dumps({"revision":os.environ.get("GITHUB_SHA"),"hardware_enabled":False,"raw":data["raw_prediction"],"source_frame_sequences":seqs,"isolated_ai_history":True,"unchanged_motor_command":True,"neutral":zero(runtime),"independent_actual_toggle":True,"off_requests":len(idle_requests),"recording_frames":len(labels),"recording_sha256":digest(dest),"screenshot_sha256":screenshots["v17-m07-manual-prediction"]},indent=2))
+                        (evidence/"v17-m07-manual-prediction.json").write_text(json.dumps({"revision":os.environ.get("GITHUB_SHA"),"hardware_enabled":False,"raw":data["raw_prediction"],"source_frame_sequences":seqs,"isolated_ai_history":True,"unchanged_motor_command":True,"neutral":zero(runtime),"independent_actual_toggle":True,"off_requests":len(idle_requests),"browser_stop_cancelled":True,"recording_frames":len(labels),"recording_sha256":digest(dest),"screenshot_sha256":screenshots["v17-m07-manual-prediction"]},indent=2))
                         # Deliberately block one visual inference, then exercise
                         # real HTTP handlers on independent Flask clients.
                         import threading

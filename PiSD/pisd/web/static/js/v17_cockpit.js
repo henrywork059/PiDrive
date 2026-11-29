@@ -117,6 +117,7 @@
     const ns="http://www.w3.org/2000/svg";
     const overlay=frame.querySelector(".mdrv-drive-overlay");
     const toggle=byId("aiOverlayToggle");
+    if(toggle){toggle.title="Show or hide confirmed motor-command guide (not measured motion)";toggle.textContent="Actual guide: "+(toggle.getAttribute("aria-pressed")==="true"?"On":"Off");}
     // Independent raw prediction visibility. Keep existing actual-command
     // toggle and the original overlay container available for compatibility.
     const rawToggle=document.createElement("button");
