@@ -245,6 +245,15 @@ def install_authority_fence(app, motor, ai):
         elif fence.token is not None:
             return denied("V17 authority is active; STOP before using another controller.")
         elif path == "/api/control/manual":
+            # Let the original route report malformed JSON or invalid hardware
+            # acknowledgement without revoking an unrelated admitted AI start.
+            if request.data and not isinstance(request.get_json(silent=True), dict):
+                return None
+            if motor.hardware_enabled and any(
+                abs(clamp_float(data.get(k, 0.0), -1.0, 1.0, 0.0)) > 1e-6
+                for k in ("steering", "throttle")
+            ) and (data.get("safety_ack") is not True or data.get("enable_motor_output") is not True):
+                return None
             # New manual intent supersedes any previously admitted legacy AI
             # start still preparing a model. Keep legacy API body/lease contract.
             fence._invalidate()
