@@ -6,6 +6,7 @@
   "use strict";
   const motion = new Set(["/api/control/manual", "/api/ai/start", "/api/ai/manual-correction"]);
   const STOP_ACK_TIMEOUT_MS = 5000;
+  const MOTION_DRAIN_TIMEOUT_MS = 1000;
   function withStopTimeout(promise, label) {
     let timer = null;
     const timeout = new Promise((_, reject) => {
@@ -20,9 +21,9 @@
         typeof motor[k] === "number" && Number.isFinite(motor[k]) && Math.abs(motor[k]) <= 1e-6) &&
       ai?.running === false && ai?.drive_output_enabled === false;
   }
-  function create({fetchImpl, disarm, status, navigate, fenced = false, onAuthorityLost = () => {}}) {
+  function create({fetchImpl, disarm, status, navigate, fenced = false, onAuthorityLost = () => {}, motionDrainTimeoutMs = MOTION_DRAIN_TIMEOUT_MS}) {
     let locked = false, switching = false, uncertain = false, spaceStopInFlight = null;
-    let token = null, seq = 0, generation = 0, heartbeat = null, renewing = false;
+    let token = null, seq = 0, generation = 0, transitionGeneration = 0, heartbeat = null, renewing = false;
     function clearAuthority() {
       generation += 1; token = null; seq = 0;
       if (heartbeat !== null) { clearInterval(heartbeat); heartbeat = null; }
@@ -144,6 +145,14 @@
       if (controlResult.status === "rejected") throw controlResult.reason;
       if (aiResult.status === "rejected") throw aiResult.reason;
     }
+    function drainMotion(outstanding) {
+      if (!outstanding.length) return Promise.resolve();
+      let timer = null;
+      const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error("Pending motion request did not settle; output state remains uncertain.")), motionDrainTimeoutMs);
+      });
+      return Promise.race([Promise.allSettled(outstanding), timeout]).finally(() => clearTimeout(timer));
+    }
     async function switchTo(url) {
       if (switching || spaceStopInFlight) return false;
       switching = locked = true;
@@ -172,6 +181,7 @@
     }
     async function pause() {
       if (switching || spaceStopInFlight) return false;
+      const transition = ++transitionGeneration;
       switching = locked = true;
       clearAuthority();
       disarm();
@@ -179,13 +189,14 @@
       try {
         const outstanding = [...pending];
         await stop();
-        if (outstanding.length) { await Promise.allSettled(outstanding); await stop(); }
+        if (outstanding.length) { await drainMotion(outstanding); await stop(); }
         if (uncertain) throw new Error("Previous command outcome unknown.");
+        if (transition !== transitionGeneration) return false;
         status("confirmed","Neutral confirmed; fresh acknowledgement required.");
         locked = false;
         return true;
       } catch (error) {
-        status("failed","Settings blocked: " + String(error?.message || error));
+        if (transition === transitionGeneration) status("failed","Settings blocked: " + String(error?.message || error));
         return false;
       } finally { switching = false; }
     }
@@ -195,6 +206,7 @@
       // independent when one of those transitions is already waiting. The
       // generation bump cancels a start still saving config; pending motion
       // requests require a second neutral acknowledgement after they settle.
+      const transition = ++transitionGeneration;
       locked = true;
       clearAuthority();
       disarm();
@@ -205,13 +217,14 @@
           let stopError = null;
           try { await stopForSpace(); } catch (error) { stopError = error; }
           if (outstanding.length) {
-            await Promise.allSettled(outstanding);
+            try { await drainMotion(outstanding); }
+            catch (error) { uncertain = true; throw error; }
             try { await stopForSpace(); } catch (error) { stopError ||= error; }
           }
           if (uncertain) throw new Error("Earlier motion request outcome is unknown. Verify STOP and recover explicitly.");
           if (stopError) throw stopError;
           status("confirmed", "Space STOP confirmed; fresh acknowledgement required.");
-          if (!switching) {
+          if (!switching && transition === transitionGeneration) {
             locked = false;
             onAuthorityLost("Space STOP confirmed; fresh acknowledgement required.");
           }

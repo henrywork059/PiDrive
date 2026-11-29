@@ -47,6 +47,34 @@ async function main() {
   switchingStop.resolve(response(ok));
   assert.equal(await guarded,true);
   assert.equal(stopLog.at(-1),"/settings");
+  const pauseStop = deferred(); let pauseControlStops=0; const pauseStatuses=[];
+  const pauseRace=create({fetchImpl(path){
+    if(path==="/api/control/stop") return ++pauseControlStops===1?pauseStop.promise:Promise.resolve({ok:false,json:async()=>({ok:false})});
+    if(path==="/api/ai/stop") return Promise.resolve({ok:false,json:async()=>({ok:false})});
+    throw Error(path);
+  },disarm:()=>{},status:s=>pauseStatuses.push(s),navigate:()=>{}});
+  const oldPause=pauseRace.pause();
+  await Promise.resolve(); await Promise.resolve();
+  assert.equal(await pauseRace.spaceStop(),false,"failed emergency STOP remains failed");
+  pauseStop.resolve(response(ok));
+  assert.equal(await oldPause,false,"older settings pause must not clear or confirm over emergency STOP failure");
+  assert.equal(pauseStatuses.at(-1),"failed");
+  const stuckMotion=deferred(); let retryStops=0;
+  const retrySpace=create({motionDrainTimeoutMs:10,fetchImpl(path){
+    if(path==="/api/control/manual") return stuckMotion.promise;
+    if(path==="/api/ai/stop") {retryStops++;return Promise.resolve(response({ok:true,ai:{running:false,drive_output_enabled:false}}));}
+    if(path==="/api/control/stop") {retryStops++;return Promise.resolve(response(ok));}
+    throw Error(path);
+  },disarm:()=>{},status:()=>{},navigate:()=>{}});
+  const stuckCommand=retrySpace.request("/api/control/manual",{method:"POST"});
+  await Promise.resolve();
+  assert.equal(await retrySpace.spaceStop(),false,"unsettled motion keeps output state uncertain after bounded drain");
+  assert.equal(retryStops,2);
+  await assert.rejects(retrySpace.request("/api/ai/start",{method:"POST"}),/locked/);
+  assert.equal(await retrySpace.spaceStop(),false,"another Space press performs a new STOP attempt while retaining uncertainty lock");
+  assert.equal(retryStops,4,"retry submits fresh AI and motor STOP requests");
+  stuckMotion.resolve(response(ok));
+  await stuckCommand;
   log=[]; let fail=true;
   const retry=create({fetchImpl:async()=>fail?{ok:false,json:async()=>({ok:false})}:response(ok),disarm:()=>{},status:s=>log.push(s),navigate:u=>log.push(u)});
   assert.equal(await retry.switchTo("/"),false);

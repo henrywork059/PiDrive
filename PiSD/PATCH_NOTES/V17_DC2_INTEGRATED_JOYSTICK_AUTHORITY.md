@@ -90,3 +90,9 @@ The overall DC denominator remains 6. DC0 and DC1 are integrated/software-qualif
 - Use emulator virtual output only. No physical motor, GPIO, release or production-promotion claim is made.
 - Review final exact candidate/tree and its local browser/emulator result before the separate PR/merge. The full run is a scoped software PASS; it does not represent owner design acceptance or exact-commit evidence because the local reports record `revision: null`.
 - Revisit the lower-right consent/camera overlap and the remaining D01–D10 visual findings in a separately accepted design review.
+
+## PR review correction — concurrent Space STOP safety
+
+The PR review identified two races in the integrated client. An older Settings pause could finish after a newer Space STOP failure and clear the lock; and an unresolved motion request could keep the Space STOP in-flight promise alive forever, preventing another emergency STOP attempt. The transition controller now generation-fences pause completion and failure status against newer emergency STOPs. Pending-motion draining has a bounded 1 s deadline; timeout preserves the uncertainty lock and reports failure, while clearing the in-flight marker allows a later Space press to submit fresh AI and motor STOP requests. The delay is injectable only through the controller factory options for deterministic focused tests; runtime default is 1 s.
+
+Files changed for this correction: `PiSD/pisd/web/static/js/v17_transition.js`, `PiSD/scripts/test_v17_transition.cjs`, and this note. Verification performed: `node PiSD/scripts/test_v17_transition.cjs` passed, including regression checks for a failed Space STOP racing an older pause, bounded drain timeout, retained motion lock, and fresh STOP requests on retry; `git diff --check` passed. Full PR CI must be rerun for the updated head before merge. No physical hardware was used.
