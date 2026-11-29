@@ -33,7 +33,7 @@ def capture_v17_physical(browser,runtime,origin,output,revision):
         field("camera_height").fill(".31")
         page.locator("#v17CalLive").click()
         expect(page.locator("#v17CalImage")).to_be_visible(timeout=15000)
-        for s,t in ((0,.4),(-.3,.4),(.3,.4),(0,0),(.5,-.4)):
+        for s,t in ((0,.4),(-.3,.4),(.3,.4),(0,0),(.5,-.4),(.1,.6)):
             page.locator("#v17CalSteering").fill(str(s));page.locator("#v17CalThrottle").fill(str(t))
             result=page.evaluate("""({s,t,p,motor,camera})=>{
                 const image=document.getElementById('v17CalImage');
@@ -43,8 +43,13 @@ def capture_v17_physical(browser,runtime,origin,output,revision):
             }""",{"s":s,"t":t,"p":{**before["manual_drive"]["physical_overlay"],"camera_height":.31},"motor":before["motor"],"camera":before["camera"]})
             assert result["g"]["ok"] and result["paths"]==result["actual"]
             if t<=0:assert not result["paths"]["surface"] and not result["paths"]["center"]
-            report["checks"].append({"case":"physical_geometry","s":s,"t":t,**result})
-        page.locator("#v17CalThrottle").fill(".4");page.locator("#v17CalSteering").fill(".3")
+            if (s,t)==(.1,.6):
+                assert all(result["paths"][k] for k in ("center","left","right","surface"))
+                expect(page.locator("#v17PhysicalProjectionNotice")).to_contain_text("Projected corridor visible")
+            elif t>0 and not result["paths"]["center"]:
+                expect(page.locator("#v17PhysicalProjectionNotice")).to_contain_text("outside")
+            report["checks"].append({"case":"physical_geometry","s":s,"t":t,"notice":page.locator("#v17PhysicalProjectionNotice").inner_text(),**result})
+        page.locator("#v17CalThrottle").fill(".6");page.locator("#v17CalSteering").fill(".1")
         # Exercise every physical field; keep all draft changes local.
         pairs=(("camera_height",.35),("pitch",15),("horizontal_fov",70),("forward_offset",.15),("optical_y",.2),
                ("wheel_track",.24),("corridor_width",.22),("turn_correction",1.2),("maximum_speed",1.1),("lookahead",1.5),("opacity",.6))
@@ -66,6 +71,8 @@ def capture_v17_physical(browser,runtime,origin,output,revision):
                 report["checks"].append({"case":"offcenter_vertical_rays","rays":rays,"intrinsics":k})
             report["checks"].append({"case":"slider_pair","key":key,"numeric":float(el.input_value()),"slider":float(slider.input_value()),"focus_tab":tab})
             el.fill(prior)
+        assert all(page.locator('#v17PhysicalGuide [data-physical="'+k+'"]').get_attribute("d") for k in ("center","left","right","surface"))
+        expect(page.locator("#v17PhysicalProjectionNotice")).to_contain_text("Projected corridor visible")
         for tab in ("side","top","image"):
             page.locator('[data-physical-tab="'+tab+'"]').click()
             expect(page.locator("#v17CalDiagramTitle")).to_have_text(tab.title()+" geometry")
@@ -101,7 +108,7 @@ def capture_v17_physical(browser,runtime,origin,output,revision):
         # Replay immutable serialized inputs after all draft changes.
         cases=json.loads(json.dumps([c for c in report["checks"] if c.get("case")=="physical_geometry"],allow_nan=False))
         replay=page.evaluate("cases=>cases.map(c=>{const i=c.inputs;return PiSDPhysicalGeometry.paths(PiSDPhysicalGeometry.geometry(i.p,i.w,i.h,i.s,i.t,i.motor,i.camera))})",cases)
-        assert len(cases)==len(replay)==5 and all(c["actual"]==r for c,r in zip(cases,replay))
+        assert len(cases)==len(replay)==6 and all(c["actual"]==r for c,r in zip(cases,replay))
         report["checks"].append({"case":"serialized_replay","passed":len(replay)})
     finally:
         current=api.get(origin+"/api/settings").json()["settings"]

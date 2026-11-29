@@ -196,7 +196,9 @@ s['recording'].close();s['ai_drive'].close();s['motor'].close();s['camera'].stop
         helper=Path(__file__).resolve().parents[1]/"pisd/web/static/js/physical_overlay_geometry.js"
         code="require(process.argv[1]);const fs=require('fs');const a=JSON.parse(fs.readFileSync(0,'utf8'));process.stdout.write(JSON.stringify(a.map(c=>PiSDPhysicalGeometry.mapCommand(c.s,c.t,c.config))));"
         proc=subprocess.run(["node","-e",code,str(helper)],input=json.dumps(cases),capture_output=True,text=True,check=True,timeout=15)
-        for case,mapped in zip(cases,json.loads(proc.stdout)):
+        mapped_cases=json.loads(proc.stdout)
+        self.assertEqual(len(mapped_cases),len(cases))
+        for case,mapped in zip(cases,mapped_cases):
             for a,b in zip(case["expected"],[mapped["leftHardware"],mapped["rightHardware"],mapped["left"],mapped["right"]]):self.assertAlmostEqual(a,b,places=12)
         self.assertEqual(len(cases),72)
         self.assertEqual(motor.last_left,0);self.assertEqual(motor.last_right,0)

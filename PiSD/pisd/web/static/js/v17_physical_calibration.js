@@ -65,6 +65,9 @@
   function render(state){
     last=state;
     const active=engine.value===JSON.stringify("physical_v1");
+    const note=$("v17CalNote"),notice=$("v17PhysicalProjectionNotice");
+    note.textContent=active?"Experimental physical preview only. Illustrative camera and wheel-speed calibration; never commands motors. Driving pages retain legacy geometry.":"Visual-only legacy guide. Manual values are editable; AI uses its existing fixed profile. Synthetic test inputs never command the vehicle.";
+    notice.hidden=!active;
     for(const el of root.querySelectorAll("[data-cal-engine]"))el.hidden=el.dataset.calEngine!==(active?"physical_v1":"legacy");
     guide.toggleAttribute("hidden",!active);diagram.toggleAttribute("hidden",!active);tabs.hidden=!active;
     $("v17CalDiagram").toggleAttribute("hidden",active);
@@ -83,7 +86,13 @@
     const g=G.geometry(p,w,h,s,t,state.confirmed.motor,state.confirmed.camera);
     const paths=G.paths(g);
     for(const el of guide.querySelectorAll("path")){el.setAttribute("d",paths[el.dataset.physical]);el.style.opacity=String(el.dataset.physical==="surface"?p.opacity*.18:p.opacity);}
-    guide.toggleAttribute("hidden",!g.ok||!$("v17CalShow").checked||!root.querySelector('[data-field="manual_drive.overlay.enabled"]').checked);
+    const enabled=$("v17CalShow").checked&&root.querySelector('[data-field="manual_drive.overlay.enabled"]').checked;
+    guide.toggleAttribute("hidden",!g.ok||!enabled);
+    const message=!g.ok?g.reason:!enabled||p.opacity===0?"Physical guide hidden by preview controls.":
+      ["reverse","stationary","pivot"].includes(g.state)?"Forward guide hidden: "+g.state+".":
+      !paths.center?(paths.left||paths.right||paths.surface?"Centreline outside image; clipped corridor fragment only.":"Projected guide outside visible image."):
+      g.state==="center_only"?"Centreline only: corridor unsupported for this turn.":"Projected corridor visible; illustrative geometry only.";
+    if(notice.textContent!==message)notice.textContent=message;
     $("v17CalDiagramTitle").textContent=tab[0].toUpperCase()+tab.slice(1)+" geometry";
     drawDiagram(g,p);
     $("v17CalGeometryStatus").textContent=g.ok?"Experimental V1 — "+g.state.replace("_"," ")+(g.truncated?"; preview limited to first 90°":"")+"; estimated logical wheel speeds, not measured. "+(img.naturalWidth?"Decoded frame ":"Configured image ")+w+" × "+h+".":g.reason;

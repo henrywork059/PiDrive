@@ -31,7 +31,7 @@
     <section data-settings-category="{{ category }}" class="st-card" {% if not loop.first %}hidden{% endif %}>
       <h2>{{ category }}</h2>
       {% if category == 'Overlays' %}
-      <p class="v17-calibration-note">Visual-only legacy guide. Manual values are editable; AI uses its existing fixed profile. Synthetic test inputs never command the vehicle.</p>
+      <p id="v17CalNote" class="v17-calibration-note">Visual-only legacy guide. Manual values are editable; AI uses its existing fixed profile. Synthetic test inputs never command the vehicle.</p>
       <div class="v17-calibration-layout" id="v17Calibration">
         <div class="v17-calibration-preview">
           <div class="v17-calibration-actions" role="group" aria-label="Calibration preview">
@@ -41,6 +41,7 @@
             <label>View <select id="v17CalView"><option value="manual">Manual</option><option value="ai">AI (fixed)</option><option value="both">Both</option></select></label>
             <label><input id="v17CalShow" type="checkbox" checked> Show preview guides</label>
           </div>
+          <p id="v17PhysicalProjectionNotice" role="status" hidden></p>
           <div class="v17-calibration-frame" id="v17CalFrame">
             <div id="v17CalIdle" class="v17-calibration-idle">Camera preview idle</div>
             <img id="v17CalImage" alt="Live camera calibration preview" hidden>
