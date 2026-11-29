@@ -58,7 +58,9 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
         assert zero(runtime)
         page.locator("#aiLive").click()
         expect(page.locator("#aiPreviewFrame")).to_have_attribute("data-preview-mode","live")
-        page.locator("#aiManualDriveTab").click()
+        # DC1 moves the already-selected Manual pad into the shared shell.
+        # The legacy tab controls remain hidden in the retained controller markup.
+        expect(pad).to_be_visible()
         # Begin capture before explicit AI authority, keep one session through takeover.
         expect(page.locator("#aiRecordingState")).to_have_attribute("data-v17-capture-state","off")
         page.locator("#aiRecordToggle").click()

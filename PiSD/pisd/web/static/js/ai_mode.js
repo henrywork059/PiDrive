@@ -53,6 +53,7 @@
   let readinessOffline = false;
   function renderOperatingReadiness(status = lastReadinessStatus, offline = readinessOffline) {
     readinessOffline = offline;
+    lastReadinessStatus = status || lastReadinessStatus;
     window.PiSDV17CapturePlacement?.observeMotor(status, offline);
     window.PiSDV17AIDualGuide?.observe(status, offline);
     const readiness = window.PiSDOperatingReadiness.projectReadiness(status, {
@@ -80,6 +81,7 @@
       const text = readiness.isVerified ? value : 'Unverified';
       if (element && element.textContent !== text) element.textContent = text;
     }
+    updateV17AIControls(lastAIStatus);
   }
   async function pollOperatingReadiness() {
     // An active AI run already polls the full status every 250 ms.
@@ -518,6 +520,7 @@
   function renderAI(ai = {}, options = {}) {
     lastAIStatus = ai || {};
     aiRunning = Boolean(ai.running);
+    updateV17AIControls(ai);
     const raw = ai.last_raw_prediction || {};
     const mixed = ai.last_corrected_command || ai.last_mixed_command || {};
     const safe = ai.last_safe_command || {};
@@ -1288,6 +1291,31 @@
         : mode === 'error'
           ? 'Camera preview unavailable. Check camera, then Start live again.'
           : 'Preview is idle. Start live first, then use AI preview to see the model-predicted safe path overlay before enabling AI drive.';
+    updateV17AIControls(lastAIStatus);
+  }
+
+  function updateV17AIControls(ai = lastAIStatus || {}) {
+    if (document.body.dataset.pisdV17 !== 'ai') return;
+    const idle = ai.running !== true;
+    const camera = lastReadinessStatus?.camera || {};
+    const safety = lastReadinessStatus?.safety || {};
+    const cameraReady = camera.running === true && Number(camera.frame_seq || 0) > 0 &&
+      els.aiPreviewFrame?.dataset.previewMode === 'live' && !document.hidden;
+    const safeToStart = idle && ai.model_ready === true && cameraReady &&
+      safety.latched !== true && ai.camera_frame_fault_latched !== true && !readinessOffline;
+    if (els.aiStartPreview) {
+      els.aiStartPreview.hidden = !safeToStart;
+      els.aiStartPreview.disabled = false;
+    }
+    const canDrive = safeToStart;
+    if (els.aiStartDrive) {
+      els.aiStartDrive.hidden = !canDrive;
+      els.aiStartDrive.disabled = !canDrive || !driveConfirmationEnabled();
+    }
+    if (els.aiStop) els.aiStop.hidden = idle;
+    if (els.aiSafetyRearm) els.aiSafetyRearm.hidden = ai.camera_frame_fault_latched !== true;
+    const consent = els.aiEnableMotor?.closest('.ai-shared-drive-controls');
+    if (consent) consent.hidden = !canDrive;
   }
 
   async function saveConfig(options = {}) {

@@ -116,7 +116,7 @@
         </div>
       </div>
       {% elif category == 'Driving' %}
-        <p>Motor authorization is never saved. Advanced correction and assist remain available in AI Mode.</p><a href="{{ url_for('motor_tuning') }}">Motor tuning (separate safety workflow)</a> · <a href="{{ url_for('v17_drive',mode='ai') }}#aiCorrectionTab">Advanced correction</a>
+        <p>Motor authorization is never saved. Advanced correction and assist remain available in AI Mode.</p><a data-v17-stop-transition="classic" href="{{ url_for('motor_tuning') }}">Motor tuning (separate safety workflow)</a> · <a href="{{ url_for('v17_drive',mode='ai') }}#aiCorrectionTab">Advanced correction</a>
       {% elif category == 'Recording' %}
         <button id="v17Storage" type="button">Read recording and storage status</button><p>Recording uses the existing shared storage guard and root. No storage migration.</p>
       {% elif category == 'Saved Data' %}
@@ -156,7 +156,7 @@
         <p id="v17FilesNotice" class="mdrv-help" role="status" aria-live="polite">Select a recording session or snapshot day folder. Uses the same recording library as Manual Drive and AI Mode.</p>
       </section>
       {% elif category == 'Diagnostics' %}
-        <div class="v17-service-actions"><button id="v17Diagnostics" type="button">Refresh runtime</button><button id="v17Preflight" type="button">Preflight</button><button id="v17Errors" type="button">Errors</button><button id="v17Events" type="button">Recent events</button><button id="v17ExportDiagnostics" type="button">Export last response</button><a href="{{ url_for('settings_tab') }}">All Classic settings / import / export</a></div>
+        <div class="v17-service-actions"><button id="v17Diagnostics" type="button">Refresh runtime</button><button id="v17Preflight" type="button">Preflight</button><button id="v17Errors" type="button">Errors</button><button id="v17Events" type="button">Recent events</button><button id="v17ExportDiagnostics" type="button">Export last response</button><a data-v17-stop-transition="classic" href="{{ url_for('settings_tab') }}">All Classic settings / import / export</a><a class="pisd-front-link v17-classic-fallback-link" data-v17-stop-transition="classic" href="{{ url_for('manual_drive') }}">Classic Manual Drive</a><a class="pisd-front-link v17-classic-fallback-link" data-v17-stop-transition="classic" href="{{ url_for('ai_mode') }}">Classic AI Mode</a></div>
       {% endif %}
     </section>
     {% endfor %}

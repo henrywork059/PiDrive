@@ -1,0 +1,382 @@
+{
+  "revision": "0b7a35c18df77d2dc74e17d848a56ac8072b8ccc",
+  "hardware_enabled": false,
+  "cases": [
+    {
+      "mode": "ai",
+      "viewport": [
+        390,
+        844
+      ],
+      "scroll": [
+        375,
+        844
+      ],
+      "frame": {
+        "x": 8,
+        "y": 297.03125,
+        "w": 359,
+        "h": 203.125
+      },
+      "image": "ai-390x844.png",
+      "overlay": {
+        "x": 9,
+        "y": 298.03125,
+        "w": 357,
+        "h": 201.125
+      },
+      "natural": [
+        426,
+        240
+      ],
+      "fit": "contain",
+      "modeLinks": 2,
+      "settingsLinks": 1,
+      "classicInModeNav": false,
+      "stop": {
+        "x": 307,
+        "y": 4,
+        "w": 60,
+        "h": 44,
+        "hit": true
+      },
+      "pad": {
+        "x": 229,
+        "y": 698,
+        "w": 136,
+        "h": 136
+      },
+      "errors": [],
+      "sha256": "51d83bdf92c9acc17b608dabfc91f14118c25a06059cb71fc8fe4b7f02ade9a5"
+    },
+    {
+      "mode": "manual",
+      "viewport": [
+        390,
+        844
+      ],
+      "scroll": [
+        375,
+        844
+      ],
+      "frame": {
+        "x": 8,
+        "y": 297.03125,
+        "w": 359,
+        "h": 203.125
+      },
+      "image": "manual-390x844.png",
+      "overlay": {
+        "x": 9,
+        "y": 298.03125,
+        "w": 357,
+        "h": 201.125
+      },
+      "natural": [
+        426,
+        240
+      ],
+      "fit": "contain",
+      "modeLinks": 2,
+      "settingsLinks": 1,
+      "classicInModeNav": false,
+      "stop": {
+        "x": 307,
+        "y": 4,
+        "w": 60,
+        "h": 44,
+        "hit": true
+      },
+      "pad": {
+        "x": 229,
+        "y": 698,
+        "w": 136,
+        "h": 136
+      },
+      "errors": [],
+      "sha256": "5d6fa72de40b276122fece9c16ad5ec8fbd7bfade70f842413e3011858beca4b"
+    },
+    {
+      "mode": "ai",
+      "viewport": [
+        844,
+        390
+      ],
+      "scroll": [
+        829,
+        390
+      ],
+      "frame": {
+        "x": 269.84375,
+        "y": 111,
+        "w": 289.3125,
+        "h": 163
+      },
+      "image": "ai-844x390.png",
+      "overlay": {
+        "x": 270.84375,
+        "y": 112,
+        "w": 287.3125,
+        "h": 161
+      },
+      "natural": [
+        426,
+        240
+      ],
+      "fit": "contain",
+      "modeLinks": 2,
+      "settingsLinks": 1,
+      "classicInModeNav": false,
+      "stop": {
+        "x": 745.625,
+        "y": 6,
+        "w": 71.5625,
+        "h": 44,
+        "hit": true
+      },
+      "pad": {
+        "x": 688.125,
+        "y": 256,
+        "w": 124,
+        "h": 124
+      },
+      "errors": [],
+      "sha256": "5e3bc5c549f6f5c660d1c7774de7e1ddd58661310a231dec1d0b88e7d331640d"
+    },
+    {
+      "mode": "manual",
+      "viewport": [
+        844,
+        390
+      ],
+      "scroll": [
+        829,
+        390
+      ],
+      "frame": {
+        "x": 269.84375,
+        "y": 111,
+        "w": 289.3125,
+        "h": 163
+      },
+      "image": "manual-844x390.png",
+      "overlay": {
+        "x": 270.84375,
+        "y": 112,
+        "w": 287.3125,
+        "h": 161
+      },
+      "natural": [
+        426,
+        240
+      ],
+      "fit": "contain",
+      "modeLinks": 2,
+      "settingsLinks": 1,
+      "classicInModeNav": false,
+      "stop": {
+        "x": 745.625,
+        "y": 6,
+        "w": 71.5625,
+        "h": 44,
+        "hit": true
+      },
+      "pad": {
+        "x": 688.125,
+        "y": 256,
+        "w": 124,
+        "h": 124
+      },
+      "errors": [],
+      "sha256": "45eef6b89483600b0d46098e47588181460fc54cb4c08a4f3166bcb4ada79d26"
+    },
+    {
+      "mode": "ai",
+      "viewport": [
+        1024,
+        768
+      ],
+      "scroll": [
+        1009,
+        768
+      ],
+      "frame": {
+        "x": 91.8125,
+        "y": 112,
+        "w": 825.359375,
+        "h": 465
+      },
+      "image": "ai-1024x768.png",
+      "overlay": {
+        "x": 92.8125,
+        "y": 113,
+        "w": 823.359375,
+        "h": 463
+      },
+      "natural": [
+        426,
+        240
+      ],
+      "fit": "contain",
+      "modeLinks": 2,
+      "settingsLinks": 1,
+      "classicInModeNav": false,
+      "stop": {
+        "x": 923.109375,
+        "y": 6,
+        "w": 71.5625,
+        "h": 44,
+        "hit": true
+      },
+      "pad": {
+        "x": 844.53125,
+        "y": 614,
+        "w": 144,
+        "h": 144
+      },
+      "errors": [],
+      "sha256": "7684eb4a88d0eed439e501c1c96a907cd7062241eeba0e5e122d65f73c0483f9"
+    },
+    {
+      "mode": "manual",
+      "viewport": [
+        1024,
+        768
+      ],
+      "scroll": [
+        1009,
+        768
+      ],
+      "frame": {
+        "x": 91.8125,
+        "y": 112,
+        "w": 825.359375,
+        "h": 465
+      },
+      "image": "manual-1024x768.png",
+      "overlay": {
+        "x": 92.8125,
+        "y": 113,
+        "w": 823.359375,
+        "h": 463
+      },
+      "natural": [
+        426,
+        240
+      ],
+      "fit": "contain",
+      "modeLinks": 2,
+      "settingsLinks": 1,
+      "classicInModeNav": false,
+      "stop": {
+        "x": 923.109375,
+        "y": 6,
+        "w": 71.5625,
+        "h": 44,
+        "hit": true
+      },
+      "pad": {
+        "x": 844.53125,
+        "y": 614,
+        "w": 144,
+        "h": 144
+      },
+      "errors": [],
+      "sha256": "f667958f627436ac57b199057d8b8ed4abd16afa6681e4fa9b0495ef68aef99a"
+    },
+    {
+      "mode": "ai",
+      "viewport": [
+        1440,
+        900
+      ],
+      "scroll": [
+        1425,
+        900
+      ],
+      "frame": {
+        "x": 182.65625,
+        "y": 112,
+        "w": 1059.671875,
+        "h": 597
+      },
+      "image": "ai-1440x900.png",
+      "overlay": {
+        "x": 183.65625,
+        "y": 113,
+        "w": 1057.671875,
+        "h": 595
+      },
+      "natural": [
+        426,
+        240
+      ],
+      "fit": "contain",
+      "modeLinks": 2,
+      "settingsLinks": 1,
+      "classicInModeNav": false,
+      "stop": {
+        "x": 1333.28125,
+        "y": 6,
+        "w": 71.5625,
+        "h": 44,
+        "hit": true
+      },
+      "pad": {
+        "x": 1235,
+        "y": 728,
+        "w": 162,
+        "h": 162
+      },
+      "errors": [],
+      "sha256": "d71c3f0a319f9974d06af8072d2898ebc23e28a40cddf74a3e136bd4eb87bc2e"
+    },
+    {
+      "mode": "manual",
+      "viewport": [
+        1440,
+        900
+      ],
+      "scroll": [
+        1425,
+        900
+      ],
+      "frame": {
+        "x": 182.65625,
+        "y": 112,
+        "w": 1059.671875,
+        "h": 597
+      },
+      "image": "manual-1440x900.png",
+      "overlay": {
+        "x": 183.65625,
+        "y": 113,
+        "w": 1057.671875,
+        "h": 595
+      },
+      "natural": [
+        426,
+        240
+      ],
+      "fit": "contain",
+      "modeLinks": 2,
+      "settingsLinks": 1,
+      "classicInModeNav": false,
+      "stop": {
+        "x": 1333.28125,
+        "y": 6,
+        "w": 71.5625,
+        "h": 44,
+        "hit": true
+      },
+      "pad": {
+        "x": 1235,
+        "y": 728,
+        "w": 162,
+        "h": 162
+      },
+      "errors": [],
+      "sha256": "786a7fb097d9872fec49d8e83455bff4ad5badabdb831cf80aa0fc49e02fe1ed"
+    }
+  ]
+}
