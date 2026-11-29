@@ -353,6 +353,79 @@ class FrameTest(unittest.TestCase):
                                                 os.environ.get("PISD_EMULATOR_EVIDENCE_REVISION"))
                         capture_v17_physical(browser, runtime, pisd, evidence_dir,
                                              os.environ.get("PISD_EMULATOR_EVIDENCE_REVISION"))
+                    # C02 sticky virtual disconnect after every earlier V17
+                    # acceptance probe; use live same-origin document fetches
+                    # and separately sample the emulator engine, not PiSD's
+                    # claimed command fields. Do not recover/restart here.
+                    fault_report = {"revision": os.environ.get("PISD_EMULATOR_EVIDENCE_REVISION"),
+                                    "hardware_enabled": runtime.status()["hardware_enabled"],
+                                    "generation": runtime.status()["generation"], "checks": []}
+                    fault_ctx = browser.new_context(viewport={"width":1440,"height":900})
+                    fault_page = fault_ctx.new_page()
+                    def browser_post(document, route, data):
+                        return document.evaluate("""async ([route,data]) => {
+                            const response = await fetch(route, {method:"POST",
+                                headers:{"Content-Type":"application/json"}, body:JSON.stringify(data)});
+                            return {status:response.status, body:await response.json()};
+                        }""", [route,data])
+                    def engine_output():
+                        motor = runtime.status()["engine"]["motor"]
+                        return {key: motor[key] for key in ("left_intended", "right_intended")}
+                    def motor_snapshot(reply):
+                        motor = reply["body"]["motor"]
+                        return {key:motor.get(key) for key in (
+                            "actuator_fault_latched", "neutral_unconfirmed",
+                            "adapter_output_confirmed", "adapter_accepted_output",
+                            "physical_readback", "actuator_fault_generation", "output_generation")}
+                    try:
+                        fault_page.goto(pisd + "/manual-drive")
+                        expect(fault_page.locator("#manualDriveShell")).to_be_visible()
+                        self.assertEqual(browser_post(fault_page, "/api/control/stop", {})["status"], 200)
+                        ack = {"safety_ack":True, "enable_motor_output":True}
+                        request = dict(ack, steering=0., throttle=.3)
+                        moving = browser_post(fault_page, "/api/control/manual", request)
+                        self.assertTrue(moving["body"]["ok"], moving)
+                        before = engine_output()
+                        self.assertGreater(before["left_intended"], .01)
+                        self.assertGreater(before["right_intended"], .01)
+                        fault_report["checks"].append({"case":"before_disconnect","output":before,
+                                                       "motor":motor_snapshot(moving)})
+                        disconnected = browser_post(page, "/api/scenarios/motor-disconnect", {"confirm":True})
+                        self.assertEqual(disconnected["status"],200,disconnected)
+                        self.assertEqual(engine_output(), {"left_intended":0., "right_intended":0.})
+                        for attempt in range(3):
+                            failure = browser_post(fault_page, "/api/control/manual", request)
+                            self.assertGreaterEqual(failure["status"],400)
+                            self.assertFalse(failure["body"]["ok"])
+                            state = motor_snapshot(failure)
+                            self.assertTrue(state["actuator_fault_latched"])
+                            self.assertTrue(state["adapter_output_confirmed"])
+                            self.assertEqual(state["adapter_accepted_output"], {"left":0., "right":0.})
+                            self.assertIsNone(state["physical_readback"])
+                            self.assertEqual(engine_output(), {"left_intended":0., "right_intended":0.})
+                            fault_report["checks"].append({"case":"rejected_motion","attempt":attempt,
+                                "http_status":failure["status"],"motor":state,"output":engine_output()})
+                        stopped = browser_post(fault_page, "/api/control/stop", {})
+                        self.assertEqual(stopped["status"],200,stopped)
+                        self.assertTrue(stopped["body"]["motor"]["actuator_fault_latched"])
+                        claim = browser_post(fault_page, "/api/v17/authority/claim", ack)
+                        self.assertEqual(claim["status"],503)
+                        self.assertFalse(claim["body"]["ok"])
+                        fault_report["checks"].append({"case":"stop_not_rearm","stop_status":stopped["status"],
+                            "claim_status":claim["status"],"motor":motor_snapshot(stopped),"output":engine_output()})
+                        expect(page.locator("#leftOutput")).to_have_text("0.00", timeout=10000)
+                        expect(page.locator("#rightOutput")).to_have_text("0.00", timeout=10000)
+                        self.assertEqual(runtime.status()["generation"], fault_report["generation"])
+                        fault_report["status"] = "complete"
+                        if evidence_dir:
+                            image = Path(evidence_dir) / "core-c02-disconnect-monitor.png"
+                            page.screenshot(path=str(image), full_page=True)
+                            fault_report["capture"] = {"file":image.name,"sha256":hashlib.sha256(image.read_bytes()).hexdigest()}
+                    finally:
+                        fault_ctx.close()
+                        if evidence_dir:
+                            (Path(evidence_dir)/"core-c02-browser-fault.json").write_text(
+                                json.dumps(fault_report, indent=2), encoding="utf-8")
                 finally:
                     browser.close()
             runtime.close()
