@@ -30,12 +30,62 @@
     {% for category, fields in settings_fields.items() %}
     <section data-settings-category="{{ category }}" class="st-card" {% if not loop.first %}hidden{% endif %}>
       <h2>{{ category }}</h2>
+      {% if category == 'Overlays' %}
+      <p class="v17-calibration-note">Visual-only legacy guide. Manual values are editable; AI uses its existing fixed profile. Synthetic test inputs never command the vehicle.</p>
+      <div class="v17-calibration-layout" id="v17Calibration">
+        <div class="v17-calibration-preview">
+          <div class="v17-calibration-actions" role="group" aria-label="Calibration preview">
+            <button id="v17CalLive" type="button">Start live preview</button>
+            <button id="v17CalFreeze" type="button" disabled>Close preview</button>
+            <label>View <select id="v17CalView"><option value="manual">Manual</option><option value="ai">AI (fixed)</option><option value="both">Both</option></select></label>
+            <label><input id="v17CalShow" type="checkbox" checked> Show preview guides</label>
+          </div>
+          <div class="v17-calibration-frame" id="v17CalFrame">
+            <div id="v17CalIdle" class="v17-calibration-idle">Camera preview idle</div>
+            <img id="v17CalImage" alt="Live camera calibration preview" hidden>
+            <svg id="v17CalGuide" viewBox="0 0 100 100" preserveAspectRatio="none" aria-label="Legacy road guide over the camera" role="img">
+              {% for profile in ['manual','ai'] %}
+              <g data-cal-profile="{{ profile }}">
+                <path data-part="surfacePath"/><path data-part="leftPath"/><path data-part="rightPath"/><path data-part="centerPath"/>
+                <circle data-point="start" r="0.7"/><circle data-point="end" r="1"/>
+              </g>
+              {% endfor %}
+            </svg>
+          </div>
+          <p id="v17CalCameraStatus" role="status">Preview idle. Start explicitly; closing the preview does not stop the shared camera or recording.</p>
+          <div class="v17-calibration-tests">
+            <label>Synthetic steering <input id="v17CalSteering" type="range" min="-1" max="1" step="0.05" value="0"><output id="v17CalSteeringOut">0</output></label>
+            <label>Synthetic throttle <input id="v17CalThrottle" type="range" min="-1" max="1" step="0.05" value="0.4"><output id="v17CalThrottleOut">0.4</output></label>
+            <button id="v17CalZero" type="button">Zero test inputs</button>
+          </div>
+          <p id="v17CalGeometryStatus" role="status">Waiting for saved settings.</p>
+          <p class="v17-calibration-legend"><span>Manual draft</span><span>AI fixed</span></p>
+        </div>
+        <div class="v17-calibration-side">
+          <div class="v17-calibration-diagram">
+            <h3>Image geometry</h3>
+            <svg id="v17CalDiagram" viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="Projected legacy path geometry">
+              <rect x="0.5" y="0.5" width="99" height="99" class="v17-calibration-outline"/>
+              {% for profile in ['manual','ai'] %}
+              <g data-cal-profile="{{ profile }}">
+                <path data-part="surfacePath"/><path data-part="leftPath"/><path data-part="rightPath"/><path data-part="centerPath"/>
+                <circle data-point="start" r="0.7"/><circle data-point="end" r="1"/>
+              </g>
+              {% endfor %}
+              <line id="v17CalHighlight" x1="0" x2="100" y1="50" y2="50" hidden/>
+            </svg>
+            <p id="v17CalFocus">Focus a calibration control to inspect its image-space effect.</p>
+          </div>
+          <div class="v17-calibration-controls" tabindex="0" role="region" aria-label="Legacy calibration controls">
+      {% endif %}
       <div class="st-form-grid">
       {% for path,label,kind,args in fields %}
         <label>{{ label }}
         {% if kind == 'choice' %}<select data-field="{{ path }}" data-kind="{{ kind }}">{% for choice in args %}<option value='{{ choice|tojson }}'>{{ choice }}</option>{% endfor %}</select>
         {% elif kind == 'bool' %}<input type="checkbox" data-field="{{ path }}" data-kind="{{ kind }}">
         {% elif kind == 'crop' %}<input type="text" data-field="{{ path }}" data-kind="{{ kind }}" placeholder="null or [0,0,640,480]" required>
+        {% elif kind == 'finite' %}<input type="number" data-field="{{ path }}" data-kind="{{ kind }}" step="any" required>
+        <input type="range" data-cal-slider="{{ path }}" aria-label="{{ label }} slider" min="{{ args[0] }}" max="{{ args[1] }}" step="{{ args[2] }}">
         {% else %}<input type="number" data-field="{{ path }}" data-kind="{{ kind }}" min="{{ args[0] }}" max="{{ args[1] }}" step="any" required>
         {% endif %}</label>
       {% endfor %}
@@ -48,7 +98,10 @@
         <p>Camera settings are staged until Apply. Applying camera settings during active recording is blocked. Hardware support remains dependent on camera capabilities.</p>
         <a href="{{ url_for('v17_drive',mode='ai') }}#aiWorkflowSettingsOpen">Existing camera workflow</a>
       {% elif category == 'Overlays' %}
-        <p>Existing seven legacy calibration controls remain unchanged. The dedicated live editor belongs to M05.</p><a href="{{ url_for('v17_drive',mode='manual') }}#mdrvOverlaySettingsOpen">Legacy overlay calibration</a>
+          <p>Sliders cover common values only. Numeric inputs preserve uncapped finite legacy values. Apply, Reset and Discard use the settings toolbar.</p>
+          </div>
+        </div>
+      </div>
       {% elif category == 'Driving' %}
         <p>Motor authorization is never saved. Advanced correction and assist remain available in AI Mode.</p><a href="{{ url_for('motor_tuning') }}">Motor tuning (separate safety workflow)</a> · <a href="{{ url_for('v17_drive',mode='ai') }}#aiCorrectionTab">Advanced correction</a>
       {% elif category == 'Recording' %}
@@ -102,5 +155,7 @@
 <script src="{{ static_asset('js/recording_reader.js') }}"></script>
 <script src="{{ static_asset('js/recording_download_panel.js') }}"></script>
 <script src="{{ static_asset('js/v17_transition.js') }}"></script>
+<script src="{{ static_asset('js/overlay_geometry.js') }}"></script>
+<script src="{{ static_asset('js/v17_legacy_calibration.js') }}"></script>
 <script src="{{ static_asset('js/v17_settings.js') }}"></script>
 </body></html>

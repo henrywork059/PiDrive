@@ -44,7 +44,15 @@ FIELDS = {
     ],
     'Overlays': [
         b('manual_drive.overlay.enabled','Show manual overlay'),
-        # Uncapped legacy calibration remains in its existing editor (M05).
+        # Slider ranges are UI conveniences only; finite numeric values are
+        # intentionally uncapped, matching the existing manual overlay schema.
+        ('manual_drive.overlay.turn_rate_visual_scale','Turn tightness','finite',[0,5,.05]),
+        ('manual_drive.overlay.path_length_scale','Path length','finite',[0,4,.05]),
+        ('manual_drive.overlay.path_width_scale','Path width','finite',[0,2,.05]),
+        ('manual_drive.overlay.base_y','Base position','finite',[0,120,1]),
+        ('manual_drive.overlay.horizon_y','Horizon position','finite',[-20,100,1]),
+        ('manual_drive.overlay.perspective_scale','Perspective','finite',[1,140,1]),
+        ('manual_drive.overlay.opacity','Opacity','finite',[0,1,.01]),
     ],
     'Driving': [
         n('manual_drive.speed','Manual speed',0,1), n('manual_drive.max_speed_limit','Manual speed limit',.1,1),
@@ -110,6 +118,11 @@ def validated_partial(changes):
         if kind == 'crop':
             valid = value is None or (isinstance(value,list) and len(value)==4 and
                 all(type(v) is int and v>=0 for v in value) and value[2]>0 and value[3]>0)
+        elif kind == 'finite':
+            try:
+                valid = type(value) in (int, float) and math.isfinite(value)
+            except OverflowError:
+                valid = False
         elif kind == 'bool':
             valid = type(value) is bool
         elif kind == 'choice':
