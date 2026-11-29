@@ -54,6 +54,7 @@
   function renderOperatingReadiness(status = lastReadinessStatus, offline = readinessOffline) {
     readinessOffline = offline;
     window.PiSDV17CapturePlacement?.observeMotor(status, offline);
+    window.PiSDV17AIDualGuide?.observe(status, offline);
     const readiness = window.PiSDOperatingReadiness.projectReadiness(status, {
       screen: 'ai',
       confirmed: Boolean(els.aiEnableMotor?.checked),
@@ -509,7 +510,9 @@
     if (els.aiOverlayRightValue) els.aiOverlayRightValue.textContent = formatSigned(right);
     setSignedFill(els.aiOverlayThrottleFill, throttle);
     setSignedFill(els.aiOverlaySteeringFill, steering);
-    drawAIPath(throttle, steering);
+    // Classic retains its safe-command preview. In V17, the shared shell
+    // draws independent confirmed motor and raw prediction guides instead.
+    if (document.body.dataset.pisdV17 !== 'ai') drawAIPath(throttle, steering);
   }
 
   function renderAI(ai = {}, options = {}) {

@@ -44,6 +44,8 @@ class AIDriveService:
         self.errors = ErrorReporter("ai_mode")
         self._lock = threading.RLock()
         self._inference_lock = threading.RLock()
+        self._visual_prediction_active = False
+        self._visual_prediction_epoch = 0
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
         self._settings: dict[str, Any] = {}
@@ -575,6 +577,8 @@ class AIDriveService:
             if not permitted:
                 return {"ok": False, "message": "AI start authority revoked; fresh start required.", "ai": self.status()}
             with self._lock:
+                if self._visual_prediction_active:
+                    return {"ok": False, "message": "Manual visual inference busy; retry AI start explicitly.", "ai": self.status()}
                 if self._camera_frame_fault_latched:
                     return {"ok": False, "message": "Camera fault latched; explicit rearm required.", "ai": self.status()}
                 if not self._model_ready:
@@ -623,6 +627,7 @@ class AIDriveService:
         """
         clean_reason = str(reason or "manual_override")[:80]
         with self._lock:
+            self._visual_prediction_epoch += 1
             was_running = bool(self._running and self._thread and self._thread.is_alive())
             was_drive = bool(was_running and self._mode == "drive")
             if was_drive or self._drive_output_enabled:
@@ -644,6 +649,7 @@ class AIDriveService:
 
     def stop(self, motor_service: Any | None = None, *, stop_motors: bool = True) -> dict[str, Any]:
         with self._lock:
+            self._visual_prediction_epoch += 1
             thread = self._thread
             self._stop_event.set()
         if thread is not None and thread is not threading.current_thread():
@@ -725,6 +731,8 @@ class AIDriveService:
                     return {"ok": False, "message": "A loaded idle AI model and healthy camera are required."}
                 snapshot = self._inference_snapshot()
                 model_id = self._model_id
+                self._visual_prediction_active = True
+                epoch = self._visual_prediction_epoch
             if not camera_service.running:
                 return {"ok": False, "message": "Start the live camera first."}
             _, previous_seq, _, _ = camera_service.get_jpeg_frame_info()
@@ -736,7 +744,7 @@ class AIDriveService:
             if not all(math.isfinite(v) and -1 <= v <= 1 for v in (steering, throttle)):
                 return {"ok": False, "message": "Invalid model prediction."}
             with self._lock:
-                if self._model is not snapshot[0] or self._model_id != model_id or self._running or (self._thread and self._thread.is_alive()) or self._camera_frame_fault_latched:
+                if self._visual_prediction_epoch != epoch or self._model is not snapshot[0] or self._model_id != model_id or self._running or (self._thread and self._thread.is_alive()) or self._camera_frame_fault_latched:
                     return {"ok": False, "message": "AI state changed; prediction discarded."}
             if not camera_service.running or time.monotonic()-started > .75:
                 return {"ok": False, "message": "Prediction no longer fresh."}
@@ -746,6 +754,8 @@ class AIDriveService:
         except Exception:
             return {"ok": False, "message": "Visual prediction failed; retry explicitly."}
         finally:
+            with self._lock:
+                self._visual_prediction_active = False
             self._inference_lock.release()
 
     def predict_once(self, camera_service: Any, motor_service: Any | None = None, *, drive: bool = False) -> dict[str, Any]:

@@ -86,6 +86,53 @@
     window.addEventListener("pagehide",()=>observer.disconnect());
     predict._v17Notice=notice;
   }
+  if(!manual){
+    const ns="http://www.w3.org/2000/svg";
+    const overlay=frame.querySelector(".mdrv-drive-overlay");
+    const toggle=byId("aiOverlayToggle");
+    // Independent raw prediction visibility. Keep existing actual-command
+    // toggle and the original overlay container available for compatibility.
+    const rawToggle=document.createElement("button");
+    rawToggle.type="button";rawToggle.className="mdrv-button v17-ai-guide-toggle";
+    rawToggle.textContent="AI guide: On";rawToggle.setAttribute("aria-pressed","true");
+    toggle?.after(rawToggle);
+    const rawGuide=document.createElementNS(ns,"svg");
+    rawGuide.setAttribute("viewBox","0 0 100 100");rawGuide.setAttribute("preserveAspectRatio","none");
+    rawGuide.setAttribute("aria-hidden","true");rawGuide.setAttribute("hidden","");
+    rawGuide.classList.add("v17-ai-raw-guide");
+    for(const part of ["leftPath","rightPath","centerPath"]){const p=document.createElementNS(ns,"path");p.dataset.part=part;rawGuide.append(p);}
+    // Sibling of the original overlay: raw prediction remains independent of
+    // the actual guide's existing overlay visibility toggle.
+    overlay.after(rawGuide);
+    const actual=byId("aiOverlayPathSvg")||overlay.querySelector("svg");
+    const paths={surfacePath:byId("aiOverlaySurface"),leftPath:byId("aiOverlayPathWide"),rightPath:byId("aiOverlayPathGuide"),centerPath:byId("aiOverlayPath")};
+    const fixed={path_length_scale:1,curve_strength:3.35,opacity:.94,path_width_scale:.34,turn_rate_visual_scale:2.2};
+    let last=null,offline=true,showRaw=true;
+    function valid(c){return [c?.steering,c?.throttle].every(x=>typeof x==="number"&&Number.isFinite(x)&&Math.abs(x)<=1);}
+    function hide(){rawGuide.setAttribute("hidden","");actual?.setAttribute("visibility","hidden");}
+    function render(){
+      const ai=last?.ai_mode||last?.ai||{},command=last?.motor?.last_command,raw=ai.last_raw_prediction;
+      if(offline||frame.dataset.previewMode!=="live"){hide();return;}
+      if(valid(command)&&command.throttle>=.02&&window.PiSDOverlayGeometry){
+        const g=window.PiSDOverlayGeometry.roadGuideGeometry({...command,settings:fixed,defaults:fixed,motorSettings:last.motor});
+        for(const [k,p] of Object.entries(paths))if(p){p.setAttribute("d",g[k]);p.style.opacity=k==="surfacePath"?".25":".94";p.style.strokeDasharray="none";}
+        for(const [id,point] of [["aiOverlayStartPoint",g.start],["aiOverlayEndpoint",g.end]]){const e=byId(id);if(e){e.setAttribute("cx",point.x);e.setAttribute("cy",point.y);}}
+        actual?.removeAttribute("visibility");
+      }else actual?.setAttribute("visibility","hidden");
+      const fresh=ai.running===true&&ai.model_ready===true&&Boolean(ai.last_prediction_at_utc)&&typeof ai.camera_frame_age_s==="number"&&ai.camera_frame_age_s<=ai.camera_frame_timeout_s&&!ai.camera_frame_fault_latched;
+      if(!showRaw||!fresh||!valid(raw)||raw.throttle<-.02){rawGuide.setAttribute("hidden","");return;}
+      const g=window.PiSDOverlayGeometry.roadGuideGeometry({...raw,settings:fixed,defaults:fixed,motorSettings:last.motor});
+      for(const p of rawGuide.querySelectorAll("path"))p.setAttribute("d",g[p.dataset.part]);
+      rawGuide.removeAttribute("hidden");
+    }
+    window.PiSDV17AIDualGuide={observe(status,lost){last=status;offline=lost;render();}};
+    rawToggle.addEventListener("click",()=>{showRaw=!showRaw;rawToggle.setAttribute("aria-pressed",String(showRaw));rawToggle.textContent="AI guide: "+(showRaw?"On":"Off");render();});
+    for(const e of ["pagehide","blur","pisd:space-stop","pisd:v17-reset-input"])window.addEventListener(e,()=>{offline=true;hide();});
+    document.addEventListener("visibilitychange",()=>{if(document.hidden){offline=true;hide();}});
+    byId("aiStopAll")?.addEventListener("click",()=>{offline=true;hide();});
+    const observer=new MutationObserver(render);observer.observe(frame,{attributes:true,attributeFilter:["data-preview-mode"]});
+    window.addEventListener("pagehide",()=>observer.disconnect());
+  }
   let placeCapture = () => {};
   let captureObserver = null;
   if (record && snapshot && indicator) {

@@ -167,7 +167,12 @@ class AIBrowserScenario(unittest.TestCase):
                         wait(lambda:camera.get_jpeg_frame_info()[1]>0)
                         page.wait_for_timeout(1100)
                         before_ai=ai.status()
-                        tracked=("last_raw_prediction","last_safe_command","last_corrected_command","last_motor_output","last_prediction_at_utc","last_frame_seq","manual_correction")
+                        tracked=("last_raw_prediction","last_safe_command","last_corrected_command","last_motor_output","last_prediction_at_utc","last_frame_seq")
+                        # age_s and active are derived from the clock; compare
+                        # the complete underlying correction vector and timestamp.
+                        from copy import deepcopy
+                        with ai._lock:
+                            before_correction=(deepcopy(ai._manual_correction),ai._manual_correction_at)
                         before_motor=motor.status()["last_command"]
                         button=page.get_by_role("button",name="Toggle AI prediction snapshot")
                         with page.expect_response(lambda r:r.url.endswith("/api/ai/predict-once") and r.request.method=="POST",timeout=15000) as predicted:
@@ -182,12 +187,53 @@ class AIBrowserScenario(unittest.TestCase):
                         expect(guide).to_be_visible()
                         self.assertTrue(all(guide.locator("path").evaluate_all("els=>els.map(e=>e.getAttribute('d'))")))
                         self.assertEqual({k:ai.status()[k] for k in tracked},{k:before_ai[k] for k in tracked})
+                        with ai._lock:
+                            self.assertEqual((ai._manual_correction,ai._manual_correction_at),before_correction)
                         self.assertEqual(motor.status()["last_command"],before_motor)
                         self.assertTrue(zero(runtime));self.assertFalse(ai.status()["drive_output_enabled"])
                         shot(page,"v17-m07-manual-prediction")
                         expect(button).to_have_attribute("data-v17-manual-prediction","off",timeout=5000)
                         expect(guide).to_be_hidden()
                         (evidence/"v17-m07-manual-prediction.json").write_text(json.dumps({"revision":os.environ.get("GITHUB_SHA"),"hardware_enabled":False,"raw":data["raw_prediction"],"source_frame_seq":data["source_frame_seq"],"isolated_ai_history":True,"unchanged_motor_command":True,"neutral":zero(runtime),"expiry":True,"screenshot_sha256":screenshots["v17-m07-manual-prediction"]},indent=2))
+                        # Deliberately block one visual inference, then exercise
+                        # real HTTP handlers on independent Flask clients.
+                        import threading
+                        from concurrent.futures import ThreadPoolExecutor
+                        entered,release=threading.Event(),threading.Event()
+                        real_predict=ai._predict_snapshot
+                        def held(frame,snapshot):
+                            entered.set()
+                            if not release.wait(5):raise RuntimeError("test release timeout")
+                            return real_predict(frame,snapshot)
+                        def visual():
+                            with runtime._app.test_client() as c:
+                                r=c.post("/api/ai/predict-once",json={},headers={"X-PiSD-Manual-Visual-Prediction":"1"})
+                                return r.status_code,r.get_json()
+                        def post(path,payload):
+                            with runtime._app.test_client() as c:
+                                r=c.post(path,json=payload)
+                                return r.status_code,r.get_json()
+                        with ThreadPoolExecutor(max_workers=3) as pool,patch.object(ai,"_predict_snapshot",side_effect=held):
+                            future=pool.submit(visual)
+                            try:
+                                self.assertTrue(entered.wait(5))
+                                busy=pool.submit(visual).result(timeout=2)
+                                self.assertEqual(busy[0],409)
+                                self.assertIn("busy",busy[1]["message"].lower())
+                                start=pool.submit(post,"/api/ai/start",{"mode":"preview"}).result(timeout=2)
+                                self.assertEqual(start[0],409)
+                                self.assertIn("busy",start[1]["message"].lower())
+                                stopped=pool.submit(post,"/api/control/stop",{}).result(timeout=2)
+                                self.assertEqual(stopped[0],200,stopped[1])
+                                self.assertFalse(future.done())
+                                self.assertTrue(zero(runtime))
+                            finally:
+                                release.set()
+                            discarded=future.result(timeout=10)
+                            self.assertEqual(discarded[0],409,discarded)
+                        self.assertFalse(ai.status()["running"])
+                        self.assertTrue(zero(runtime))
+                        (evidence/"v17-m07-visual-concurrency.json").write_text(json.dumps({"revision":os.environ.get("GITHUB_SHA"),"hardware_enabled":False,"second_prediction_status":busy[0],"ai_start_status":start[0],"stop_before_inference_release_status":stopped[0],"late_visual_status":discarded[0],"neutral":zero(runtime)},indent=2))
                         # M04: real generated Keras model via the new workspace.
                         page.goto(url+"/settings?layout=v17&return=ai",wait_until="domcontentloaded")
                         expect(page.locator("#v17SettingsStatus")).to_contain_text("Saved settings loaded",timeout=15000)
