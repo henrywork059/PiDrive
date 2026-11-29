@@ -137,7 +137,8 @@ class ScenarioTests(unittest.TestCase):
                     rejected.append(str(failure.exception))
                     self.assertTrue(zero(runtime))
                     self.assertTrue(motor.status()["actuator_fault_latched"])
-                    self.assertIsNone(motor.status()["adapter_accepted_output"])
+                    self.assertEqual(motor.status()["adapter_accepted_output"], {"left": 0.0, "right": 0.0})
+                    self.assertTrue(motor.status()["adapter_output_confirmed"])
                 # Containment adds a higher-level error; retain the underlying
                 # injected disconnect in diagnostic history.
                 self.assertIn("Injected virtual motor disconnect", str(motor.errors.history()))
