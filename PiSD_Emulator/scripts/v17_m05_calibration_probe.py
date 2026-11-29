@@ -35,8 +35,14 @@ def capture_v17_calibration(browser,runtime,origin,output,revision):
             for k in ("start","end"):
                 assert all(abs(x-y)<=.0051 for x,y in zip(group["points"][k],[g[k]["x"],g[k]["y"]]))
             assert group["visible"] is (not g["movingReverse"])
-        report["checks"].append({"case":"helper_parity","profile":profile,"steering":s,"throttle":t,"end":g["end"],"reverse":g["movingReverse"],"path_sha256":hashlib.sha256(g["centerPath"].encode()).hexdigest()})
+        report["checks"].append({"case":"helper_parity","profile":profile,"steering":s,"throttle":t,"end":g["end"],"reverse":g["movingReverse"],"path_sha256":hashlib.sha256(g["centerPath"].encode()).hexdigest(),
+                                 "motor":motor,"settings":settings,"defaults":defaults["manual_drive"]["overlay"] if profile=="manual" else settings,
+                                 "actual_groups":actual["groups"],"steering_mode":g["steeringMode"]})
         return g
+    def stop_target():
+        result=page.locator("#v17SettingsStop").evaluate("""el=>{const r=el.getBoundingClientRect();const hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return {rect:[r.x,r.y,r.width,r.height],viewport:[innerWidth,innerHeight],hit:hit===el||el.contains(hit),visible:r.x>=0&&r.y>=0&&r.right<=innerWidth&&r.bottom<=innerHeight};}""")
+        assert result["visible"] and result["hit"] and min(result["rect"][2:])>=44,result
+        return result
     def shot(name):
         p=output/(name+".png");page.screenshot(path=str(p))
         report["checks"].append({"case":"screenshot","file":p.name,"sha256":hashlib.sha256(p.read_bytes()).hexdigest()})
@@ -60,6 +66,19 @@ def capture_v17_calibration(browser,runtime,origin,output,revision):
         test_input(-.55,.4);left=compare(-.55,.4,"manual",overlay,motor)
         assert left["end"]["x"]<50<right["end"]["x"]
         test_input(.55,.4)
+        # All seven slider/numeric pairs must update the actual helper path
+        # or rendering opacity immediately, without changing saved settings.
+        for key,value in (("turn_rate_visual_scale",3.1),("path_length_scale",1.4),("path_width_scale",.55),("base_y",85),("horizon_y",42),("perspective_scale",85),("opacity",.6)):
+            original=overlay[key]
+            slider=page.locator('[data-cal-slider="manual_drive.overlay.'+key+'"]')
+            slider.fill(str(value));expect(field(key)).to_have_value(str(value))
+            overlay[key]=value
+            compare(.55,.4,"manual",overlay,motor)
+            if key=="opacity":
+                alpha=page.locator('#v17CalGuide [data-cal-profile="manual"] [data-part="leftPath"]').evaluate("p=>Number(p.style.opacity)")
+                assert abs(alpha-value)<1e-9
+            field(key).fill(str(original));overlay[key]=original
+            compare(.55,.4,"manual",overlay,motor)
         old=float(overlay["turn_rate_visual_scale"]);new=8.25 if old!=8.25 else 8.5
         field("turn_rate_visual_scale").fill(str(new));overlay["turn_rate_visual_scale"]=new
         compare(.55,.4,"manual",overlay,motor);compare(.55,.4,"ai",fixed,motor)
@@ -86,7 +105,17 @@ def capture_v17_calibration(browser,runtime,origin,output,revision):
             compare(.55,.4,"manual",overlay,motor)
             report["checks"].append({"case":"image_alignment","size":[w,h],**rect})
             if w==390 or len([x for x in report["checks"] if x["case"]=="image_alignment" and x["size"]==[1440,900]])==1:
-                page.locator("#v17CalFrame").scroll_into_view_if_needed();shot("v17-m05-calibration-"+str(w))
+                page.locator("#v17CalFrame").scroll_into_view_if_needed()
+                report["checks"].append({"case":"stop_hit_target","size":[w,h],**stop_target()})
+                shot("v17-m05-calibration-"+str(w))
+            if w==390:
+                field("opacity").focus()
+                page.locator(".v17-calibration-controls").evaluate("el=>el.scrollIntoView({block:'end'})")
+                report["checks"].append({"case":"mobile_control_scroll_stop",**stop_target()})
+                visible=page.locator("#v17CalFrame").evaluate("""el=>{const r=el.getBoundingClientRect(),h=document.querySelector('.st-topbar').getBoundingClientRect();return {top:r.top,bottom:r.bottom,headerBottom:h.bottom,viewport:innerHeight,visible:r.top>=h.bottom-1&&r.bottom<=innerHeight+1}}""")
+                assert visible["visible"],visible
+                report["checks"].append({"case":"mobile_control_scroll_preview",**visible})
+                shot("v17-m05-mobile-controls")
         page.locator("#v17CalFreeze").click()
         expect(page.locator("#v17CalImage")).to_be_hidden()
         page.locator("#v17Discard").click()
@@ -155,12 +184,32 @@ def capture_v17_calibration(browser,runtime,origin,output,revision):
                 assert row["training_label"]==label and label["steering"]==label["throttle"]==0
                 with Image.open(io.BytesIO(z.read(prefix+"/"+label["frame"]))) as im:im.load()
         report["checks"].append({"case":"production_manual_renderer_and_recording_metadata","frames":len(rows),"file":target.name,"sha256":hashlib.sha256(target.read_bytes()).hexdigest(),"overlay":after["manual_drive"]["overlay"]})
+        neutral()
+        # Switch only the real saved steering-mode preference via the guarded
+        # settings transaction, then re-open calibration. No motion commands.
+        fallback="arcade_mix" if motor["steering_mode"]!="arcade_mix" else "turn_rate"
+        current=api.get(origin+"/api/settings").json()["settings"]
+        changed=api.post(origin+"/api/settings/apply",headers={"X-PiSD-Settings-Transaction":"1"},data={"expected":current,"changes":{"motor.steering_mode":fallback}})
+        assert changed.ok,changed.text()
+        current=api.get(origin+"/api/settings").json()["settings"]
+        assert current["motor"]["steering_mode"]==fallback
+        page.goto(origin+"/settings?layout=v17&return=manual",wait_until="domcontentloaded")
+        expect(page.locator("#v17SettingsStatus")).to_contain_text("Saved settings loaded")
+        page.get_by_role("button",name="Overlays",exact=True).click();choose("both")
+        for steering,t in ((-.35,.4),(0,0),(.35,.4),(.35,-.4)):
+            test_input(steering,t)
+            for profile,settings in (("manual",current["manual_drive"]["overlay"]),("ai",fixed)):
+                g=compare(steering,t,profile,settings,current["motor"])
+                assert g["steeringMode"]==fallback
+        report["checks"].append({"case":"real_saved_motor_mode_fallback","mode":fallback})
         neutral();assert not errors,errors
     finally:
         if api.get(origin+"/api/recording/status").json()["recording"].get("active_session"):
             api.post(origin+"/api/recording/stop",data={})
         current=api.get(origin+"/api/settings").json()["settings"]
         changes={"manual_drive.overlay."+k:v for k,v in before["manual_drive"]["overlay"].items() if current["manual_drive"]["overlay"].get(k)!=v}
+        if current["motor"]["steering_mode"]!=before["motor"]["steering_mode"]:
+            changes["motor.steering_mode"]=before["motor"]["steering_mode"]
         if changes:
             r=api.post(origin+"/api/settings/apply",headers={"X-PiSD-Settings-Transaction":"1"},data={"expected":current,"changes":changes})
             assert r.ok,r.text()

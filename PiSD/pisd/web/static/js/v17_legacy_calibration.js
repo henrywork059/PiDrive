@@ -6,6 +6,13 @@
   const $=id=>document.getElementById(id);
   const root=$("v17Calibration");
   if(!root)return;
+  const header=document.querySelector(".st-topbar");
+  const updateHeaderHeight=()=>document.body.style.setProperty("--v17-settings-header-height",Math.ceil(header.getBoundingClientRect().height)+"px");
+  if(header){
+    updateHeaderHeight();
+    if(typeof ResizeObserver==="function")new ResizeObserver(updateHeaderHeight).observe(header);
+    else window.addEventListener("resize",updateHeaderHeight);
+  }
   const helper=window.PiSDOverlayGeometry;
   const field=key=>root.querySelector('[data-field="manual_drive.overlay.'+key+'"]');
   const keys=["turn_rate_visual_scale","path_length_scale","path_width_scale","base_y","horizon_y","perspective_scale","opacity"];

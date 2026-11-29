@@ -42,3 +42,28 @@
 .v17-settings-page .v17-calibration-legend span:before {content:"";display:inline-block;width:.8em;height:.8em;border-radius:50%;margin-right:.4em;background:#57ffed}
 .v17-settings-page .v17-calibration-legend span+span:before {background:#ffbd57}
 @media(max-width:1000px){.v17-settings-page .v17-calibration-layout{grid-template-columns:minmax(0,1fr)}.v17-settings-page .v17-calibration-controls{max-height:40vh}}
+
+/* V17 settings must retain STOP even when the global narrow-screen
+   layout makes its generic topbar static. Keep one real STOP control. */
+body.v17-settings-page {overflow-x:clip !important;scroll-padding-top:calc(var(--v17-settings-header-height,100px) + 8px)}
+body.v17-settings-page .st-topbar {position:sticky !important;top:0 !important;z-index:30 !important}
+body.v17-settings-page #v17SettingsStop {min-height:44px !important;min-width:56px !important}
+body.v17-settings-page [data-settings-category="Overlays"] {overflow:visible !important}
+body.v17-settings-page .v17-calibration-controls .st-form-grid {grid-template-columns:repeat(2,minmax(0,1fr)) !important}
+@media(max-width:1000px){
+  body.v17-settings-page .v17-calibration-preview,
+  body.v17-settings-page .v17-calibration-side {display:contents}
+  body.v17-settings-page .v17-calibration-frame {
+    position:sticky;top:var(--v17-settings-header-height,100px);z-index:12;
+    background:#17191d;
+  }
+  /* Keep the full intrinsic image visible; do not force an aspect ratio
+     or use object-fit letterboxing inside the SVG coordinate rectangle. */
+  body.v17-settings-page .v17-calibration-controls {scroll-margin-top:calc(var(--v17-settings-header-height,100px) + 56vw + 12px)}
+}
+@media(max-width:700px){
+  body.v17-settings-page .st-topbar {flex-direction:row !important;align-items:center !important;flex-wrap:wrap !important;gap:4px !important}
+  body.v17-settings-page .st-topbar p {margin:4px 0;font-size:.82rem}
+  body.v17-settings-page .st-topbar .st-actions {margin-left:auto}
+  body.v17-settings-page .v17-calibration-controls .st-form-grid {grid-template-columns:minmax(0,1fr) !important}
+}
