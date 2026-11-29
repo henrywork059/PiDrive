@@ -116,7 +116,7 @@
         </div>
       </div>
       {% elif category == 'Driving' %}
-        <p>Motor authorization is never saved. Advanced correction and assist remain available in AI Mode.</p><a data-v17-stop-transition="classic" href="{{ url_for('motor_tuning') }}">Motor tuning (separate safety workflow)</a> · <a href="{{ url_for('v17_drive',mode='ai') }}#aiCorrectionTab">Advanced correction</a>
+        <p>Motor authorization is never saved. Advanced correction and assist remain available in Classic AI Mode.</p><a data-v17-stop-transition="classic" href="{{ url_for('motor_tuning') }}">Motor tuning (separate safety workflow)</a> · <a data-v17-stop-transition="classic" href="{{ url_for('ai_mode') }}#aiCorrectionTab">Advanced correction</a>
       {% elif category == 'Recording' %}
         <button id="v17Storage" type="button">Read recording and storage status</button><p>Recording uses the existing shared storage guard and root. No storage migration.</p>
       {% elif category == 'Saved Data' %}

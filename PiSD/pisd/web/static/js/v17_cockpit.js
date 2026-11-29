@@ -55,7 +55,7 @@
     const notice=document.createElement("span");notice.className="v17-manual-prediction-status";
     notice.setAttribute("role","status");notice.hidden=true;
     let generation=0,nextTimer=null,requestTimer=null,expiryTimer=null,latestMotor={},online=false,controller=null;
-    let active=false,epoch=null,modelId=null,lastSeq=0,interval=500,ready=false,guideVisible=true;
+    let active=false,epoch=null,modelId=null,lastSeq=0,interval=500,ready=false,guideVisible=true,movingReverse=false;
     function message(value){if(notice.textContent!==value)notice.textContent=value;notice.hidden=!value;}
     function clear(reason=""){
       generation++;active=false;clearTimeout(nextTimer);clearTimeout(requestTimer);clearTimeout(expiryTimer);
@@ -66,7 +66,7 @@
     window.PiSDV17ManualPrediction={setVisible(value){
       guideVisible=Boolean(value);
       const hasPath=Boolean(svg.querySelector("path")?.getAttribute("d"));
-      svg.toggleAttribute("hidden",!active||!guideVisible||!hasPath);
+      svg.toggleAttribute("hidden",!active||!guideVisible||!hasPath||movingReverse);
     },observe(status,offline){
       const ai=status?.ai_mode||{};
       latestMotor=status?.motor||{};online=!offline;
@@ -96,8 +96,9 @@
         clearTimeout(requestTimer);controller=null;lastSeq=data.source_frame_seq;
         const fixed={path_length_scale:1,curve_strength:3.35,opacity:.94,path_width_scale:.34,turn_rate_visual_scale:2.2};
         const g=window.PiSDOverlayGeometry.roadGuideGeometry({...raw,settings:fixed,defaults:fixed,motorSettings:latestMotor});
+        movingReverse=g.movingReverse===true;
         for(const p of svg.querySelectorAll("path"))p.setAttribute("d",g[p.dataset.part]);
-        svg.toggleAttribute("hidden",!guideVisible||g.movingReverse);
+        svg.toggleAttribute("hidden",!guideVisible||movingReverse);
         predict.dataset.v17ManualPrediction="shown";
         message(g.movingReverse?"AI prediction: reverse guide hidden.":"AI prediction (raw model, not motor command).");
         clearTimeout(expiryTimer);expiryTimer=setTimeout(()=>clear("Prediction expired; enable again explicitly."),1500);

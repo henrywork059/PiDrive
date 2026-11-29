@@ -78,6 +78,7 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
         expect(page.locator("#aiRecordingState")).to_have_attribute("data-v17-capture-state","active",timeout=15000)
         m03_sid=recording_status()["active_session"]["session_id"]
         raw=drive()
+        expect(arm).to_be_hidden()
         assert abs(raw["throttle"]-.8)<1e-4,raw
         wait(lambda: recording_status()["last_saved_record"].get("motor_state",{}).get("last_command",{}).get("control_source")=="ai")
         shot("ai-drive")
@@ -131,15 +132,13 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
         # Capture only outcome and public virtual readback, not token/header.
         record("real_model_takeover",raw_prediction=raw,first_input_status=refused.value.status,
                neutral=zero(runtime),ai_mode=ai.status()["mode"])
-        # Preview inference remains active after a rejected takeover, so the
-        # shared shell correctly keeps motor consent unavailable. Stop preview
-        # through its relocated V17 control before requesting fresh authority.
-        stop_preview=page.locator("#aiStop")
-        expect(stop_preview).to_be_visible()
-        stop_preview.click()
-        wait(lambda: not ai.status()["running"] and zero(runtime))
-        assert ai.status()["drive_output_enabled"] is False
+        # Preview mode is unarmed: keep explicit consent available so the
+        # operator can request manual authority while visual inference stays
+        # active. This claim alone must leave motor output neutral.
+        expect(arm).to_be_visible(timeout=10000)
+        expect(arm).not_to_be_checked()
         arm_fresh()
+        assert ai.status()["mode"]=="preview" and ai.status()["running"] is True
         pad.focus()
         page.keyboard.down("ArrowUp") # actual repeated down, no new press
         page.wait_for_timeout(350)
@@ -149,9 +148,13 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
             page.keyboard.press("ArrowUp")
         assert accepted.value.ok
         wait(lambda: not zero(runtime))
+        manual_preview_status=ai.status()
+        assert manual_preview_status["mode"]=="preview" and manual_preview_status["running"] is True,manual_preview_status
+        assert manual_preview_status["drive_output_enabled"] is False,manual_preview_status
         snapshot=runtime.status()["engine"]["motor"]
         record("held_input_rejected_fresh_accepted",manual_status=accepted.value.status,
-               virtual_output=[snapshot["left_intended"],snapshot["right_intended"]])
+               virtual_output=[snapshot["left_intended"],snapshot["right_intended"]],ai_preview_preserved=True,
+               ai_drive_output_enabled=manual_preview_status["drive_output_enabled"])
         wait(lambda: recording_status()["last_saved_record"].get("motor_state",{}).get("last_command",{}).get("control_source")=="manual")
         assert recording_status()["active_session"]["session_id"]==m03_sid
         shot("manual-takeover")

@@ -211,6 +211,41 @@ class AIBrowserScenario(unittest.TestCase):
                             self.assertEqual((ai._manual_correction,ai._manual_correction_at),before_correction)
                         self.assertEqual(motor.status()["last_command"],before_motor)
                         self.assertTrue(zero(runtime))
+                        reverse_sample_pending={"value":True}
+                        reverse_toggle_check={}
+                        def inject_reverse_visual_sample(route):
+                            response=route.fetch()
+                            if reverse_sample_pending["value"]:
+                                payload=response.json()
+                                payload["raw_prediction"]={**payload["raw_prediction"],"throttle":-.8}
+                                reverse_sample_pending["value"]=False
+                                route.fulfill(response=response,json=payload)
+                            else:
+                                route.fulfill(response=response)
+                        page.route("**/api/ai/predict-once",inject_reverse_visual_sample)
+                        try:
+                            with page.expect_response(lambda r:r.url.endswith("/api/ai/predict-once") and r.request.method=="POST",timeout=8000) as reverse_response:
+                                page.wait_for_timeout(100)
+                            reverse=reverse_response.value.json()
+                            self.assertAlmostEqual(reverse["raw_prediction"]["throttle"],-.8,places=5)
+                            expect(guide).to_be_hidden()
+                            guide_toggle=page.locator(".v17-ai-guide-toggle")
+                            guide_toggle.click()
+                            expect(guide_toggle).to_have_attribute("aria-pressed","false")
+                            expect(guide).to_be_hidden()
+                            guide_toggle.click()
+                            expect(guide_toggle).to_have_attribute("aria-pressed","true")
+                            expect(guide).to_be_hidden()
+                            with page.expect_response(lambda r:r.url.endswith("/api/ai/predict-once") and r.request.method=="POST",timeout=8000) as forward_response:
+                                page.wait_for_timeout(100)
+                            forward=forward_response.value.json()
+                            self.assertGreater(forward["source_frame_seq"],reverse["source_frame_seq"])
+                            expect(guide).to_be_visible()
+                            reverse_toggle_check={"reverse_source_frame_seq":reverse["source_frame_seq"],
+                                "forward_source_frame_seq":forward["source_frame_seq"],"hidden_after_toggle_off_on":True,
+                                "visible_after_fresh_forward_sample":True}
+                        finally:
+                            page.unroute("**/api/ai/predict-once",inject_reverse_visual_sample)
                         page.locator("#mdrvOverlayToggle").click()
                         expect(page.locator("#mdrvOverlayToggle")).to_have_attribute("aria-pressed","false")
                         expect(guide).to_be_visible()
@@ -262,7 +297,7 @@ class AIBrowserScenario(unittest.TestCase):
                                 self.assertEqual((label["steering"],label["throttle"]),(cmd.get("steering",0),cmd.get("throttle",0)))
                                 self.assertEqual((label["steering"],label["throttle"]),(0,0))
                                 with Image.open(io.BytesIO(z.read(prefix+"/"+label["frame"]))) as im:im.verify()
-                        (evidence/"v17-m07-manual-prediction.json").write_text(json.dumps({"revision":os.environ.get("GITHUB_SHA"),"hardware_enabled":False,"raw":data["raw_prediction"],"source_frame_sequences":seqs,"isolated_ai_history":True,"unchanged_motor_command":True,"neutral":zero(runtime),"independent_actual_toggle":True,"off_requests":len(idle_requests),"browser_stop_cancelled":True,"recording_frames":len(labels),"recording_sha256":digest(dest),"screenshot_sha256":screenshots["v17-m07-manual-prediction"]},indent=2))
+                        (evidence/"v17-m07-manual-prediction.json").write_text(json.dumps({"revision":os.environ.get("GITHUB_SHA"),"hardware_enabled":False,"raw":data["raw_prediction"],"source_frame_sequences":seqs,"reverse_toggle_check":reverse_toggle_check,"isolated_ai_history":True,"unchanged_motor_command":True,"neutral":zero(runtime),"independent_actual_toggle":True,"off_requests":len(idle_requests),"browser_stop_cancelled":True,"recording_frames":len(labels),"recording_sha256":digest(dest),"screenshot_sha256":screenshots["v17-m07-manual-prediction"]},indent=2))
                         # Deliberately block one visual inference, then exercise
                         # real HTTP handlers on independent Flask clients.
                         import threading
