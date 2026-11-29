@@ -1033,7 +1033,7 @@ def create_app(
         try:
             if ai_drive_service.safety_status()["latched"]:
                 return jsonify({"ok": False, "message": "Camera fault latched; rearm before motor testing.", "safety": ai_drive_service.safety_status()}), 423
-            if motor_service.hardware_enabled and not bool(data.get("enable_motor_output", False)):
+            if motor_service.hardware_enabled and data.get("enable_motor_output") is not True:
                 report = motor_service.errors.report(
                     PiSDErrorCodes.MOTOR_TEST_UNARMED,
                     "Motor channel test refused because enable_motor_output was not true.",
@@ -1065,7 +1065,7 @@ def create_app(
             if ai_drive_service.safety_status()["latched"]:
                 return jsonify({"ok": False, "message": "Camera fault latched; rearm before motor tuning.", "safety": ai_drive_service.safety_status()}), 423
             if motor_service.hardware_enabled and (abs(requested_steering) > 1e-6 or abs(requested_throttle) > 1e-6):
-                if not bool(data.get("safety_ack", False)) or not bool(data.get("enable_motor_output", False)):
+                if data.get("safety_ack") is not True or data.get("enable_motor_output") is not True:
                     report = motor_service.errors.report(
                         PiSDErrorCodes.MOTOR_TEST_UNARMED,
                         "Motor tuning run refused because safety_ack and enable_motor_output are required when hardware motor output is enabled.",
@@ -1098,7 +1098,7 @@ def create_app(
             if ai_drive_service.safety_status()["latched"] and (abs(requested_steering) > 1e-6 or abs(requested_throttle) > 1e-6):
                 return jsonify({"ok": False, "message": "Camera fault latched; rearm before manual movement.", "safety": ai_drive_service.safety_status()}), 423
             if motor_service.hardware_enabled and (abs(requested_steering) > 1e-6 or abs(requested_throttle) > 1e-6):
-                if not bool(data.get("safety_ack", False)) or not bool(data.get("enable_motor_output", False)):
+                if data.get("safety_ack") is not True or data.get("enable_motor_output") is not True:
                     report = motor_service.errors.report(
                         PiSDErrorCodes.MOTOR_TEST_UNARMED,
                         "Manual drive refused because safety_ack and enable_motor_output are required when hardware motor output is enabled.",
