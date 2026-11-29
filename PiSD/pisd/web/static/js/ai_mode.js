@@ -1524,7 +1524,10 @@
 
   function showRecordingNotice(message) {
     const notice = document.getElementById('aiRecordingNotice');
-    if (notice) notice.textContent = message;
+    if (notice) {
+      notice.textContent = message;
+      notice.dataset.state = /not confirmed|failed|error|unavailable/i.test(message) ? 'error' : 'ok';
+    }
   }
 
   async function saveAISnapshot() {

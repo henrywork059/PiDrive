@@ -19,6 +19,7 @@
   // control below is the original node, so the existing controller remains
   // the sole owner of pointer, keyboard, capture and API events.
   stage.append(frame);
+  frame.querySelector(".mdrv-drive-overlay")?.setAttribute("aria-live", "off");
   const readiness = document.createElement("div");
   readiness.className = "v17-readiness";
   readiness.setAttribute("role", "status");
@@ -46,6 +47,7 @@
   const record = byId(manual ? "mdrvRecordToggle" : "aiRecordToggle");
   const snapshot = byId(manual ? "mdrvCaptureFrame" : "aiSaveSnapshot");
   const indicator = byId(manual ? "mdrvRecordingIndicator" : "aiRecordingState");
+  const captureStatus = byId(manual ? "mdrvCaptureNotice" : "aiRecordingNotice");
   // Explicit opt-in, bounded sequential visual preview. No inference
   // timer or request exists while off. Never write actuator or AI history.
   const predict = manual ? document.createElement("button") : byId("aiPredictOnce");
@@ -136,12 +138,18 @@
     const ns="http://www.w3.org/2000/svg";
     const overlay=frame.querySelector(".mdrv-drive-overlay");
     const toggle=byId("aiOverlayToggle");
-    if(toggle){toggle.title="Show or hide confirmed motor-command guide (not measured motion)";toggle.textContent="Actual guide: "+(toggle.getAttribute("aria-pressed")==="true"?"On":"Off");}
+    if(toggle){
+      toggle.classList.add("v17-corridor-toggle","v17-command-guide-toggle");
+      toggle.setAttribute("aria-label","Show or hide the confirmed-command corridor; this is not measured motion.");
+      toggle.title="Show or hide the corridor from the last confirmed motor command. This is not measured motion.";
+      toggle.textContent="Actual guide: "+(toggle.getAttribute("aria-pressed")==="true"?"On":"Off");
+    }
     // Independent raw prediction visibility. Keep existing actual-command
     // toggle and the original overlay container available for compatibility.
     const rawToggle=document.createElement("button");
-    rawToggle.type="button";rawToggle.className="mdrv-button v17-ai-guide-toggle";
-    rawToggle.textContent="AI guide: On";rawToggle.setAttribute("aria-pressed","true");
+    rawToggle.type="button";rawToggle.className="mdrv-button v17-ai-guide-toggle v17-corridor-toggle v17-raw-guide-toggle";
+    rawToggle.setAttribute("aria-pressed","true");
+    rawToggle.title="Show or hide the fresh raw AI prediction corridor. This is not a motor command.";
     toggle?.after(rawToggle);
     const corridorControls=byId("v17CorridorControls");
     if(toggle)corridorControls.append(toggle);
@@ -158,6 +166,12 @@
     const paths={surfacePath:byId("aiOverlaySurface"),leftPath:byId("aiOverlayPathWide"),rightPath:byId("aiOverlayPathGuide"),centerPath:byId("aiOverlayPath")};
     const fixed={path_length_scale:1,curve_strength:3.35,opacity:.94,path_width_scale:.34,turn_rate_visual_scale:2.2};
     let last=null,offline=true,showRaw=true,stopBarrier=false;
+    function renderRawToggle(){
+      const state=showRaw?"On":"Off";
+      rawToggle.textContent="AI guide: "+state;
+      rawToggle.setAttribute("aria-label","AI guide: "+state+". Raw AI prediction corridor, not a motor command.");
+    }
+    renderRawToggle();
     function valid(c){return [c?.steering,c?.throttle].every(x=>typeof x==="number"&&Number.isFinite(x)&&Math.abs(x)<=1);}
     const curveLabel=byId("aiOverlayCurveLabel"),modeLabel=byId("aiOverlayMode");
     function label(text,mode){if(curveLabel&&curveLabel.textContent!==text)curveLabel.textContent=text;if(modeLabel&&modeLabel.textContent!==mode)modeLabel.textContent=mode;}
@@ -188,7 +202,7 @@
       }
       last=status;offline=lost;render();
     }};
-    rawToggle.addEventListener("click",()=>{showRaw=!showRaw;rawToggle.setAttribute("aria-pressed",String(showRaw));rawToggle.textContent="AI guide: "+(showRaw?"On":"Off");render();});
+    rawToggle.addEventListener("click",()=>{showRaw=!showRaw;rawToggle.setAttribute("aria-pressed",String(showRaw));renderRawToggle();render();});
     for(const e of ["pagehide","blur","pisd:space-stop","pisd:v17-reset-input"])window.addEventListener(e,()=>{offline=true;hide();});
     document.addEventListener("visibilitychange",()=>{if(document.hidden){offline=true;hide();}});
     byId("aiStopAll")?.addEventListener("click",()=>{stopBarrier=true;offline=true;hide();});
@@ -198,12 +212,17 @@
   }
   if(manual){
     const actualToggle=byId("mdrvOverlayToggle");
-    if(actualToggle)byId("v17CorridorControls").append(actualToggle);
+    if(actualToggle){
+      actualToggle.classList.add("v17-corridor-toggle","v17-command-guide-toggle");
+      actualToggle.setAttribute("aria-label","Show or hide the confirmed-command corridor; this is not measured motion.");
+      actualToggle.title="Show or hide the corridor from the confirmed manual command. This is not measured motion.";
+      byId("v17CorridorControls").append(actualToggle);
+    }
     const guideToggle=document.createElement("button");
-    guideToggle.type="button";guideToggle.className="mdrv-button v17-ai-guide-toggle";
-    guideToggle.setAttribute("aria-label","Show or hide AI prediction corridor");
+    guideToggle.type="button";guideToggle.className="mdrv-button v17-ai-guide-toggle v17-corridor-toggle v17-raw-guide-toggle";
+    guideToggle.setAttribute("aria-label","Show or hide the raw AI prediction corridor. This is not a motor command.");
     guideToggle.setAttribute("aria-pressed","true");guideToggle.textContent="AI guide";
-    guideToggle.title="Show or hide the raw AI prediction corridor";
+    guideToggle.title="Show or hide the fresh raw AI prediction corridor. This is not a motor command.";
     byId("v17CorridorControls").append(guideToggle);
     guideToggle.addEventListener("click",()=>{
       const shown=guideToggle.getAttribute("aria-pressed")==="true";
@@ -245,6 +264,15 @@
     };
     const steer = makeValue("S"), throttle = makeValue("T");
     dock.append(buttons,readout);
+    if(captureStatus){
+      captureStatus.classList.add("v17-capture-status");
+      captureStatus.setAttribute("role","status");
+      captureStatus.setAttribute("aria-live","polite");
+      captureStatus.setAttribute("aria-atomic","true");
+      if(record)record.setAttribute("aria-describedby",[indicator.id,captureStatus.id].filter(Boolean).join(" "));
+      if(snapshot)snapshot.setAttribute("aria-describedby",captureStatus.id);
+      dock.append(captureStatus);
+    }
     if(manual&&predict._v17Notice)dock.append(predict._v17Notice);
     indicator.classList.add("v17-capture-indicator");
     indicator.setAttribute("role","status");

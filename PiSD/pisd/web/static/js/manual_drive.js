@@ -795,7 +795,8 @@
     overlaySettings.enabled = Boolean(enabled);
     if (!previewFrame || !overlayToggle) return;
     previewFrame.classList.toggle('mdrv-overlay-enabled', overlaySettings.enabled);
-    overlayToggle.textContent = overlaySettings.enabled ? 'Overlay: On' : 'Overlay: Off';
+    const guideLabel = document.body.dataset.pisdV17 === 'manual' ? 'Command guide: ' : 'Overlay: ';
+    overlayToggle.textContent = guideLabel + (overlaySettings.enabled ? 'On' : 'Off');
     overlayToggle.setAttribute('aria-pressed', overlaySettings.enabled ? 'true' : 'false');
     overlayToggle.dataset.state = overlaySettings.enabled ? 'on' : 'off';
     if (persist) persistOverlaySettingsSoon();
