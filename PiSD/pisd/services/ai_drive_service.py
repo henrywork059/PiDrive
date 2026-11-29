@@ -569,12 +569,21 @@ class AIDriveService:
             if self._camera_frame_fault_latched:
                 report = self._record_error(PiSDErrorCodes.AI_UNARMED, "AI camera fault is latched; stop and explicitly rearm before starting.", severity="warning")
                 return report_payload(False, report, ai=self.status())
-        load_result = self._ensure_model_ready_for_run()
-        if load_result is not None:
-            return load_result
         requested_mode = str(mode or "preview").strip().lower()
         if requested_mode not in {"preview", "drive"}:
             requested_mode = "preview"
+        if requested_mode == "drive":
+            if safety_ack is not True:
+                report = self._record_error(PiSDErrorCodes.AI_UNARMED, "AI drive refused because the safety acknowledgement was not checked.", severity="warning")
+                return report_payload(False, report, ai=self.status())
+            if motor_service.hardware_enabled and enable_motor_output is not True:
+                report = self._record_error(PiSDErrorCodes.AI_UNARMED, "AI drive refused because motor output was not enabled.", severity="warning")
+                return report_payload(False, report, ai=self.status())
+        # Reject invalid acknowledgement before model preparation; repeat the
+        # hardware-dependent check at the guarded commit in case mode changed.
+        load_result = self._ensure_model_ready_for_run()
+        if load_result is not None:
+            return load_result
         with (commit_guard() if commit_guard else nullcontext(True)) as permitted:
             if not permitted:
                 return {"ok": False, "message": "AI start authority revoked; fresh start required.", "ai": self.status()}
@@ -590,10 +599,10 @@ class AIDriveService:
                     report = self._record_error(PiSDErrorCodes.AI_RUNTIME_FAILED, "AI mode is already running.", severity="warning")
                     return report_payload(False, report, ai=self.status())
                 if requested_mode == "drive":
-                    if not bool(safety_ack):
+                    if safety_ack is not True:
                         report = self._record_error(PiSDErrorCodes.AI_UNARMED, "AI drive refused because the safety acknowledgement was not checked.", severity="warning")
                         return report_payload(False, report, ai=self.status())
-                    if motor_service.hardware_enabled and not bool(enable_motor_output):
+                    if motor_service.hardware_enabled and enable_motor_output is not True:
                         report = self._record_error(PiSDErrorCodes.AI_UNARMED, "AI drive refused because motor output was not enabled.", severity="warning")
                         return report_payload(False, report, ai=self.status())
                 try:
