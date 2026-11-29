@@ -313,6 +313,10 @@ class MotorService:
     def status(self) -> dict[str, Any]:
         return self.get_config()
 
+    def output_inhibited(self) -> bool:
+        with self._lock:
+            return self._actuator_fault_latched or self._neutral_unconfirmed or self._lease_closed
+
     def run_timed_drive(
         self,
         *,
@@ -454,6 +458,7 @@ class MotorService:
                 "timestamp": time.time(),
             }
             if not self._emit_virtual_output_locked():
+                self.last_left = self.last_right = 0.0  # preceding STOP was confirmed
                 self._motion_fault_locked("Motor channel virtual output not confirmed.", {"side": side_name})
             self._output_confirmed = True
 
@@ -570,6 +575,11 @@ class MotorService:
             output_right = right
 
             self._require_output_permission_locked(output_left, output_right)
+            if self._neutral_unconfirmed and output_left == 0.0 and output_right == 0.0:
+                if not self._stop_locked():
+                    raise RuntimeError("Neutral output not confirmed.")
+                return 0.0, 0.0
+            previous_output = (self.last_left, self.last_right)
             # Do not energize the second channel after a known first-channel failure.
             if not self._adapter_call_locked(self.left, "set_speed", output_left):
                 self._motion_fault_locked("Left motor output not confirmed.", {"left": output_left, "right": output_right})
@@ -596,6 +606,7 @@ class MotorService:
                 "timestamp": time.time(),
             }
             if not self._emit_virtual_output_locked():
+                self.last_left, self.last_right = previous_output
                 self._motion_fault_locked("Virtual output not confirmed.", {"left": output_left, "right": output_right})
             self._output_confirmed = True
             self._neutral_unconfirmed = False
