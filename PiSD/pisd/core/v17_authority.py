@@ -180,12 +180,23 @@ def install_authority_fence(app, motor, ai):
 
     @app.before_request
     def protect_authority():
-        if request.method != "POST" or request.path not in protected | stop_paths:
+        settings_action = request.headers.get("X-PiSD-Settings-Transaction") == "1" and request.path in {
+            "/api/settings/apply", "/api/camera/start", "/api/camera/stop",
+            "/api/ai/load-model", "/api/ai/delete-model", "/api/ai/upload-model", "/api/ai/predict-once"}
+        if request.method != "POST" or (request.path not in protected | stop_paths and not settings_action):
             return None
         path = request.path
         fence.lock.acquire()
         g.pisd_fence_locked = True
         fence._expire_if_needed()
+        if settings_action and path not in stop_paths:
+            motor_state, ai_state = motor.status(), ai.status()
+            if (fence.token or fence.busy or fence.neutral_unconfirmed
+                    or motor_state.get("manual_lease_active") is not False
+                    or ai_state.get("running") is not False or ai_state.get("drive_output_enabled") is not False
+                    or any(not isinstance(motor_state.get(k), (int, float)) or not abs(motor_state[k]) <= 1e-6
+                           for k in ("last_intended_left", "last_intended_right", "last_left", "last_right"))):
+                return denied("STOP and confirm neutral idle output before settings changes.", 409)
         if path in stop_paths:
             # STOP has priority. Revoke a live claim immediately even for
             # camera-stop/logout; full STOP routes still run their original

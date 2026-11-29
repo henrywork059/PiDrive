@@ -197,6 +197,39 @@ class SettingsManager:
                 return False, self.get(), report
             return self._save_candidate(candidate)
 
+    def apply_transaction(self, expected, partial, apply, restore):
+        """Opt-in compare-and-apply. Keep old saved values until runtime accepts.
+        Serialize with existing saves; restore effective service state on failure.
+        A rollback failure is explicit and never represented as applied.
+        """
+        with self._lock:
+            before = self.get()
+            if expected != before:
+                return {"ok": False, "message": "Saved settings changed; reload before applying.",
+                        "settings": before}, 409
+            try:
+                candidate = self._normalise(deep_merge(before, partial))
+            except (ValueError, TypeError, AttributeError, KeyError, OverflowError):
+                return {"ok": False, "message": "Invalid settings draft.", "settings": before}, 400
+            if candidate == before:
+                return {"ok": True, "settings": before, "message": "No changes."}, 200
+            try:
+                accepted, message = apply(candidate)
+                if accepted:
+                    saved, settings, report = self._save_candidate(candidate)
+                    if saved:
+                        return {"ok": True, "settings": settings, "message": message}, 200
+                    message = "Runtime accepted but persistence failed."
+            except Exception as exc:
+                message = f"Runtime apply failed: {exc}"
+            try:
+                rolled_back = restore() is True
+            except Exception:
+                rolled_back = False
+            return {"ok": False, "settings": self.get(), "rollback_confirmed": rolled_back,
+                    "message": message + (" Previous effective state restored." if rolled_back else
+                                           " Rollback unconfirmed; STOP and inspect runtime.")}, 500
+
     def reset(self) -> tuple[bool, dict[str, Any], Any | None]:
         with self._lock:
             return self._save_candidate(self._normalise(copy.deepcopy(self.defaults)))

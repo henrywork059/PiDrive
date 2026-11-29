@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PiSD V17 Settings</title>
+<link rel="stylesheet" href="{{ static_asset('css/panel_presentation_global.css') }}">
+<link rel="stylesheet" href="{{ static_asset('css/manual_drive.css') }}">
+<link rel="stylesheet" href="{{ static_asset('css/settings_tab.css') }}">
+<link rel="stylesheet" href="{{ static_asset('css/pisd_design_system.css') }}">
+<link rel="stylesheet" href="{{ static_asset('css/pisd_layout_system.css') }}">
+<link rel="stylesheet" href="{{ static_asset('css/v17_settings.css') }}">
+<script src="{{ static_asset('js/panel_presentation_global.js') }}" defer></script>
+</head>
+<body class="settings-page v17-settings-page">
+<header class="st-topbar"><div><h1>Settings</h1><p>Driving stays paused until explicitly authorized again.</p></div>
+<nav class="st-actions" aria-label="Settings navigation"><a id="v17SettingsBack" class="pisd-front-link" href="{{ url_for('v17_drive',mode=return_mode) }}">Back to drive</a><button id="v17SettingsStop" class="st-button st-danger" type="button">STOP</button></nav></header>
+<main class="v17-settings-main">
+  <nav class="v17-settings-categories" aria-label="Settings categories">
+    {% for category in settings_fields %}<button type="button" data-category="{{ category }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ category }}</button>{% endfor %}
+  </nav>
+  <div class="v17-settings-content">
+    <div class="v17-settings-toolbar">
+      <button id="v17Apply" type="button" disabled>Apply changes</button>
+      <button id="v17Discard" type="button" disabled>Discard draft</button>
+      <button id="v17Reset" type="button" disabled>Reset category draft</button>
+      <button id="v17Reload" type="button">Reload saved</button>
+      <span id="v17DraftCount"></span>
+    </div>
+    <p id="v17SettingsStatus" role="status" aria-live="polite">Loading confirmed settings.</p>
+    {% for category, fields in settings_fields.items() %}
+    <section data-settings-category="{{ category }}" class="st-card" {% if not loop.first %}hidden{% endif %}>
+      <h2>{{ category }}</h2>
+      <div class="st-form-grid">
+      {% for path,label,kind,args in fields %}
+        <label>{{ label }}
+        {% if kind == 'choice' %}<select data-field="{{ path }}" data-kind="{{ kind }}">{% for choice in args %}<option value='{{ choice|tojson }}'>{{ choice }}</option>{% endfor %}</select>
+        {% elif kind == 'bool' %}<input type="checkbox" data-field="{{ path }}" data-kind="{{ kind }}">
+        {% else %}<input type="number" data-field="{{ path }}" data-kind="{{ kind }}" min="{{ args[0] }}" max="{{ args[1] }}" step="any" required>
+        {% endif %}</label>
+      {% endfor %}
+      </div>
+      {% if category == 'AI Model' %}
+        <div class="v17-service-actions"><label>Model<select id="v17ModelSelect"></select></label><button id="v17Models" type="button">Refresh models</button><button id="v17LoadModel" type="button">Load model</button><button id="v17Predict" type="button">Predict once</button><button id="v17DeleteModel" type="button">Delete model</button>
+        <label>Model file<input id="v17ModelFile" type="file" accept=".keras,.tflite,.h5"></label><label>Manifest (optional)<input id="v17ManifestFile" type="file" accept=".json"></label><button id="v17UploadModel" type="button">Upload model</button></div>
+      {% elif category == 'Camera' %}
+        <div class="v17-service-actions"><button id="v17CameraCapabilities" type="button">Capabilities</button><button id="v17CameraStart" type="button">Start camera</button><button id="v17CameraStop" type="button">Stop camera</button></div>
+        <p>Advanced camera controls remain available in the existing workflow; applying camera settings during an active recording is blocked.</p>
+        <a href="{{ url_for('v17_drive',mode='ai') }}#aiWorkflowSettingsOpen">Existing camera workflow</a>
+      {% elif category == 'Overlays' %}
+        <p>Existing seven legacy calibration controls remain unchanged. The dedicated live editor belongs to M05.</p><a href="{{ url_for('v17_drive',mode='manual') }}#mdrvOverlaySettingsOpen">Legacy overlay calibration</a>
+      {% elif category == 'Driving' %}
+        <p>Motor authorization is never saved. Advanced correction and assist remain available in AI Mode.</p><a href="{{ url_for('motor_tuning') }}">Motor tuning (separate safety workflow)</a> · <a href="{{ url_for('v17_drive',mode='ai') }}#aiCorrectionTab">Advanced correction</a>
+      {% elif category == 'Recording' %}
+        <button id="v17Storage" type="button">Read recording and storage status</button><p>Recording uses the existing shared storage guard and root. No storage migration.</p>
+      {% elif category == 'Saved Data' %}
+      <section class="mdrv-panel ai-panel ai-files-panel" id="v17FilesPanel" aria-labelledby="v17FilesHeading" data-recording-download-panel="v17">
+        <div class="mdrv-panel-head compact">
+          <div>
+            <p class="mdrv-label ai-panel-kicker">Saved data</p>
+            <h2 id="v17FilesHeading">Records & snaps</h2>
+          </div>
+          <span class="mdrv-code" data-code-for="ai-files">PISD-OK-000</span>
+        </div>
+        <p class="ai-note">Download or delete AI/Manual recording sessions and snapshot folders from the shared PiSD recordings store.</p>
+        <div class="mdrv-file-controls">
+          <label>Type
+            <select id="v17FileKind" aria-label="Recording library type">
+              <option value="recording">Recordings</option>
+              <option value="snapshot">Snapshots</option>
+            </select>
+          </label>
+          <label>Folder
+            <select id="v17FileSelect" aria-label="Recording library folder" aria-describedby="v17FilesNotice"><option value="">No folders loaded</option></select>
+          </label>
+        </div>
+        <div id="v17FileSummary" class="mdrv-file-summary" data-state="empty" aria-live="polite">
+          <div><span>Name</span><strong id="v17FileSummaryName">No folder selected</strong></div>
+          <div><span>Frames</span><strong id="v17FileSummaryFrames">0</strong></div>
+          <div><span>Size</span><strong id="v17FileSummarySize">0 B</strong></div>
+          <div><span>Modified</span><strong id="v17FileSummaryModified">n/a</strong></div>
+          <div class="wide"><span>Folder id</span><strong id="v17FileSummaryId">n/a</strong></div>
+          <div class="wide"><span>Zip name</span><strong id="v17FileSummaryZip">n/a</strong></div>
+        </div>
+        <div class="mdrv-row mdrv-compact-actions">
+          <button id="v17RefreshFiles" class="mdrv-button ai-button ai-button-secondary" type="button">Refresh list</button>
+          <button id="v17DownloadZip" class="mdrv-button mdrv-primary ai-button ai-button-primary" type="button" disabled>Download zip</button>
+          <button id="v17DeleteFolder" class="mdrv-button mdrv-danger ai-button ai-button-danger" type="button" disabled>Delete selected</button>
+        </div>
+        <p id="v17FilesNotice" class="mdrv-help" role="status" aria-live="polite">Select a recording session or snapshot day folder. Uses the same recording library as Manual Drive and AI Mode.</p>
+      </section>
+      {% elif category == 'Diagnostics' %}
+        <div class="v17-service-actions"><button id="v17Diagnostics" type="button">Refresh runtime</button><button id="v17Preflight" type="button">Preflight</button><button id="v17Errors" type="button">Errors</button><button id="v17Events" type="button">Recent events</button><button id="v17ExportDiagnostics" type="button">Export last response</button><a href="{{ url_for('settings_tab') }}">All Classic settings / import / export</a></div>
+      {% endif %}
+    </section>
+    {% endfor %}
+    <details><summary>Last backend response</summary><pre id="v17SettingsResponse" class="st-console" tabindex="0"></pre></details>
+  </div>
+</main>
+<script src="{{ static_asset('js/global_space_stop.js') }}"></script>
+<script src="{{ static_asset('js/destructive_action.js') }}"></script>
+<script src="{{ static_asset('js/recording_reader.js') }}"></script>
+<script src="{{ static_asset('js/recording_download_panel.js') }}"></script>
+<script src="{{ static_asset('js/v17_transition.js') }}"></script>
+<script src="{{ static_asset('js/v17_settings.js') }}"></script>
+</body></html>

@@ -95,6 +95,12 @@
   const classicToggle = byId("drivingCockpitToggle");
   if (classicToggle) classicToggle.hidden = true; // reversible via Classic layout
   const nav = byId("v17ModeNav");
+  // Separate link keeps M01 mode navigation and its three-link contract intact.
+  const settingsLink = document.createElement("a");
+  settingsLink.className = "pisd-front-link v17-settings-link";
+  settingsLink.href = "/settings?layout=v17&return=" + mode;
+  settingsLink.textContent = "Settings";
+  header.querySelector(".mdrv-actions").prepend(settingsLink);
   const arm = byId(manual ? "mdrvArm" : "aiEnableMotor");
   const feedback = document.createElement("span");
   feedback.setAttribute("role", "status");
