@@ -105,7 +105,7 @@ def capture_v17_shell(browser, runtime, origin, output, revision, outer_page):
                     if mode=="manual":
                         targets.append(prediction)
                     else:
-                        targets.extend([page.locator("#aiOverlayToggle"),page.get_by_role("button",name="AI guide: On")])
+                        targets.extend([page.locator("#aiOverlayToggle"),page.locator(".v17-ai-guide-toggle")])
                     accessibility=[]
                     for control in targets:
                         control.scroll_into_view_if_needed()
