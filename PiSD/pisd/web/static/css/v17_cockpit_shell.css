@@ -262,6 +262,41 @@ body.v17-cockpit-page #v17AuthorityControls .ai-shared-drive-controls {
   backdrop-filter: blur(8px);
 }
 
+body.v17-cockpit-page #v17AuthorityControls .ai-shared-drive-controls { order: 1; }
+body.v17-cockpit-page #v17AuthorityControls #v17AIPrimaryAction {
+  order: 2;
+  width: 100%;
+  max-width: none;
+  min-height: 44px;
+  border: 1px solid rgba(87, 255, 237, .7);
+  border-radius: 8px;
+  color: var(--v17-shell-bg);
+  background: var(--v17-shell-teal);
+  font-weight: 800;
+}
+body.v17-cockpit-page #v17AuthorityControls #v17AIPrimaryAction[data-action="drive"] {
+  border-color: rgba(255, 189, 87, .9);
+  color: var(--v17-shell-text);
+  background: #795018;
+}
+body.v17-cockpit-page #v17AuthorityControls #v17AIPrimaryAction[hidden] { display: none !important; }
+body.v17-cockpit-page #v17AuthorityControls #aiSafetyRearm { order: 3; }
+body.v17-cockpit-page #v17JoystickDock .mdrv-drag-pad.is-locked {
+  opacity: .55;
+  cursor: not-allowed;
+}
+body.v17-cockpit-page .v17-visually-hidden {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+
 body.v17-cockpit-page #v17AuthorityControls :is(#aiStartPreview, #aiStartDrive, #aiStop, #aiSafetyRearm) {
   flex: 0 1 160px;
   max-width: 160px;
