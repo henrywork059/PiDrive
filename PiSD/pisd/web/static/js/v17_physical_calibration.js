@@ -17,6 +17,8 @@
   function drawDiagram(g,p){
     diagram.replaceChildren();
     if(!g.ok){label(3,12,"Unsupported preview");return;}
+    diagram.setAttribute("preserveAspectRatio",tab==="image"?"none":"xMidYMid meet");
+    diagram.style.aspectRatio=tab==="image"?g.k.width+" / "+g.k.height:"16 / 9";
     if(tab==="image"){
       const y=100*g.k.horizon/g.k.height,cy=p.optical_y*100;
       line([0,cy],[100,cy],focused==="optical_y");line([50,cy-3],[50,cy+3],true);
@@ -30,8 +32,11 @@
       line([4,ground],[96,ground]);line([ax,ground],[x,ground],focused==="forward_offset");
       line([x,ground],[x,y],focused==="camera_height");
       element("circle",{cx:x,cy:y,r:1.6,fill:"#57ffed"});
-      const a=p.pitch*Math.PI/180,vf=g.k.verticalFov*Math.PI/360;
-      for(const ang of [a-vf,a,a+vf])line([x,y],[x+28*Math.cos(ang),y+28*Math.sin(ang)],focused==="pitch"||focused==="horizontal_fov");
+      const a=p.pitch*Math.PI/180,top=g.k.topAngle*Math.PI/180,bottom=g.k.bottomAngle*Math.PI/180;
+      for(const [role,ang] of [["upper_ray",a-top],["optical_axis",a],["lower_ray",a+bottom]]){
+        const ray=line([x,y],[x+28*Math.cos(ang),y+28*Math.sin(ang)],["pitch","horizontal_fov","optical_y"].includes(focused));
+        ray.setAttribute("data-role",role);
+      }
       label(3,8,"Mount height "+p.camera_height.toFixed(2)+" m");
       label(3,15,"Vertical FOV "+g.k.verticalFov.toFixed(1)+"°");
       label(3,22,"Pitch "+p.pitch.toFixed(1)+"°");
@@ -45,7 +50,7 @@
       if(g.state==="forward"||g.state==="center_only")path(g.center.map(xy),"center",["turn_correction","maximum_speed","lookahead"].includes(focused));
       label(3,8,"Track "+p.wheel_track.toFixed(2)+" m");
       label(3,15,"Corridor "+p.corridor_width.toFixed(2)+" m");
-      label(3,94,"Estimated path — "+g.state.replace("_"," "));
+      label(3,94,"Estimated path — "+g.state.replace("_"," ")+(g.truncated?" (limited arc)":""));
     }
   }
   function selectTab(next){tab=next;for(const e of tabs.querySelectorAll("button"))e.setAttribute("aria-pressed",String(e.dataset.physicalTab===tab));$("v17CalDiagramTitle").textContent=tab[0].toUpperCase()+tab.slice(1)+" geometry";if(last)render(last);}
@@ -81,7 +86,7 @@
     guide.toggleAttribute("hidden",!g.ok||!$("v17CalShow").checked||!root.querySelector('[data-field="manual_drive.overlay.enabled"]').checked);
     $("v17CalDiagramTitle").textContent=tab[0].toUpperCase()+tab.slice(1)+" geometry";
     drawDiagram(g,p);
-    $("v17CalGeometryStatus").textContent=g.ok?"Experimental V1 — "+g.state.replace("_"," ")+"; estimated logical wheel speeds, not measured. "+(img.naturalWidth?"Decoded frame ":"Configured image ")+w+" × "+h+".":g.reason;
+    $("v17CalGeometryStatus").textContent=g.ok?"Experimental V1 — "+g.state.replace("_"," ")+(g.truncated?"; preview limited to first 90°":"")+"; estimated logical wheel speeds, not measured. "+(img.naturalWidth?"Decoded frame ":"Configured image ")+w+" × "+h+".":g.reason;
     return true;
   }
   window.PiSDPhysicalCalibration={render};

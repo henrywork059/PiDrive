@@ -13,6 +13,17 @@ assert.equal(G.trajectory(.8,0,p).state,"center_only");
 const g=G.geometry(p,640,480,0,.5,{});assert.ok(g.ok&&g.projected.center.length>0);
 close(g.k.fx,640/(2*Math.tan(40*Math.PI/180)));close(g.k.horizon,240-g.k.fy*Math.tan(10*Math.PI/180));
 for(const t of [0,.2,.7,-1])close(G.geometry(p,640,480,.2,t,{}).k.horizon,g.k.horizon);
+for(const y of [0,.2,.5,.8,1]){
+  const k=G.intrinsics({...p,optical_y:y},640,480);
+  close(k.topAngle,Math.atan(y*480/k.fy)*180/Math.PI);
+  close(k.bottomAngle,Math.atan((1-y)*480/k.fy)*180/Math.PI);
+  close(k.verticalFov,k.topAngle+k.bottomAngle);
+}
+const extreme=G.geometry({...p,wheel_track:.02,lookahead:10,turn_correction:5,maximum_speed:5},640,480,1,1,{});
+assert.equal(extreme.state,"center_only");assert.ok(extreme.truncated);
+close(extreme.previewAngle,Math.PI/2);assert.ok(extreme.angle>1000);
+assert.equal(extreme.projected.surface.length,0);
+for(let i=1;i<extreme.center.length;i++)assert.ok(Math.abs(extreme.center[i].theta-extreme.center[i-1].theta)<=Math.PI/192+1e-12);
 assert.equal(G.geometry(p,640,480,0,-.5,{}).projected.center.length,0);
 assert.equal(G.geometry(p,640,480,0,.5,{}, {scaler_crop:[0,0,640,480]}).ok,false);
 assert.equal(G.geometry(p,640,480,0,.5,{}, {hflip:true}).ok,false);
@@ -22,6 +33,8 @@ let count=0;
 for(const pitch of [-45,0,80])for(const fov of [10,80,150])for(const offset of [-2,0,2])for(const wh of [[426,240],[640,480],[390,844]])for(const s of [-1,0,1])for(const t of [-1,0,1]){
   const r=G.geometry({...p,pitch,horizontal_fov:fov,forward_offset:offset},...wh,s,t,{allow_pivot_turn:true});
   assert.ok(r.ok);assert.ok(!/NaN|Infinity/.test(JSON.stringify(G.paths(r))));
+  assert.ok(Math.abs(r.previewAngle)<=Math.PI/2+1e-12);
+  assert.deepEqual(G.paths(r),G.paths(G.geometry({...p,pitch,horizontal_fov:fov,forward_offset:offset},...wh,s,t,{allow_pivot_turn:true})));
   for(const q of [...r.projected.center.flat(),...r.projected.left.flat(),...r.projected.right.flat(),...r.projected.surface]){
     assert.ok(Number.isFinite(q.x)&&Number.isFinite(q.y)&&q.z>=.01-1e-9);
     assert.ok(q.x>=-1e-7&&q.x<=wh[0]+1e-7&&q.y>=-1e-7&&q.y<=wh[1]+1e-7);

@@ -39,12 +39,33 @@ def capture_v17_physical(browser,runtime,origin,output,revision):
                 const image=document.getElementById('v17CalImage');
                 const g=PiSDPhysicalGeometry.geometry(p,image.naturalWidth,image.naturalHeight,s,t,motor,camera);
                 const paths=PiSDPhysicalGeometry.paths(g);
-                return {g,paths,actual:Object.fromEntries([...document.querySelectorAll('#v17PhysicalGuide path')].map(x=>[x.dataset.physical,x.getAttribute('d')]))};
+                return {inputs:{p,w:image.naturalWidth,h:image.naturalHeight,s,t,motor,camera},g,paths,actual:Object.fromEntries([...document.querySelectorAll('#v17PhysicalGuide path')].map(x=>[x.dataset.physical,x.getAttribute('d')]))};
             }""",{"s":s,"t":t,"p":{**before["manual_drive"]["physical_overlay"],"camera_height":.31},"motor":before["motor"],"camera":before["camera"]})
             assert result["g"]["ok"] and result["paths"]==result["actual"]
             if t<=0:assert not result["paths"]["surface"] and not result["paths"]["center"]
             report["checks"].append({"case":"physical_geometry","s":s,"t":t,**result})
         page.locator("#v17CalThrottle").fill(".4");page.locator("#v17CalSteering").fill(".3")
+        # Exercise every physical field; keep all draft changes local.
+        pairs=(("camera_height",.35),("pitch",15),("horizontal_fov",70),("forward_offset",.15),("optical_y",.2),
+               ("wheel_track",.24),("corridor_width",.22),("turn_correction",1.2),("maximum_speed",1.1),("lookahead",1.5),("opacity",.6))
+        for key,value in pairs:
+            el=field(key);prior=el.input_value()
+            slider=page.locator('[data-physical-slider="manual_drive.physical_overlay.'+key+'"]')
+            slider.fill(str(value))
+            assert abs(float(el.input_value())-value)<1e-9
+            el.focus()
+            tab="side" if key in ("camera_height","pitch","forward_offset") else "image" if key in ("optical_y","opacity") else "top"
+            expect(page.locator("#v17CalDiagramTitle")).to_have_text(tab.title()+" geometry")
+            if key=="optical_y":
+                page.locator('[data-physical-tab="side"]').click()
+                rays=page.locator("#v17PhysicalDiagram [data-role$=ray]").evaluate_all("els=>els.map(e=>Math.atan2(Number(e.getAttribute('y2'))-Number(e.getAttribute('y1')),Number(e.getAttribute('x2'))-Number(e.getAttribute('x1')))*180/Math.PI)")
+                assert len(rays)==2
+                k=page.evaluate("""p=>PiSDPhysicalGeometry.intrinsics(p,document.getElementById('v17CalImage').naturalWidth,document.getElementById('v17CalImage').naturalHeight)""",{**before["manual_drive"]["physical_overlay"],"optical_y":value})
+                assert abs(rays[0]-(before["manual_drive"]["physical_overlay"]["pitch"]-k["topAngle"]))<1e-7
+                assert abs(rays[1]-(before["manual_drive"]["physical_overlay"]["pitch"]+k["bottomAngle"]))<1e-7
+                report["checks"].append({"case":"offcenter_vertical_rays","rays":rays,"intrinsics":k})
+            report["checks"].append({"case":"slider_pair","key":key,"numeric":float(el.input_value()),"slider":float(slider.input_value()),"focus_tab":tab})
+            el.fill(prior)
         for tab in ("side","top","image"):
             page.locator('[data-physical-tab="'+tab+'"]').click()
             expect(page.locator("#v17CalDiagramTitle")).to_have_text(tab.title()+" geometry")
@@ -56,6 +77,12 @@ def capture_v17_physical(browser,runtime,origin,output,revision):
             rect=page.evaluate("""()=>{const a=document.querySelector('#v17CalImage').getBoundingClientRect(),b=document.querySelector('#v17CalGuide').getBoundingClientRect(),e=document.querySelector('#v17SettingsStop'),r=e.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return {delta:Math.max(...['x','y','width','height'].map(k=>Math.abs(a[k]-b[k]))),overflow:document.documentElement.scrollWidth>innerWidth+1,streams:document.querySelectorAll('img[src="/video_feed"]').length,stop:r.top>=0&&r.bottom<=innerHeight&&(hit===e||e.contains(hit))}}""")
             assert rect["delta"]<=1 and not rect["overflow"] and rect["streams"]==1 and rect["stop"],rect
             report["checks"].append({"case":"alignment","viewport":[w,h],**rect});shot("v17-m06-"+str(w))
+        # Verify the retained mobile preview and STOP during control scrolling.
+        field("opacity").focus()
+        page.locator(".v17-calibration-controls").evaluate("el=>el.scrollIntoView({block:'end'})")
+        mobile=page.evaluate("""()=>{const f=document.querySelector('#v17CalFrame').getBoundingClientRect(),h=document.querySelector('.st-topbar').getBoundingClientRect(),e=document.querySelector('#v17SettingsStop'),r=e.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return {preview:f.top>=h.bottom-1&&f.bottom<=innerHeight+1,stop:r.top>=0&&r.bottom<=innerHeight&&(hit===e||e.contains(hit)),frame:[f.top,f.bottom],headerBottom:h.bottom}}""")
+        assert mobile["preview"] and mobile["stop"],mobile
+        report["checks"].append({"case":"mobile_control_scroll",**mobile});shot("v17-m06-mobile-controls")
         page.locator("#v17CalFreeze").click()
         assert not [r for r in requests[mark:] if r[0]=="POST"]
         assert api.get(origin+"/api/settings").json()["settings"]==before
@@ -71,6 +98,11 @@ def capture_v17_physical(browser,runtime,origin,output,revision):
         page.locator("#v17Discard").click();expect(field("engine")).to_have_value('"physical_v1"')
         neutral();assert not errors,errors
         report["checks"].append({"case":"draft_apply_reload_discard","changes":sent.value.post_data_json["changes"]})
+        # Replay immutable serialized inputs after all draft changes.
+        cases=json.loads(json.dumps([c for c in report["checks"] if c.get("case")=="physical_geometry"],allow_nan=False))
+        replay=page.evaluate("cases=>cases.map(c=>{const i=c.inputs;return PiSDPhysicalGeometry.paths(PiSDPhysicalGeometry.geometry(i.p,i.w,i.h,i.s,i.t,i.motor,i.camera))})",cases)
+        assert len(cases)==len(replay)==5 and all(c["actual"]==r for c,r in zip(cases,replay))
+        report["checks"].append({"case":"serialized_replay","passed":len(replay)})
     finally:
         current=api.get(origin+"/api/settings").json()["settings"]
         changes={"manual_drive.physical_overlay."+k:v for k,v in before["manual_drive"]["physical_overlay"].items() if current["manual_drive"]["physical_overlay"].get(k)!=v}

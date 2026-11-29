@@ -37,7 +37,8 @@
   }
   function intrinsics(p,w,h){
     const f=w/(2*Math.tan(rad(p.horizontal_fov)/2));
-    return {fx:f,fy:f,cx:w/2,cy:p.optical_y*h,horizon:p.optical_y*h-f*Math.tan(rad(p.pitch)),verticalFov:2*Math.atan(h/(2*f))*180/Math.PI,width:w,height:h};
+    const cy=p.optical_y*h,topAngle=Math.atan(cy/f)*180/Math.PI,bottomAngle=Math.atan((h-cy)/f)*180/Math.PI;
+    return {fx:f,fy:f,cx:w/2,cy,horizon:cy-f*Math.tan(rad(p.pitch)),topAngle,bottomAngle,verticalFov:topAngle+bottomAngle,width:w,height:h};
   }
   function groundToCamera(q,p){
     const a=rad(p.pitch),z=q.z-p.forward_offset;
@@ -46,8 +47,12 @@
   function trajectory(vL,vR,p){
     const v=(vL+vR)/2,omega=(vL-vR)/p.wheel_track*p.turn_correction;
     const angle=omega*p.lookahead,steps=96,center=[],left=[],right=[];
+    // Limit visualization to the first quarter-turn when the requested
+    // horizon would wrap around. This is a provisional display restriction,
+    // not a vehicle limit or validated physical threshold.
+    const duration=Math.abs(angle)>Math.PI/2?Math.PI/(2*Math.abs(omega)):p.lookahead;
     for(let i=0;i<=steps;i++){
-      const t=p.lookahead*i/steps,theta=omega*t;
+      const t=duration*i/steps,theta=omega*t;
       // Stable straight limit; 1-cos(theta) via half-angle.
       const x=Math.abs(omega)<EPS?0:2*v/omega*Math.sin(theta/2)**2;
       const z=Math.abs(omega)<EPS?v*t:v/omega*Math.sin(theta);
@@ -59,7 +64,7 @@
     if(Math.abs(v)<1e-6)state=Math.abs(omega)<1e-6?"stationary":"pivot";
     else if(v<0)state="reverse";
     else if(Math.abs(angle)>Math.PI/2||Math.abs(omega)>EPS&&Math.abs(v/omega)<=p.corridor_width/2)state="center_only";
-    return {v,omega,angle,state,center,left,right};
+    return {v,omega,angle,duration,previewAngle:omega*duration,truncated:duration<p.lookahead,state,center,left,right};
   }
   const mix=(a,b,t)=>({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,z:a.z+(b.z-a.z)*t});
   function clipPolygon(points,dist){
