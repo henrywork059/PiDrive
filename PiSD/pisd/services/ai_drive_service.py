@@ -799,15 +799,25 @@ class AIDriveService:
         return motor_service.stop()  # compatible isolated legacy test doubles
 
     def _remember_actuator_fault(self, motor_service):
-        status = motor_service.status()
-        if status.get("actuator_fault_latched") is True or status.get("neutral_unconfirmed") is True:
+        # Diagnostics are optional on legacy adapters and must never mask
+        # the original STOP/prediction failure, even if status itself raises.
+        try:
+            status = motor_service.status()
+            if not isinstance(status, dict):
+                raise TypeError("Motor status is not an object.")
+        except Exception:
+            status = {"adapter_output_confirmed": False,
+                      "adapter_accepted_output": None, "physical_readback": None,
+                      "diagnostics_unavailable": True}
+        if (status.get("actuator_fault_latched") is True or status.get("neutral_unconfirmed") is True
+                or status.get("diagnostics_unavailable") is True):
             with self._lock:
                 self._last_actuator_fault = {
                     key: status.get(key) for key in (
                         "actuator_fault_latched", "neutral_unconfirmed",
                         "adapter_output_confirmed", "adapter_accepted_output",
                         "physical_readback", "actuator_fault_generation",
-                        "output_generation", "last_error", "last_error_code")
+                        "output_generation", "last_error", "last_error_code", "diagnostics_unavailable")
                 }
         return status
 
