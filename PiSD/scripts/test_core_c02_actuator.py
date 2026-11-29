@@ -1,10 +1,12 @@
 """C02 provisional fault containment: fake adapters and hardware-disabled HTTP."""
 import tempfile
+import threading
 import unittest
 from unittest.mock import Mock, patch
 
 from pisd.app import create_app
-from pisd.services.motor_service import MotorService
+from pisd.services.motor_service import MotorService, StaleOutputGeneration
+from pisd.services.ai_drive_service import AIDriveService
 
 
 class Adapter:
@@ -148,6 +150,171 @@ class CoreActuatorTests(unittest.TestCase):
             driver.hardware_enabled = False
         finally:
             motor.close()
+
+    def test_timed_cleanup_never_stops_new_owner(self):
+        for method, args in (("run_timed_drive", {"throttle": .2, "duration": .05}),
+                             ("test_motor_channel", {"side": "left", "speed": .2, "duration": .05})):
+            with self.subTest(method=method):
+                motor = MotorService(hardware_enabled=False)
+                events = inject(motor)
+                entered, release = threading.Event(), threading.Event()
+                results = []
+                original = motor.stop_if_generation
+                def held(generation):
+                    entered.set()
+                    if not release.wait(3):
+                        raise RuntimeError("test barrier timeout")
+                    return original(generation)
+                thread = threading.Thread(target=lambda: results.append(getattr(motor, method)(**args)))
+                try:
+                    with patch.object(motor, "stop_if_generation", side_effect=held):
+                        thread.start()
+                        self.assertTrue(entered.wait(2))
+                        motor.update(0., .4, control_source="other")
+                        snapshot = list(events)
+                        release.set()
+                        thread.join(4)
+                    self.assertFalse(thread.is_alive())
+                    self.assertEqual(len(results), 1)
+                    self.assertFalse(results[0]["ok"])
+                    self.assertIn("superseded", results[0]["message"])
+                    self.assertEqual(events, snapshot)
+                    self.assertEqual((motor.left.speed, motor.right.speed), (.4,.4))
+                finally:
+                    release.set()
+                    if thread.ident is not None:
+                        thread.join(4)
+                    motor.close()
+
+    def test_stale_ai_generation_cannot_write_or_stop_new_owner(self):
+        motor = MotorService(hardware_enabled=False)
+        events = inject(motor)
+        try:
+            initial = motor.output_generation()
+            left, right, owned, status = motor.commit_ai_generation(initial, steering=0., throttle=.2)
+            self.assertEqual((left,right), (.2,.2))
+            self.assertEqual(status["output_generation"], owned)
+            self.assertTrue(motor.stop())
+            motor.update(0., .3, control_source="manual")
+            snapshot = list(events)
+            with self.assertRaises(StaleOutputGeneration):
+                motor.commit_ai_generation(owned, steering=0., throttle=.8)
+            self.assertIsNone(motor.stop_if_generation(owned))
+            self.assertEqual(events, snapshot)
+            self.assertEqual((motor.left.speed, motor.right.speed), (.3,.3))
+        finally:
+            motor.close()
+
+    def test_held_real_ai_service_result_cannot_reenergize_or_stop_new_output(self):
+        with tempfile.TemporaryDirectory() as root:
+            ai = AIDriveService(root)
+            motor = MotorService(hardware_enabled=False)
+            events = inject(motor)
+            entered, release = threading.Event(), threading.Event()
+            results = []
+            ai._ensure_model_ready_for_run = lambda: None
+            ai._get_frame_info = lambda _: (b"fixture", 1, "", 7)
+            def prediction(_):
+                entered.set()
+                if not release.wait(3):
+                    raise RuntimeError("test barrier timeout")
+                return .1, .4
+            ai._predict_from_jpeg = prediction
+            ai._running = True
+            ai._mode = "drive"
+            ai._drive_output_enabled = True
+            ai._drive_motor_generation = motor.output_generation()
+            thread = threading.Thread(target=lambda: results.append(ai.predict_once(object(), motor, drive=True)))
+            try:
+                thread.start()
+                self.assertTrue(entered.wait(2))
+                self.assertTrue(motor.stop())
+                motor.update(0., .3, control_source="other")
+                snapshot = list(events)
+                release.set()
+                thread.join(4)
+                self.assertFalse(thread.is_alive())
+                self.assertFalse(results[0]["ok"])
+                self.assertFalse(ai.status()["drive_output_enabled"])
+                self.assertEqual(events, snapshot)
+                self.assertEqual((motor.left.speed, motor.right.speed), (.3,.3))
+            finally:
+                release.set()
+                if thread.ident is not None:
+                    thread.join(4)
+                ai.close()
+                motor.close()
+
+    def test_ai_unknown_output_report_retains_fault(self):
+        with tempfile.TemporaryDirectory() as root:
+            ai = AIDriveService(root)
+            motor = MotorService(hardware_enabled=False)
+            inject(motor)
+            ai._ensure_model_ready_for_run = lambda: None
+            ai._get_frame_info = lambda _: (b"fixture", 1, "", 7)
+            ai._predict_from_jpeg = lambda _: (.1, .4)
+            ai._running, ai._mode, ai._drive_output_enabled = True, "drive", True
+            ai._drive_motor_generation = motor.output_generation()
+            motor.right.fail_write = "false"
+            motor.right.fail_stop = "false"
+            try:
+                result = ai.predict_once(object(), motor, drive=True)
+                self.assertFalse(result["ok"])
+                status = ai.status()
+                self.assertFalse(status["drive_output_enabled"])
+                self.assertTrue(status["last_actuator_fault"]["neutral_unconfirmed"])
+                self.assertIsNone(status["last_actuator_fault"]["adapter_accepted_output"])
+                self.assertFalse(status["last_motor_output"]["adapter_output_confirmed"])
+            finally:
+                ai.close()
+                motor.right.fail_stop = None
+                motor.close()
+
+    def test_rebuild_refuses_failed_old_close_without_replacement(self):
+        motor = MotorService(hardware_enabled=False)
+        events = inject(motor)
+        left, right = motor.left, motor.right
+        old_config = motor.config.as_dict()
+        try:
+            with patch.object(left, "close", side_effect=RuntimeError("close failure")), \
+                 patch.object(right, "close", wraps=right.close) as other, \
+                 patch("pisd.services.motor_service._MotorDriver") as replacement:
+                with self.assertRaisesRegex(RuntimeError, "rebuild refused"):
+                    motor.apply_settings({"pwm_frequency_hz": 1200})
+                other.assert_called_once()
+                replacement.assert_not_called()
+            self.assertEqual(motor.config.as_dict(), old_config)
+            self.assertIs(motor.left, left)
+            self.assertIs(motor.right, right)
+            self.assertTrue(motor.output_inhibited())
+            self.assertIsNone(motor.status()["adapter_accepted_output"])
+            with self.assertRaises(RuntimeError):
+                motor.update(0., .2)
+        finally:
+            motor.close()
+
+    def test_partial_initialization_uses_fake_gpio_and_inhibits_both_sides(self):
+        gpio = Mock()
+        pwms = [Mock() for _ in range(4)]
+        pwms[1].start.side_effect = RuntimeError("partial initialization")
+        gpio.PWM.side_effect = pwms
+        with patch("pisd.services.motor_service.GPIO", gpio), \
+             patch("pisd.services.motor_service.GPIO_AVAILABLE", True):
+            motor = MotorService(hardware_enabled=True)
+            try:
+                self.assertTrue(motor.output_inhibited())
+                self.assertFalse(motor.hardware_enabled)
+                self.assertIsNone(motor.status()["adapter_accepted_output"])
+                for pwm in pwms:
+                    pwm.ChangeDutyCycle.assert_called_with(0.)
+                    pwm.stop.assert_called()
+                calls = [p.ChangeDutyCycle.call_count for p in pwms]
+                with self.assertRaises(RuntimeError):
+                    motor.update(0., .3)
+                self.assertEqual([p.ChangeDutyCycle.call_count for p in pwms], calls)
+            finally:
+                motor.close()
+            gpio.cleanup.assert_called_once()
 
     def test_http_fault_revokes_authority_and_blocks_drive(self):
         with tempfile.TemporaryDirectory() as root:
