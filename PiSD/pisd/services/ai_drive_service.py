@@ -613,16 +613,16 @@ class AIDriveService:
                         return report_payload(False, report, ai=self.status())
                 if requested_mode == "drive" and getattr(motor_service, "output_inhibited", lambda: False)() is True:
                     return {"ok": False, "message": "Actuator output inhibited; recovery pending.", "ai": self.status()}
+                try:
+                    camera_service.start()
+                except Exception:
+                    pass
                 drive_generation = self._motor_generation(motor_service) if requested_mode == "drive" else None
                 if requested_mode == "drive" and getattr(motor_service, "_qualification_session", None) is not None:
                     try:
                         drive_generation = motor_service._qualification_begin_ai()
                     except Exception as exc:
                         return {"ok": False, "message": f"Scoped AI start refused: {exc}", "ai": self.status()}
-                try:
-                    camera_service.start()
-                except Exception:
-                    pass
                 self._stop_event.clear()
                 self._mode = requested_mode
                 self._drive_output_enabled = bool(requested_mode == "drive")

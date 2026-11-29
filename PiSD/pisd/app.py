@@ -118,7 +118,7 @@ def create_app(
     motor_output_sink = emulator.set_motor_outputs if emulator is not None else None
     camera_service = CameraService(runtime_settings.get("camera") or defaults.get("camera"), hardware_enabled=hardware_enabled, frame_provider=camera_provider)
     motor_service = MotorService(runtime_settings.get("motor") or defaults.get("motor"), hardware_enabled=hardware_enabled, output_sink=motor_output_sink,
-                                 qualify_actuator_recovery=qualify_actuator_recovery)
+                                 **({"qualify_actuator_recovery":True} if qualify_actuator_recovery else {}))
     source_metadata = {"kind": "synthetic_simulation", "generated_by": "PiSD_Emulator", "physical_camera": False} if emulator is not None else None
     recording_service = RecordingService(data_root, settings_provider=settings_manager.get, source_metadata=source_metadata)
     ai_drive_service = AIDriveService(data_root, runtime_settings.get("ai_mode") or {})

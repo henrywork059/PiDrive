@@ -3,6 +3,7 @@ import tempfile
 import subprocess
 import sys
 import threading
+import time
 import unittest
 from unittest.mock import Mock, patch
 
@@ -563,6 +564,56 @@ os._exit(0)
                 services["ai_drive"].close()
                 motor.close()
                 services["camera"].stop()
+
+    def test_d01_scoped_ai_start_and_fault_recovery(self):
+        with tempfile.TemporaryDirectory() as root:
+            app = create_app(hardware_enabled=False,runtime_root=root,qualify_actuator_recovery=True)
+            services = app.config["pisd_services"]
+            motor, ai, camera = services["motor"],services["ai_drive"],services["camera"]
+            inject(motor)
+            client = app.test_client()
+            ack = {"safety_ack":True,"enable_motor_output":True}
+            seq = iter(range(1,10000))
+            first_output = threading.Event()
+            ai._ensure_model_ready_for_run = lambda: None
+            ai._get_frame_info = lambda _: (b"fixture",next(seq),"",7)
+            ai._predict_from_jpeg = lambda _: (0.,.4)
+            ai._model_ready = True
+            def sink(payload):
+                if payload["left_hardware"] != 0. or payload["right_hardware"] != 0.:
+                    first_output.set()
+                return True
+            motor.output_sink = sink
+            try:
+                token = client.post("/api/v17/authority/claim",json=ack).get_json()["authority_token"]
+                with patch.object(camera,"start",return_value=(True,"fixture")):
+                    start = client.post("/api/ai/start",json=dict(ack,mode="drive"),
+                                        headers={"X-PiSD-V17":"1","X-PiSD-Authority":token,"X-PiSD-Sequence":"1"})
+                    self.assertTrue(start.get_json()["ok"],start.get_json())
+                    self.assertTrue(first_output.wait(2))
+                    with motor._lock:
+                        self.assertGreater(motor.left.speed,0.)
+                        motor.right.fail_write = "false"
+                    until = time.monotonic()+3
+                    while not motor.status()["actuator_fault_latched"] and time.monotonic()<until:
+                        time.sleep(.01)
+                    self.assertTrue(motor.status()["actuator_fault_latched"])
+                    self.assertEqual((motor.left.speed,motor.right.speed),(0.,0.))
+                self.assertEqual(client.post("/api/control/stop",json={}).status_code,200)
+                motor.right.fail_write = None
+                status = motor.status()
+                reply = client.post("/api/safety/actuator-recover",json={
+                    "confirm":True,"fault_generation":status["actuator_fault_generation"],
+                    "output_generation":status["output_generation"],
+                    "recovery_session":status["actuator_recovery_session"]})
+                self.assertEqual(reply.status_code,200,reply.get_json())
+                self.assertFalse(ai.status()["drive_output_enabled"])
+                self.assertEqual((motor.left.speed,motor.right.speed),(0.,0.))
+            finally:
+                client.post("/api/control/stop",json={})
+                ai.close()
+                motor.close()
+                camera.stop()
 
 
 if __name__ == "__main__":

@@ -436,13 +436,14 @@ class FrameTest(unittest.TestCase):
             app = create_app(runtime_root=Path(temp)/"d01", qualify_actuator_recovery=True)
             services = app.config["pisd_services"]
             motor = services["motor"]
-            outputs = []
+            outputs, attempts = [], []
             fault = {"enabled":False}
             def sink(payload):
                 pair = (payload["left_hardware"],payload["right_hardware"])
-                outputs.append(pair)
+                attempts.append(pair)
                 if fault["enabled"] and pair != (0.,0.):
                     return False
+                outputs.append(pair)
                 return True
             motor.output_sink = sink
             server = make_server("127.0.0.1",free_port(),app,threaded=True)
@@ -489,6 +490,9 @@ class FrameTest(unittest.TestCase):
                         payload = {"confirm":True,"fault_generation":status["actuator_fault_generation"],
                                    "output_generation":status["output_generation"],
                                    "recovery_session":status["actuator_recovery_session"]}
+                        cross = new.request.post(origin+"/api/safety/actuator-recover",
+                                                 data=payload,headers={"Origin":"http://evil.test"})
+                        self.assertEqual(cross.status,403)
                         before = len(outputs)
                         response = post(new,"/api/safety/actuator-recover",payload)
                         self.assertEqual(response["status"],200,response)
@@ -526,6 +530,7 @@ class FrameTest(unittest.TestCase):
                 services["camera"].stop()
                 services["recording"].close()
                 report["virtual_outputs"]=outputs
+                report["virtual_attempts"]=attempts
                 if evidence_dir:
                     directory=Path(evidence_dir)
                     directory.mkdir(parents=True,exist_ok=True)
