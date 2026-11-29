@@ -248,10 +248,13 @@ class MotorService:
         config: dict[str, Any] | None = None,
         hardware_enabled: bool = False,
         output_sink: Callable[[dict[str, Any]], None] | None = None,
-        *, qualify_actuator_recovery: bool = False,
+        *, qualify_actuator_recovery: bool = False, qualify_ai_watchdog: bool = False,
     ):
         if type(qualify_actuator_recovery) is not bool or (qualify_actuator_recovery and hardware_enabled):
             raise ValueError("Actuator recovery qualification is hardware-disabled only.")
+        if type(qualify_ai_watchdog) is not bool or (qualify_ai_watchdog and not qualify_actuator_recovery):
+            raise ValueError("AI watchdog qualification requires isolated D01 authority.")
+        self._qualification_watchdog_required = qualify_ai_watchdog
         self.config = MotorConfig()
         self.config.apply(config or {})
         self.requested_hardware = bool(hardware_enabled)
@@ -289,6 +292,7 @@ class MotorService:
         self._qualification_session = secrets.token_hex(16) if qualify_actuator_recovery else None
         self._qualification_claim = None
         self._qualification_ai_generation = None
+        self._qualification_ai_watchdog_key = None
         self._qualification_request = threading.local()
         self._qualification_timed_operations = 0
         self._last_sim_log_at = 0.0
@@ -406,12 +410,14 @@ class MotorService:
                 return False
             self._qualification_claim = token
             self._qualification_ai_generation = None
+            self._qualification_ai_watchdog_key = None
             return True
 
     def _qualification_revoke(self):
         with self._lock:
             self._qualification_claim = None
             self._qualification_ai_generation = None
+            self._qualification_ai_watchdog_key = None
             self._clear_manual_lease_locked()
 
     def _qualification_enter(self, token):
@@ -420,16 +426,27 @@ class MotorService:
     def _qualification_leave(self):
         self._qualification_request.token = None
 
-    def _qualification_begin_ai(self):
+    def _qualification_begin_ai(self, *, watchdog_key=None):
         with self._lock:
             if (self._qualification_claim is None
                     or getattr(self._qualification_request, "token", None) != self._qualification_claim
                     or self.output_inhibited()):
                 raise StaleOutputGeneration("Fresh scoped AI start authority required.")
+            if self._qualification_watchdog_required and watchdog_key is None:
+                raise StaleOutputGeneration("D02 AI start requires a watchdog session.")
+            self._qualification_ai_watchdog_key = watchdog_key
             self._qualification_ai_generation = self._output_generation
             return self._output_generation
 
-    def commit_ai_generation(self, generation: int, *, steering: float, throttle: float):
+    def _qualification_watchdog_stop(self, generation, key):
+        with self._lock:
+            if (generation != self._output_generation or key is None
+                    or key is not self._qualification_ai_watchdog_key):
+                return None
+            self._qualification_claim = None
+            return self._stop_locked()
+
+    def commit_ai_generation(self, generation: int, *, steering: float, throttle: float, watchdog_key=None):
         """Check ownership and commit under the same motor lock."""
         with self._lock:
             if generation != self._output_generation:
@@ -437,6 +454,8 @@ class MotorService:
             qualified = self._qualification_session is not None
             if qualified and (self._qualification_claim is None or self._qualification_ai_generation != generation):
                 raise StaleOutputGeneration("AI generation has no scoped driving authority.")
+            if self._qualification_watchdog_required and (watchdog_key is None or watchdog_key is not self._qualification_ai_watchdog_key):
+                raise StaleOutputGeneration("D02 AI commit requires its registered watchdog session.")
             if qualified:
                 self._qualification_request.ai_commit = True
             try:
@@ -758,6 +777,10 @@ class MotorService:
             output_left = left
             output_right = right
 
+            if (self._qualification_watchdog_required and control_source == "ai"
+                    and (output_left != 0.0 or output_right != 0.0)
+                    and not getattr(self._qualification_request, "ai_commit", False)):
+                raise StaleOutputGeneration("D02 autonomous output requires a watchdog-mediated commit.")
             self._require_output_permission_locked(output_left, output_right)
             if self._qualification_session is not None:
                 self._clear_manual_lease_locked()
@@ -943,6 +966,7 @@ class MotorService:
 
     def _stop_locked(self) -> bool:
         self._qualification_ai_generation = None
+        self._qualification_ai_watchdog_key = None
         self._output_generation += 1
         self._clear_manual_lease_locked()
         previous_left, previous_right = self.last_left, self.last_right

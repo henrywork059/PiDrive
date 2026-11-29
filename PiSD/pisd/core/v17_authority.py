@@ -67,7 +67,8 @@ class AuthorityFence:
     def _expire_if_needed(self):
         if self.token and (time.monotonic() >= self.deadline or self.motor.output_inhibited() or self.ai.safety_status()["latched"] or
                            (self.manual_used and self.motor.status()["manual_command_timed_out"]) or
-                           (self.ai_used and not self.ai.safety_status()["state"] == "running")):
+                           (self.ai_used and (self.ai.safety_status()["state"] != "running" or
+                                              self.ai.safety_status().get("watchdog_motion_revoked") is True))):
             self._invalidate()
             self._neutral()
             return True
@@ -97,6 +98,8 @@ class AuthorityFence:
             if self.motor.output_inhibited():
                 return {"ok": False, "message": "Actuator output inhibited; recovery pending."}, 503
             motor, ai = self.motor.status(), self.ai.status()
+            if ai.get("qualification_watchdog") and ai["running"]:
+                return {"ok":False,"message":"STOP and finish the previous D02 worker before claiming again."},409
             if ai["drive_output_enabled"] or motor["manual_lease_active"] or any(abs(motor[k]) > 1e-6 for k in ("last_left","last_right","last_intended_left","last_intended_right")):
                 return {"ok": False, "message": "STOP and confirm neutral before claiming authority."}, 409
             # A claim starts with no residual additive input, including input
@@ -146,9 +149,12 @@ class AuthorityFence:
             permitted = epoch == self.epoch and (
                 (token is None and self.token is None) or
                 (self._valid_token(token) and sequence == self.sequence))
+            before = self.ai.status().get("qualification_watchdog_sequence") if permitted and token is not None else None
             yield permitted
-            if permitted and token is not None and self.ai.status()["drive_output_enabled"]:
-                self.ai_used = True
+            if permitted and token is not None:
+                after = self.ai.status()
+                if after["drive_output_enabled"] or after.get("qualification_watchdog_sequence") != before:
+                    self.ai_used = True
 
 
 def install_authority_fence(app, motor, ai, *, qualify_actuator_recovery=False):

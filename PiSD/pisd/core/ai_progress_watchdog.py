@@ -1,8 +1,8 @@
-"""C03 isolated watchdog prototype. NOT connected to PiSD runtime.
+"""C03 independent watchdog for explicitly opted-in simulation qualification.
 
-The caller must provide a TEST-ONLY positive duration and a hardware-disabled
-MotorService. No production policy, configuration, default, rearm, HTTP entry
-point or automatic construction is supplied. D01/D02 remain pending.
+The caller supplies an explicit positive duration and hardware-disabled motor.
+The D02 integration uses a fixed 200 ms budget; prototype fixtures may use
+other durations. Production activation and physical guarantees are excluded.
 
 One instance owns one provisional session. The condition uses the existing
 motor RLock: expiry, generation check and motor commit share one boundary.
@@ -20,12 +20,14 @@ class ProgressRejected(RuntimeError):
 
 
 class ProvisionalAIProgressWatchdog:
-    def __init__(self, motor, *, test_budget_ns: int, clock=time.monotonic_ns):
+    def __init__(self, motor, *, test_budget_ns: int, clock=time.monotonic_ns, qualification_key=None):
         if motor.requested_hardware or motor.hardware_enabled:
             raise ValueError("Provisional watchdog is restricted to hardware-disabled tests.")
         if type(test_budget_ns) is not int or test_budget_ns <= 0:
             raise ValueError("Explicit positive integer test budget required; D02 unapproved.")
         self._motor = motor
+        self._qualification_key = qualification_key
+        self._terminal_deadline = None
         self._clock = clock
         self._budget = test_budget_ns
         self._condition = threading.Condition(motor._lock)
@@ -69,9 +71,13 @@ class ProvisionalAIProgressWatchdog:
             return
         self._state = reason  # revoke before requesting neutral
         self._expired_at = self._clock() if reason == "expired" else None
+        self._terminal_deadline = self._deadline
         self._deadline = None
         try:
-            self._neutral = self._motor.stop_if_generation(self._generation)
+            if self._qualification_key is not None:
+                self._neutral = self._motor._qualification_watchdog_stop(self._generation, self._qualification_key)
+            else:
+                self._neutral = self._motor.stop_if_generation(self._generation)
         except Exception:
             self._neutral = False
         self._stop_finished_at = self._clock()
@@ -84,6 +90,7 @@ class ProvisionalAIProgressWatchdog:
             # A STOP or newer owner already superseded this session.
             # Never neutralize its command using a stale generation.
             self._state = "superseded"
+            self._terminal_deadline = self._deadline
             self._deadline = None
             self._condition.notify_all()
             return False
@@ -102,9 +109,12 @@ class ProvisionalAIProgressWatchdog:
 
     def _run(self):
         with self._condition:
-            while self._check_locked():
-                remaining = self._deadline - self._clock()
-                self._condition.wait(timeout=max(0., remaining / 1_000_000_000))
+            try:
+                while self._check_locked():
+                    remaining = self._deadline - self._clock()
+                    self._condition.wait(timeout=max(0., remaining / 1_000_000_000))
+            except Exception:
+                self._finish_locked("worker_failed")
 
     def commit(self, *, generation, frame_seq, steering, throttle, reused,
                inference_started_ns=None, inference_finished_ns=None):
@@ -132,10 +142,14 @@ class ProvisionalAIProgressWatchdog:
                   or not self._armed_at <= inference_started_ns <= inference_finished_ns <= now
                   or (self._last_fresh_ns is not None and inference_finished_ns <= self._last_fresh_ns)):
                 raise ProgressRejected("Fresh advancing inference required.")
+            if not reused and now >= inference_finished_ns + self._budget:
+                self._finish_locked("expired")
+                raise ProgressRejected("Inference completion is too old to authorize motion.")
             old_deadline = self._deadline
             # A failed or superseded commit must not extend authorization.
             try:
-                result = self._motor.commit_ai_generation(generation, steering=steering, throttle=throttle)
+                kwargs = {"watchdog_key": self._qualification_key} if self._qualification_key is not None else {}
+                result = self._motor.commit_ai_generation(generation, steering=steering, throttle=throttle, **kwargs)
             except Exception:
                 self._finish_locked("commit_failed")
                 raise
@@ -160,6 +174,8 @@ class ProvisionalAIProgressWatchdog:
         with self._condition:
             return {"state": self._state, "generation": self._generation,
                     "deadline_ns": self._deadline, "last_fresh_frame": self._last_frame,
+                    "terminal_deadline_ns": self._terminal_deadline, "armed_at_ns": self._armed_at,
+                    "budget_ns": self._budget, "integrated_simulation_only": self._qualification_key is not None,
                     "last_fresh_ns": self._last_fresh_ns, "neutral_confirmed": self._neutral,
                     "expired_at_ns": self._expired_at, "stop_finished_at_ns": self._stop_finished_at,
                     "worker_alive": bool(self._thread and self._thread.is_alive()),
