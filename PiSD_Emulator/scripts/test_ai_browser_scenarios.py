@@ -179,7 +179,8 @@ class AIBrowserScenario(unittest.TestCase):
                         before_motor=motor.status()["last_command"]
                         button=page.get_by_role("button",name="Toggle AI prediction")
                         with page.expect_response(lambda r:r.url.endswith("/api/ai/predict-once") and r.request.method=="POST",timeout=15000) as predicted:
-                            button.click()
+                            button.focus()
+                            button.press("Enter")
                         data=predicted.value.json()
                         self.assertTrue(data["ok"],data)
                         self.assertTrue(data["visual_only"])
@@ -215,7 +216,8 @@ class AIBrowserScenario(unittest.TestCase):
                         expect(guide).to_be_visible()
                         page.locator("#mdrvOverlayToggle").click()
                         shot(page,"v17-m07-manual-prediction")
-                        button.click()
+                        button.focus()
+                        button.press("Space")
                         expect(button).to_have_attribute("aria-pressed","false")
                         expect(guide).to_be_hidden()
                         idle_requests=[]

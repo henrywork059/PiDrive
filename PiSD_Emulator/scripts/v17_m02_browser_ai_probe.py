@@ -93,8 +93,10 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
         expect(page.locator("#aiOverlayToggle")).to_have_attribute("aria-pressed","true")
         page.wait_for_function("Number(getComputedStyle(document.querySelector('#aiOverlayPathSvg').closest('.mdrv-drive-overlay')).opacity)>.99",timeout=3000)
         expect(raw_guide).to_be_visible()
+        expect(page.locator("#aiOverlayCurveLabel")).to_have_text("Confirmed command, not measured motion")
+        page.evaluate("window.scrollTo(0,0)")
         shot("m07-dual-guide")
-        record("m07_independent_guides",raw_center=center,actual_center=actual_center,independent_toggles=True)
+        record("m07_independent_guides",raw_center=center,actual_center=actual_center,independent_toggles=True,source_label=page.locator("#aiOverlayCurveLabel").inner_text())
         # Actual keyboard takeover request must stop AI, but not apply itself.
         pad.focus()
         with page.expect_response(lambda r:r.request.method=="POST" and r.url.endswith("/api/control/manual")) as refused:

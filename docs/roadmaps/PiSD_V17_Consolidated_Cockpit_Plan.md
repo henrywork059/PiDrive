@@ -96,7 +96,7 @@ All PiSD test filenames above relative to PiSD/scripts unless explicitly qualifi
 
 ## 6. Completion and reporting rules
 
-New milestones: M0–M7. Initial design baseline was 0/8. Current scoped software qualification checkpoint (2026-11-29): **7/8 (87.5%) scoped software qualification**, M0–M5 PASS and M6 experimental software PASS. M6 full physical gate remains OPEN / NOT APPROVED; six milestones remain fully closed. M7 not started. Design approval 10/10 is not owner release PASS.
+New milestones: M0–M7. Initial design baseline was 0/8. Current scoped software qualification checkpoint (2026-11-29): **7/8 (87.5%) scoped software qualification**, M0–M5 PASS and M6 experimental software PASS. M6 full physical gate remains OPEN / NOT APPROVED; six milestones remain fully closed. M7 in progress; exact b5c6671 automated CI passed, final visual/accessibility follow-up and repeat performance qualification pending. Design approval 10/10 is not owner release PASS.
 
 | Milestone | Scoped status |
 |---|---|
@@ -107,7 +107,7 @@ New milestones: M0–M7. Initial design baseline was 0/8. Current scoped softwar
 | M4 | CLOSED / scoped software PASS — runtime HEAD `162096092b8336f2f26f0355463d6ad733becabf`, all five applicable workflows and 9/9 jobs passed; browser 46219462557 artifact 15293590894; exact settings transaction, restart, model/library, responsive and rollback evidence in `PiSD/PATCH_NOTES/V17_M04_SETTINGS_CHECKPOINT.md` |
 | M5 | CLOSED / scoped software PASS — qualified HEAD `4cc4b5b33926d651bade1be054e553a22db770f2`; all five applicable CI workflows and 9/9 jobs passed; browser 46222982377 artifact 15294902187; independent 41/41 production geometry replay, responsive STOP/preview, calibration persistence and recording metadata evidence in `PiSD/PATCH_NOTES/V17_M05_CALIBRATION_CHECKPOINT.md` |
 | M6 | Experimental software PASS only — qualified HEAD `391dc91777e8cbc0f1dddca224900755bf216654`, all five applicable workflows and 9/9 jobs passed; final browser 46225350293 artifact 15296231046, independent 6/6 case and 24/24 SVG path replay. Full physical accuracy and production cutover OPEN / NOT APPROVED; legacy driving renderer remains default. See `PiSD/PATCH_NOTES/V17_M06_PHYSICAL_OVERLAY_CHECKPOINT.md` and `docs/roadmaps/PiSD_V17_M06_Physical_Measurement_Protocol.md`. |
-| M7 | Not started; no authorization inferred |
+| M7 | OPEN — exact b5c6671 17/17 CI jobs passed, continuous prediction and recording isolation qualified at that revision; strict camera 26.18% idle / 10.29% concurrent passed this run only, prior negatives retained. Final visual/accessibility follow-up and exact-head requalification pending. See M07 checkpoint. |
 
 M3 qualification is limited to isolated software/emulator workflows; no owner acceptance, physical test, deployment, main merge or version promotion. Classic remains default. Preserve existing M02 safety restrictions, independent AI diagnostic metadata, narrow-image capture rail and existing AI-route predict-once access; wider Manual prediction integration and other owner-walkthrough requirements are not claimed complete. Prior failures and negative performance evidence remain recorded.
 

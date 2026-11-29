@@ -137,11 +137,15 @@
     const fixed={path_length_scale:1,curve_strength:3.35,opacity:.94,path_width_scale:.34,turn_rate_visual_scale:2.2};
     let last=null,offline=true,showRaw=true,stopBarrier=false;
     function valid(c){return [c?.steering,c?.throttle].every(x=>typeof x==="number"&&Number.isFinite(x)&&Math.abs(x)<=1);}
-    function hide(){rawGuide.setAttribute("hidden","");actual?.setAttribute("visibility","hidden");}
+    const curveLabel=byId("aiOverlayCurveLabel"),modeLabel=byId("aiOverlayMode");
+    function label(text,mode){if(curveLabel&&curveLabel.textContent!==text)curveLabel.textContent=text;if(modeLabel&&modeLabel.textContent!==mode)modeLabel.textContent=mode;}
+    function hide(){rawGuide.setAttribute("hidden","");actual?.setAttribute("visibility","hidden");label("Command unavailable","—");}
     function render(){
       const ai=last?.ai_mode||last?.ai||{},command=last?.motor?.last_command,raw=ai.last_raw_prediction;
       if(offline||document.hidden||frame.dataset.previewMode!=="live"){hide();return;}
       frame.dataset.overlayMotion=valid(command)&&command.throttle>=.02?"forward":valid(command)&&command.throttle<-.02?"reverse":"stopped";
+      label(!valid(command)?"Command unavailable":command.throttle<-.02?"Actual reverse guide hidden":command.throttle>=.02?"Confirmed command, not measured motion":"Actual command neutral",
+        !valid(command)?"—":command.throttle<-.02?"REV":command.throttle>=.02?"FWD":"STOPPED");
       if(valid(command)&&command.throttle>=.02&&window.PiSDOverlayGeometry){
         const g=window.PiSDOverlayGeometry.roadGuideGeometry({...command,settings:fixed,defaults:fixed,motorSettings:last.motor});
         for(const [k,p] of Object.entries(paths))if(p){p.setAttribute("d",g[k]);p.style.opacity=k==="surfacePath"?".25":".94";p.style.strokeDasharray="none";}

@@ -260,3 +260,7 @@ body[data-pisd-v17="manual"] [data-v17-manual-prediction="shown"] {outline:2px s
 body[data-pisd-v17="ai"] #aiOverlayPathSvg :is(#aiOverlayPathWide,#aiOverlayPathGuide,#aiOverlayPath) {stroke:#57FFED;stroke-dasharray:none;fill:none}
 body[data-pisd-v17="ai"] #aiOverlaySurface {fill:rgba(87,255,237,.22);stroke:#57FFED}
 body[data-pisd-v17="ai"] #aiOverlayPathSvg circle {fill:#57FFED;stroke:#17191D}
+
+/* M07 accessible guide controls, including forced-colours mode. */
+body[data-pisd-v17] :is(#mdrvOverlayToggle,#aiOverlayToggle,.v17-ai-guide-toggle) {min-width:44px!important;min-height:44px!important;transform:none!important}
+body[data-pisd-v17] :is(#mdrvOverlayToggle,#aiOverlayToggle,.v17-ai-guide-toggle):focus-visible {outline:2px solid currentColor!important;outline-offset:2px}
