@@ -130,6 +130,7 @@ class _MotorDriver:
         self.pwm_reverse = None
         self.side = side
         self.reporter = reporter
+        self.setup_failed = False
         self.hardware_enabled = bool(hardware_enabled and GPIO_AVAILABLE)
         if self.hardware_enabled:
             try:
@@ -140,9 +141,11 @@ class _MotorDriver:
                 self.pwm_forward.start(0.0)
                 self.pwm_reverse.start(0.0)
             except Exception as exc:
+                # Keep partial PWM handles so cleanup can attempt both pins.
+                # Never advertise a failed physical setup as successful simulated output.
+                self.setup_failed = True
                 self.hardware_enabled = False
-                self.pwm_forward = None
-                self.pwm_reverse = None
+                self.close()
                 self.reporter.report(
                     PiSDErrorCodes.MOTOR_GPIO_SETUP_FAILED,
                     f"Failed to set up {side} motor GPIO/PWM; output disabled: {exc}",
@@ -152,6 +155,8 @@ class _MotorDriver:
 
     def set_speed(self, speed: float) -> bool:
         speed = clamp_float(speed, -1.0, 1.0, 0.0)
+        if self.setup_failed:
+            return False
         if not self.hardware_enabled:
             return True
         try:
@@ -175,11 +180,14 @@ class _MotorDriver:
             return False
 
     def stop(self) -> bool:
-        if not self.hardware_enabled:
+        if not self.hardware_enabled and not self.setup_failed:
             return True
         # A failed forward-pin write must not suppress the reverse-pin STOP.
-        confirmed = True
+        confirmed = not self.setup_failed
         for pwm in (self.pwm_forward, self.pwm_reverse):
+            if pwm is None:
+                confirmed = False
+                continue
             try:
                 pwm.ChangeDutyCycle(0.0)
             except Exception as exc:
@@ -274,10 +282,21 @@ class MotorService:
         self.left = _MotorDriver(*self.config.left_pins, self.config.pwm_frequency_hz, self.hardware_enabled, self.errors, "left")
         self.right = _MotorDriver(*self.config.right_pins, self.config.pwm_frequency_hz, self.hardware_enabled, self.errors, "right")
         if self.hardware_enabled and not (self.left.hardware_enabled and self.right.hardware_enabled):
+            # A partial physical initialization is not the no-GPIO simulation
+            # fallback: the other channel may still have active PWM handles.
+            with self._lock:
+                self._actuator_fault_latched = True
+                self._fault_generation += 1
+                self._stop_locked()
+                for driver in (self.left, self.right):
+                    self._close_driver_locked(driver)
+                self._output_confirmed = False
+                self._neutral_unconfirmed = True
+                self.last_command["adapter_output_confirmed"] = False
             self.hardware_enabled = False
             self._record(
                 PiSDErrorCodes.MOTOR_GPIO_SETUP_FAILED,
-                "One or more motor drivers failed to initialise; motor service is in simulation mode.",
+                "One or more motor drivers failed to initialise; physical output inhibited.",
             )
         atexit.register(self.close)
 
@@ -689,10 +708,15 @@ class MotorService:
                 self._actuator_fault_latched = True
                 self._fault_generation += 1
                 self.last_command["adapter_output_confirmed"] = False
-            if self.hardware_enabled and GPIO_AVAILABLE:
+            if self.requested_hardware and GPIO_AVAILABLE:
                 try:
                     GPIO.cleanup()
                 except Exception as exc:
+                    self._output_confirmed = False
+                    self._neutral_unconfirmed = True
+                    self._actuator_fault_latched = True
+                    self._fault_generation += 1
+                    self.last_command["adapter_output_confirmed"] = False
                     self._record(PiSDErrorCodes.MOTOR_CLOSE_FAILED, f"GPIO cleanup failed: {exc}", exc=exc)
 
     def _map_drive_locked(self, steering: float, throttle: float, steer_mix: float) -> tuple[float, float, float, float]:
