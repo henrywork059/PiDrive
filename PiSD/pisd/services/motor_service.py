@@ -175,7 +175,21 @@ class _MotorDriver:
             return False
 
     def stop(self) -> bool:
-        return self.set_speed(0.0)
+        if not self.hardware_enabled:
+            return True
+        # A failed forward-pin write must not suppress the reverse-pin STOP.
+        confirmed = True
+        for pwm in (self.pwm_forward, self.pwm_reverse):
+            try:
+                pwm.ChangeDutyCycle(0.0)
+            except Exception as exc:
+                confirmed = False
+                self.reporter.report(
+                    PiSDErrorCodes.MOTOR_STOP_FAILED,
+                    f"Failed to neutralize {self.side} motor PWM: {exc}",
+                    context={"side": self.side}, exc=exc,
+                )
+        return confirmed
 
     def close(self) -> None:
         self.stop()
