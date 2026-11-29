@@ -33,7 +33,9 @@
     {% include 'v17_cockpit_navigation.html' %}
     <div id="v17CameraActions" class="v17-camera-actions"></div>
     <div id="v17CorridorControls" class="v17-corridor-controls" role="group" aria-label="Driving corridor visibility"></div>
-    <div id="v17AuthorityControls" class="v17-authority-controls"></div>
+    <div id="v17AuthorityControls" class="v17-authority-controls">
+      {% if v17_mode == 'ai' %}<button id="v17AIPrimaryAction" class="mdrv-button mdrv-primary v17-ai-primary-action" type="button" hidden>Start AI preview</button>{% endif %}
+    </div>
     <div id="v17JoystickDock" class="v17-joystick-dock"></div>
   </main>
   <div class="v17-controller-support" aria-hidden="true">

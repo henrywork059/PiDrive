@@ -30,7 +30,16 @@
   const pad = byId(manual ? "mdrvDragPad" : "aiManualDrivePad");
   const consent = manual ? byId("mdrvArm")?.closest(".mdrv-arm") : byId("aiEnableMotor")?.closest(".ai-shared-drive-controls");
   if (consent) byId("v17AuthorityControls").append(consent);
-  if (pad) byId("v17JoystickDock").append(pad);
+  if (pad) {
+    pad.setAttribute("aria-label", "Driving joystick. Left and right steer; up is forward throttle; down is reverse throttle. Release to stop. Arrow keys use the same controls; Space sends STOP.");
+    pad.setAttribute("aria-describedby", "v17JoystickHelp");
+    byId("v17JoystickDock").append(pad);
+    const help=document.createElement("span");
+    help.id="v17JoystickHelp";
+    help.className="v17-visually-hidden";
+    help.textContent="Arrow Up and Down adjust throttle. Hold Left or Right to steer; release to return to centre. Space sends STOP. Touch or drag the joystick; release to stop. Motor authority requires the explicit confirmation above.";
+    byId("v17JoystickDock").append(help);
+  }
 
   // M03: move the original controls, never clone or rebind an action.
   // Keep the camera image and its overlay as the original siblings.
@@ -204,10 +213,7 @@
     });
   }
   if(!manual){
-    const start=byId("aiStartDrive"),previewStart=byId("aiStartPreview"),stop=byId("aiStop"),rearm=byId("aiSafetyRearm");
-    if(previewStart)byId("v17AuthorityControls").append(previewStart);
-    if(start)byId("v17AuthorityControls").append(start);
-    if(stop)byId("v17AuthorityControls").append(stop);
+    const rearm=byId("aiSafetyRearm");
     if(rearm)byId("v17AuthorityControls").append(rearm);
   }
   let placeCapture = () => {};

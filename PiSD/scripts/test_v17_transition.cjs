@@ -24,6 +24,29 @@ async function main() {
   motion.resolve(response(ok));await sent;
   assert.equal(await moving,true);
   assert.deepEqual(log,["/api/control/manual","disarm","pending","/api/control/stop","/api/control/stop","confirmed","/drive?mode=ai"]);
+  const switchingStop=deferred();let concurrentStops=0,stopLog=[],stopBodies=[];
+  const emergency=create({fetchImpl(path,options={}){
+    stopLog.push(path);
+    if(path==="/api/ai/stop") {stopBodies.push(JSON.parse(options.body));return Promise.resolve(response({ok:true,ai:{running:false,drive_output_enabled:false}}));}
+    if(path==="/api/control/stop") {stopBodies.push(JSON.parse(options.body));return ++concurrentStops===1?switchingStop.promise:Promise.resolve(response(ok));}
+    throw Error(path);
+  },disarm:()=>stopLog.push("disarm"),status:s=>stopLog.push(s),navigate:u=>stopLog.push(u)});
+  const guarded=emergency.switchTo("/settings");
+  await Promise.resolve();await Promise.resolve();
+  assert.equal(await emergency.spaceStop(),true);
+  assert.equal(concurrentStops,2,"Space STOP must submit while guarded navigation is waiting for STOP");
+  assert.deepEqual(stopLog.filter(path=>path==="/api/ai/stop"||path==="/api/control/stop"),
+    ["/api/control/stop","/api/ai/stop","/api/control/stop"],"Space STOP keeps the AI-then-control endpoint order");
+  assert.deepEqual(stopBodies,[
+    {reason:"v17-navigation",keep_ai_preview:false},
+    {reason:"space-global-stop"},
+    {reason:"space-global-stop",keep_ai_preview:false},
+  ]);
+  assert.equal(stopLog.includes("/settings"),false);
+  await assert.rejects(emergency.request("/api/ai/start",{method:"POST"}),/locked/);
+  switchingStop.resolve(response(ok));
+  assert.equal(await guarded,true);
+  assert.equal(stopLog.at(-1),"/settings");
   log=[]; let fail=true;
   const retry=create({fetchImpl:async()=>fail?{ok:false,json:async()=>({ok:false})}:response(ok),disarm:()=>{},status:s=>log.push(s),navigate:u=>log.push(u)});
   assert.equal(await retry.switchTo("/"),false);

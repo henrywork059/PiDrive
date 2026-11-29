@@ -5,6 +5,14 @@
 (function(root) {
   "use strict";
   const motion = new Set(["/api/control/manual", "/api/ai/start", "/api/ai/manual-correction"]);
+  const STOP_ACK_TIMEOUT_MS = 5000;
+  function withStopTimeout(promise, label) {
+    let timer = null;
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(label + " acknowledgement timed out.")), STOP_ACK_TIMEOUT_MS);
+    });
+    return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+  }
   function neutralAck(data) {
     const motor = data?.motor, ai = data?.ai;
     return data?.ok === true && motor?.manual_lease_active === false &&
@@ -13,7 +21,7 @@
       ai?.running === false && ai?.drive_output_enabled === false;
   }
   function create({fetchImpl, disarm, status, navigate, fenced = false, onAuthorityLost = () => {}}) {
-    let locked = false, switching = false, uncertain = false;
+    let locked = false, switching = false, uncertain = false, spaceStopInFlight = null;
     let token = null, seq = 0, generation = 0, heartbeat = null, renewing = false;
     function clearAuthority() {
       generation += 1; token = null; seq = 0;
@@ -32,7 +40,7 @@
       releaseClaim(previous);
     }
     async function claim() {
-      if (locked || switching || token) return false;
+      if (locked || switching || token || spaceStopInFlight) return false;
       const stamp = ++generation;
       try {
         const response = await fetchImpl("/api/v17/authority/claim", {
@@ -84,7 +92,7 @@
         onAuthorityLost("Authority released; fresh acknowledgement required.");
       }
       if (!tracked) return fetchImpl(path, options);
-      if (locked) return Promise.reject(new Error("Driving locked for neutral transition; fresh authorization required."));
+      if (locked || spaceStopInFlight) return Promise.reject(new Error("Driving locked for neutral transition; fresh authorization required."));
       let stamp = generation;
       if (fenced) {
         const body = JSON.parse(options.body || "{}");
@@ -106,16 +114,38 @@
         return response;
       }) : task;
     }
-    async function stop() {
+    async function stop(reason = "v17-navigation") {
       const response = await fetchImpl("/api/control/stop", {
         method: "POST", headers: {"Content-Type": "application/json"}, cache: "no-store",
-        body: JSON.stringify({reason: "v17-navigation", keep_ai_preview: false}),
+        body: JSON.stringify({reason, keep_ai_preview: false}),
       });
       const data = await response.json();
       if (!response.ok || !neutralAck(data)) throw new Error("Backend did not confirm neutral output and idle AI.");
     }
+    async function stopForSpace() {
+      // Invoke in order, but do not wait for AI STOP feedback before submitting
+      // the independent motor STOP. A lost AI response must never delay output
+      // neutralization.
+      const aiStopTask = (async () => {
+        const response = await fetchImpl("/api/ai/stop", {
+          method: "POST", headers: {"Content-Type": "application/json"}, cache: "no-store",
+          body: JSON.stringify({reason: "space-global-stop"}), keepalive: true,
+        });
+        const data = await response.json();
+        if (!response.ok || data?.ok !== true || data?.ai?.running !== false || data?.ai?.drive_output_enabled !== false) {
+          throw new Error("AI STOP was not confirmed idle.");
+        }
+      })();
+      const controlStopTask = stop("space-global-stop");
+      const [aiResult, controlResult] = await Promise.allSettled([
+        withStopTimeout(aiStopTask, "AI STOP"),
+        withStopTimeout(controlStopTask, "Control STOP"),
+      ]);
+      if (controlResult.status === "rejected") throw controlResult.reason;
+      if (aiResult.status === "rejected") throw aiResult.reason;
+    }
     async function switchTo(url) {
-      if (switching) return false;
+      if (switching || spaceStopInFlight) return false;
       switching = locked = true;
       clearAuthority();
       disarm();
@@ -141,7 +171,7 @@
       }
     }
     async function pause() {
-      if (switching) return false;
+      if (switching || spaceStopInFlight) return false;
       switching = locked = true;
       clearAuthority();
       disarm();
@@ -159,13 +189,51 @@
         return false;
       } finally { switching = false; }
     }
+    function spaceStop() {
+      if (spaceStopInFlight) return spaceStopInFlight;
+      // Unlike navigation/settings transitions, emergency STOP remains
+      // independent when one of those transitions is already waiting. The
+      // generation bump cancels a start still saving config; pending motion
+      // requests require a second neutral acknowledgement after they settle.
+      locked = true;
+      clearAuthority();
+      disarm();
+      status("pending", "Space STOP sent — waiting for neutral confirmation.");
+      const outstanding = [...pending];
+      const task = (async () => {
+        try {
+          let stopError = null;
+          try { await stopForSpace(); } catch (error) { stopError = error; }
+          if (outstanding.length) {
+            await Promise.allSettled(outstanding);
+            try { await stopForSpace(); } catch (error) { stopError ||= error; }
+          }
+          if (uncertain) throw new Error("Earlier motion request outcome is unknown. Verify STOP and recover explicitly.");
+          if (stopError) throw stopError;
+          status("confirmed", "Space STOP confirmed; fresh acknowledgement required.");
+          if (!switching) {
+            locked = false;
+            onAuthorityLost("Space STOP confirmed; fresh acknowledgement required.");
+          }
+          return true;
+        } catch (error) {
+          locked = true;
+          status("failed", "Space STOP unconfirmed: " + String(error?.message || error));
+          return false;
+        } finally {
+          spaceStopInFlight = null;
+        }
+      })();
+      spaceStopInFlight = task;
+      return task;
+    }
     function abandon() {
       if (!token) { clearAuthority(); return; }
       // A scoped release cannot stop a different newly authorized owner.
       // Independent watchdog remains active if the browser cannot deliver it.
       loseAuthority("Authority released; verify backend motor state.");
     }
-    return {request, switchTo, pause, claim, abandon, clearAuthority, generation:()=>generation};
+    return {request, switchTo, pause, spaceStop, claim, abandon, clearAuthority, generation:()=>generation};
   }
   const exported = {create, neutralAck};
   if (typeof module !== "undefined" && module.exports) module.exports = exported;

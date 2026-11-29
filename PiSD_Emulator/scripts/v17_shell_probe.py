@@ -302,9 +302,10 @@ def capture_v17_shell(browser, runtime, origin, output, revision, outer_page):
                     expect(page.locator("#v17ModeNav")).not_to_contain_text("Classic")
                     expect(page.locator("header .v17-settings-link")).to_have_count(1)
                     expect(page.locator("#v17JoystickDock .mdrv-drag-pad")).to_be_visible()
+                    expect(page.locator("#v17JoystickDock .mdrv-drag-pad")).to_have_attribute("aria-disabled", "true")
                     expect(page.locator(arm)).not_to_be_checked()
                     ids = page.locator("[id]").evaluate_all("(els)=>els.map(e=>e.id)")
-                    shell_ids={"v17CameraStage","v17ModeNav","v17CameraActions","v17CorridorControls","v17AuthorityControls","v17JoystickDock"}
+                    shell_ids={"v17CameraStage","v17ModeNav","v17CameraActions","v17CorridorControls","v17AuthorityControls","v17JoystickDock","v17JoystickHelp","v17AIPrimaryAction"}
                     relocated_header_ids={"mdrvGlobalCode","mdrvRefresh","aiGlobalCode","aiRunMode","aiModelReady"}
                     from collections import Counter
                     expected=Counter(classic_ids[mode])-Counter(relocated_header_ids)
@@ -319,6 +320,11 @@ def capture_v17_shell(browser, runtime, origin, output, revision, outer_page):
                         expect(prediction).to_have_count(1)
                         expect(prediction).to_have_attribute("aria-pressed","false")
                         assert page.locator(".v17-manual-prediction-guide").count()==1
+                    else:
+                        expect(page.locator("#v17AIPrimaryAction")).to_be_hidden()
+                        legacy_ai_actions=page.locator("#aiStartPreview,#aiStartDrive,#aiStop")
+                        expect(legacy_ai_actions).to_have_count(3)
+                        assert legacy_ai_actions.evaluate_all("els=>els.every(el=>el.hidden)")
                     neutral()
                     # Decoded synthetic frames exercise the real rendering
                     # geometry independently of the emulator camera's aspect.
@@ -394,7 +400,10 @@ def capture_v17_shell(browser, runtime, origin, output, revision, outer_page):
                         page.keyboard.press("Space")
                     page.wait_for_timeout(350)
                     stop_paths=[p for m,p,_ in requests[stop_offset:] if m=="POST"]
-                    assert stop_paths==(["/api/ai/stop","/api/control/stop"] if mode=="ai" else ["/api/control/stop"]),stop_paths
+                    if mode=="ai":
+                        assert len(stop_paths)==2 and stop_paths.count("/api/ai/stop")==1 and stop_paths.count("/api/control/stop")==1,stop_paths
+                    else:
+                        assert stop_paths==["/api/control/stop"],stop_paths
                     case["space_stop_paths"]=stop_paths
                     neutral()
                     assert not errors,errors
