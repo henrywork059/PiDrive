@@ -68,6 +68,35 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
         assert abs(raw["throttle"]-.8)<1e-4,raw
         wait(lambda: recording_status()["last_saved_record"].get("motor_state",{}).get("last_command",{}).get("control_source")=="ai")
         shot("ai-drive")
+        # Real independent guide toggles while the model and virtual
+        # motor command are both active. Check actual rendered paths.
+        raw_guide=page.locator(".v17-ai-raw-guide")
+        actual_guide=page.locator("#aiOverlayPathSvg")
+        expect(raw_guide).to_be_visible(timeout=10000)
+        expect(actual_guide).not_to_have_attribute("visibility","hidden")
+        center=raw_guide.locator('[data-part="centerPath"]').get_attribute("d")
+        actual_center=page.locator("#aiOverlayPath").get_attribute("d")
+        assert center and actual_center and center!=actual_center
+        raw_toggle=page.get_by_role("button",name="AI guide: On")
+        raw_toggle.click();expect(raw_guide).to_be_hidden()
+        expect(actual_guide).not_to_have_attribute("visibility","hidden")
+        page.get_by_role("button",name="AI guide: Off").click()
+        expect(raw_guide).to_be_visible()
+        page.locator("#aiOverlayToggle").click()
+        expect(page.locator("#aiOverlayToggle")).to_have_attribute("aria-pressed","false")
+        expect(raw_guide).to_be_visible()
+        # Existing overlay opacity animates for 140ms. Assert settled
+        # visibility rather than sampling the first animation frame.
+        page.wait_for_function("Number(getComputedStyle(document.querySelector('#aiOverlayPathSvg').closest('.mdrv-drive-overlay')).opacity)<.01",timeout=3000)
+        expect(raw_guide).to_be_visible()
+        page.locator("#aiOverlayToggle").click()
+        expect(page.locator("#aiOverlayToggle")).to_have_attribute("aria-pressed","true")
+        page.wait_for_function("Number(getComputedStyle(document.querySelector('#aiOverlayPathSvg').closest('.mdrv-drive-overlay')).opacity)>.99",timeout=3000)
+        expect(raw_guide).to_be_visible()
+        expect(page.locator("#aiOverlayCurveLabel")).to_have_text("Confirmed command, not measured motion")
+        page.evaluate("window.scrollTo(0,0)")
+        shot("m07-dual-guide")
+        record("m07_independent_guides",raw_center=center,actual_center=actual_center,independent_toggles=True,source_label=page.locator("#aiOverlayCurveLabel").inner_text())
         # Actual keyboard takeover request must stop AI, but not apply itself.
         pad.focus()
         with page.expect_response(lambda r:r.request.method=="POST" and r.url.endswith("/api/control/manual")) as refused:

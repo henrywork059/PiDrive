@@ -158,6 +158,150 @@ class AIBrowserScenario(unittest.TestCase):
                         # new V17 gate using its already qualified real model.
                         exercise_v17_ai(page,runtime,controller,url,origin,evidence,
                                         os.environ.get("GITHUB_SHA"))
+                        # M07: real Manual prediction, isolated from the shared
+                        # AI state and from actual motor/recording labels.
+                        page.goto(url+"/drive?mode=manual",wait_until="domcontentloaded")
+                        expect(page.locator("body")).to_have_attribute("data-pisd-v17-ready","true")
+                        page.locator("#mdrvLiveCamera").click()
+                        expect(page.locator("#mdrvPreviewFrame")).to_have_attribute("data-preview-mode","live")
+                        wait(lambda:camera.get_jpeg_frame_info()[1]>0)
+                        page.wait_for_timeout(1100)
+                        page.locator("#mdrvRecordToggle").click()
+                        expect(page.locator("#mdrvRecordingIndicator")).to_have_attribute("data-v17-capture-state","active",timeout=15000)
+                        sid=page.request.get(url+"/api/recording/status").json()["recording"]["active_session"]["session_id"]
+                        before_ai=ai.status()
+                        tracked=("last_raw_prediction","last_safe_command","last_corrected_command","last_motor_output","last_prediction_at_utc","last_frame_seq")
+                        # age_s and active are derived from the clock; compare
+                        # the complete underlying correction vector and timestamp.
+                        from copy import deepcopy
+                        with ai._lock:
+                            before_correction=(deepcopy(ai._manual_correction),ai._manual_correction_at)
+                        before_motor=motor.status()["last_command"]
+                        button=page.get_by_role("button",name="Toggle AI prediction")
+                        with page.expect_response(lambda r:r.url.endswith("/api/ai/predict-once") and r.request.method=="POST",timeout=15000) as predicted:
+                            button.focus()
+                            button.press("Enter")
+                        data=predicted.value.json()
+                        self.assertTrue(data["ok"],data)
+                        self.assertTrue(data["visual_only"])
+                        self.assertAlmostEqual(data["raw_prediction"]["steering"],.05,places=5)
+                        self.assertAlmostEqual(data["raw_prediction"]["throttle"],.8,places=5)
+                        expect(button).to_have_attribute("data-v17-manual-prediction","shown")
+                        guide=page.locator(".v17-manual-prediction-guide")
+                        expect(guide).to_be_visible()
+                        self.assertTrue(all(guide.locator("path").evaluate_all("els=>els.map(e=>e.getAttribute('d'))")))
+                        self.assertEqual({k:ai.status()[k] for k in tracked},{k:before_ai[k] for k in tracked})
+                        with ai._lock:
+                            self.assertEqual((ai._manual_correction,ai._manual_correction_at),before_correction)
+                        self.assertEqual(motor.status()["last_command"],before_motor)
+                        self.assertTrue(zero(runtime));self.assertFalse(ai.status()["drive_output_enabled"])
+                        samples=[data]
+                        for _ in range(2):
+                            with page.expect_response(lambda r:r.url.endswith("/api/ai/predict-once") and r.request.method=="POST",timeout=8000) as received:
+                                page.wait_for_timeout(750)
+                            sample=received.value.json()
+                            self.assertTrue(sample["ok"],sample)
+                            samples.append(sample)
+                        seqs=[v["source_frame_seq"] for v in samples]
+                        self.assertEqual(seqs,sorted(set(seqs)))
+                        self.assertEqual(len(seqs),3)
+                        expect(button).to_have_attribute("aria-pressed","true")
+                        self.assertEqual({k:ai.status()[k] for k in tracked},{k:before_ai[k] for k in tracked})
+                        with ai._lock:
+                            self.assertEqual((ai._manual_correction,ai._manual_correction_at),before_correction)
+                        self.assertEqual(motor.status()["last_command"],before_motor)
+                        self.assertTrue(zero(runtime))
+                        page.locator("#mdrvOverlayToggle").click()
+                        expect(page.locator("#mdrvOverlayToggle")).to_have_attribute("aria-pressed","false")
+                        expect(guide).to_be_visible()
+                        page.locator("#mdrvOverlayToggle").click()
+                        shot(page,"v17-m07-manual-prediction")
+                        button.focus()
+                        button.press("Space")
+                        expect(button).to_have_attribute("aria-pressed","false")
+                        expect(guide).to_be_hidden()
+                        idle_requests=[]
+                        def observe(req):
+                            if req.method=="POST" and req.url.endswith("/api/ai/predict-once"):idle_requests.append(req.url)
+                        page.on("request",observe)
+                        page.wait_for_timeout(1800)
+                        self.assertEqual(idle_requests,[])
+                        # Exercise actual browser STOP while a continuous preview
+                        # is enabled, not merely the independent HTTP STOP test.
+                        with page.expect_response(lambda r:r.url.endswith("/api/ai/predict-once") and r.request.method=="POST",timeout=8000):
+                            button.click()
+                        expect(guide).to_be_visible()
+                        page.locator("#mdrvStopTop").click()
+                        expect(button).to_have_attribute("aria-pressed","false")
+                        expect(guide).to_be_hidden()
+                        self.assertTrue(zero(runtime))
+                        idle_requests.clear()
+                        page.wait_for_timeout(1800)
+                        self.assertEqual(idle_requests,[])
+                        expect(guide).to_be_hidden()
+                        page.remove_listener("request",observe)
+                        page.locator("#mdrvRecordToggle").click()
+                        expect(page.locator("#mdrvRecordingIndicator")).to_have_attribute("data-v17-capture-state","off",timeout=15000)
+                        items=page.request.get(url+"/api/recording/items").json()["collections"]["recordings"]
+                        item=next(v for v in items if v["id"].endswith(sid))
+                        archive=page.request.get(url+"/api/recording/download.zip",params={"kind":"recording","id":item["id"]})
+                        self.assertTrue(archive.ok)
+                        contents=archive.body()
+                        dest=evidence/"v17-m07-manual-prediction-recording.zip";dest.write_bytes(contents)
+                        with zipfile.ZipFile(io.BytesIO(contents)) as z:
+                            self.assertIsNone(z.testzip())
+                            rn=next(n for n in z.namelist() if n.endswith("/records.jsonl"));prefix=rn.rsplit("/",1)[0]
+                            records=[json.loads(v) for v in z.read(rn).splitlines()]
+                            labels=[json.loads(v) for v in z.read(prefix+"/labels.jsonl").splitlines()]
+                            manifest=json.loads(z.read(prefix+"/manifest.json"))
+                            self.assertTrue(records)
+                            self.assertEqual(len(records),len(labels));self.assertEqual(len(labels),manifest["frame_count"]);self.assertFalse(manifest["running"])
+                            for row,label in zip(records,labels):
+                                cmd=row["motor_state"]["last_command"]
+                                self.assertEqual(label["control_label_source"],"manual_command")
+                                self.assertEqual((label["steering"],label["throttle"]),(cmd.get("steering",0),cmd.get("throttle",0)))
+                                self.assertEqual((label["steering"],label["throttle"]),(0,0))
+                                with Image.open(io.BytesIO(z.read(prefix+"/"+label["frame"]))) as im:im.verify()
+                        (evidence/"v17-m07-manual-prediction.json").write_text(json.dumps({"revision":os.environ.get("GITHUB_SHA"),"hardware_enabled":False,"raw":data["raw_prediction"],"source_frame_sequences":seqs,"isolated_ai_history":True,"unchanged_motor_command":True,"neutral":zero(runtime),"independent_actual_toggle":True,"off_requests":len(idle_requests),"browser_stop_cancelled":True,"recording_frames":len(labels),"recording_sha256":digest(dest),"screenshot_sha256":screenshots["v17-m07-manual-prediction"]},indent=2))
+                        # Deliberately block one visual inference, then exercise
+                        # real HTTP handlers on independent Flask clients.
+                        import threading
+                        from concurrent.futures import ThreadPoolExecutor
+                        entered,release=threading.Event(),threading.Event()
+                        real_predict=ai._predict_snapshot
+                        def held(frame,snapshot):
+                            entered.set()
+                            if not release.wait(5):raise RuntimeError("test release timeout")
+                            return real_predict(frame,snapshot)
+                        def visual():
+                            with runtime._app.test_client() as c:
+                                r=c.post("/api/ai/predict-once",json={},headers={"X-PiSD-Manual-Visual-Prediction":"1"})
+                                return r.status_code,r.get_json()
+                        def post(path,payload):
+                            with runtime._app.test_client() as c:
+                                r=c.post(path,json=payload)
+                                return r.status_code,r.get_json()
+                        with ThreadPoolExecutor(max_workers=3) as pool,patch.object(ai,"_predict_snapshot",side_effect=held):
+                            future=pool.submit(visual)
+                            try:
+                                self.assertTrue(entered.wait(5))
+                                busy=pool.submit(visual).result(timeout=2)
+                                self.assertEqual(busy[0],409)
+                                self.assertIn("busy",busy[1]["message"].lower())
+                                start=pool.submit(post,"/api/ai/start",{"mode":"preview"}).result(timeout=2)
+                                self.assertEqual(start[0],409)
+                                self.assertIn("busy",start[1]["message"].lower())
+                                stopped=pool.submit(post,"/api/control/stop",{}).result(timeout=2)
+                                self.assertEqual(stopped[0],200,stopped[1])
+                                self.assertFalse(future.done())
+                                self.assertTrue(zero(runtime))
+                            finally:
+                                release.set()
+                            discarded=future.result(timeout=10)
+                            self.assertEqual(discarded[0],409,discarded)
+                        self.assertFalse(ai.status()["running"])
+                        self.assertTrue(zero(runtime))
+                        (evidence/"v17-m07-visual-concurrency.json").write_text(json.dumps({"revision":os.environ.get("GITHUB_SHA"),"hardware_enabled":False,"second_prediction_status":busy[0],"ai_start_status":start[0],"stop_before_inference_release_status":stopped[0],"late_visual_status":discarded[0],"neutral":zero(runtime)},indent=2))
                         # M04: real generated Keras model via the new workspace.
                         page.goto(url+"/settings?layout=v17&return=ai",wait_until="domcontentloaded")
                         expect(page.locator("#v17SettingsStatus")).to_contain_text("Saved settings loaded",timeout=15000)

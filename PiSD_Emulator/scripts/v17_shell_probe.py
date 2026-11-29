@@ -63,6 +63,11 @@ def capture_v17_shell(browser, runtime, origin, output, revision, outer_page):
                     scripts=page.locator("script[src]").evaluate_all("(els)=>els.map(e=>new URL(e.src).pathname)")
                     assert sum(s.endswith("/manual_drive.js") or s.endswith("/ai_mode.js") for s in scripts)==1, scripts
                     assert sum(s.endswith("/global_space_stop.js") for s in scripts)==1, scripts
+                    if mode=="manual":
+                        prediction=page.get_by_role("button",name="Toggle AI prediction")
+                        expect(prediction).to_have_count(1)
+                        expect(prediction).to_have_attribute("aria-pressed","false")
+                        assert page.locator(".v17-manual-prediction-guide").count()==1
                     neutral()
                     # Decoded synthetic frames exercise the real rendering
                     # geometry independently of the emulator camera's aspect.
@@ -94,6 +99,31 @@ def capture_v17_shell(browser, runtime, origin, output, revision, outer_page):
                         page.screenshot(path=str(path))
                         case["themes"][theme]["file"]=path.name
                         case["themes"][theme]["sha256"]=hashlib.sha256(path.read_bytes()).hexdigest()
+                    # M07: keyboard and pointer accessibility of independent
+                    # guide toggles in every tested layout. No motor enable.
+                    targets=[page.locator(stop)]
+                    if mode=="manual":
+                        targets.append(prediction)
+                    else:
+                        targets.extend([page.locator("#aiOverlayToggle"),page.locator(".v17-ai-guide-toggle")])
+                    accessibility=[]
+                    for control in targets:
+                        control.scroll_into_view_if_needed()
+                        control.focus()
+                        info=control.evaluate("""e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return {label:e.getAttribute('aria-label')||e.textContent.trim(),width:r.width,height:r.height,focused:document.activeElement===e,hit:hit===e||e.contains(hit),outline:s.outlineStyle,visible:r.top>=0&&r.bottom<=innerHeight+1}}""")
+                        assert info["label"] and info["width"]>=44 and info["height"]>=44 and info["focused"] and info["hit"] and info["visible"],info
+                        accessibility.append(info)
+                    if mode=="ai":
+                        for button in targets[1:]:
+                            button.focus()
+                            prior=button.get_attribute("aria-pressed")
+                            button.press("Enter")
+                            expect(button).to_have_attribute("aria-pressed","false" if prior=="true" else "true")
+                            button.press("Space")
+                            expect(button).to_have_attribute("aria-pressed",prior)
+                    neutral()
+                    case["m07_accessibility"]=accessibility
+                    page.evaluate("document.activeElement?.blur();window.scrollTo(0,0)")
                     page.wait_for_timeout(2000)
                     quiet=len(requests)
                     page.wait_for_timeout(6000)

@@ -239,3 +239,28 @@ body[data-pisd-v17] [data-v17-capture-placement="rail"] + .v17-capture-dock .v17
   body[data-pisd-v17] .v17-capture-dock .v17-capture-button { width:auto !important; padding:4px !important; flex-basis:auto; height:auto !important; font-size:.8rem !important; }
   body[data-pisd-v17] .v17-capture-readout, body[data-pisd-v17] .v17-capture-indicator { color:CanvasText !important; background:Canvas !important; border:1px solid CanvasText; }
 }
+
+/* M07 independent Manual AI snapshot: existing actual command guide unchanged. */
+body[data-pisd-v17="manual"] .v17-manual-prediction-guide {position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:hidden}
+body[data-pisd-v17="manual"] .v17-manual-prediction-guide[hidden] {display:none!important}
+body[data-pisd-v17="manual"] .v17-manual-prediction-guide path {fill:none;stroke:#FFBD57;stroke-width:.7;stroke-dasharray:3 2;opacity:.95}
+body[data-pisd-v17="manual"] .v17-manual-prediction-status {max-width:12rem;padding:4px 6px;background:#14171c;color:#fff;font-size:.75rem;overflow-wrap:anywhere}
+
+/* V17 AI mode: separate raw prediction and confirmed motor command. */
+body[data-pisd-v17="ai"] .v17-ai-raw-guide {position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:hidden;z-index:2}
+body[data-pisd-v17="ai"] .v17-ai-raw-guide[hidden] {display:none!important}
+body[data-pisd-v17="ai"] .v17-ai-raw-guide path {fill:none;stroke:#FFBD57;stroke-width:.65;stroke-dasharray:3 2;opacity:.95}
+body[data-pisd-v17="ai"] .v17-ai-guide-toggle {min-height:44px;min-width:44px}
+
+/* Continuous Manual prediction remains independently visible. */
+body[data-pisd-v17="manual"] .v17-manual-prediction-guide {z-index:2}
+body[data-pisd-v17="manual"] [data-v17-manual-prediction="shown"] {outline:2px solid #FFBD57;outline-offset:2px}
+
+/* M07 source distinction, scoped to V17; Classic colours untouched. */
+body[data-pisd-v17="ai"] #aiOverlayPathSvg :is(#aiOverlayPathWide,#aiOverlayPathGuide,#aiOverlayPath) {stroke:#57FFED;stroke-dasharray:none;fill:none}
+body[data-pisd-v17="ai"] #aiOverlaySurface {fill:rgba(87,255,237,.22);stroke:#57FFED}
+body[data-pisd-v17="ai"] #aiOverlayPathSvg circle {fill:#57FFED;stroke:#17191D}
+
+/* M07 accessible guide controls, including forced-colours mode. */
+body[data-pisd-v17] :is(#mdrvOverlayToggle,#aiOverlayToggle,.v17-ai-guide-toggle) {min-width:44px!important;min-height:44px!important;transform:none!important}
+body[data-pisd-v17] :is(#mdrvOverlayToggle,#aiOverlayToggle,.v17-ai-guide-toggle):focus-visible {outline:2px solid currentColor!important;outline-offset:2px}

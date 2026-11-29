@@ -54,6 +54,7 @@
   function renderOperatingReadiness(status = lastReadinessStatus, offline = readinessOffline) {
     readinessOffline = offline;
     window.PiSDV17CapturePlacement?.observeMotor(status, offline);
+    window.PiSDV17AIDualGuide?.observe(status, offline);
     const readiness = window.PiSDOperatingReadiness.projectReadiness(status, {
       screen: 'ai',
       confirmed: Boolean(els.aiEnableMotor?.checked),
@@ -480,7 +481,7 @@
     overlayEnabled = Boolean(enabled);
     if (els.aiPreviewFrame) els.aiPreviewFrame.classList.toggle('mdrv-overlay-enabled', overlayEnabled);
     if (els.aiOverlayToggle) {
-      els.aiOverlayToggle.textContent = overlayEnabled ? 'Overlay: On' : 'Overlay: Off';
+      els.aiOverlayToggle.textContent = (document.body.dataset.pisdV17 === 'ai' ? 'Actual guide: ' : 'Overlay: ') + (overlayEnabled ? 'On' : 'Off');
       els.aiOverlayToggle.setAttribute('aria-pressed', overlayEnabled ? 'true' : 'false');
       els.aiOverlayToggle.dataset.state = overlayEnabled ? 'on' : 'off';
     }
@@ -509,7 +510,9 @@
     if (els.aiOverlayRightValue) els.aiOverlayRightValue.textContent = formatSigned(right);
     setSignedFill(els.aiOverlayThrottleFill, throttle);
     setSignedFill(els.aiOverlaySteeringFill, steering);
-    drawAIPath(throttle, steering);
+    // Classic retains its safe-command preview. In V17, the shared shell
+    // draws independent confirmed motor and raw prediction guides instead.
+    if (document.body.dataset.pisdV17 !== 'ai') drawAIPath(throttle, steering);
   }
 
   function renderAI(ai = {}, options = {}) {
@@ -1279,7 +1282,7 @@
     els.aiPreviewImage.dataset.previewMode = mode;
     els.aiPreviewImage.src = mode === 'live' && document.hidden ? IDLE_PREVIEW_SRC : (src || IDLE_PREVIEW_SRC);
     els.aiPreviewCaption.textContent = mode === 'live'
-      ? 'Live stream running. The overlay is drawn from the latest corrected AI safe command.'
+      ? (document.body.dataset.pisdV17 === 'ai' ? 'Live stream. Teal: confirmed motor command. Dashed amber: raw AI prediction. Neither guide measures motion.' : 'Live stream running. The overlay is drawn from the latest corrected AI safe command.')
       : mode === 'snapshot'
         ? 'Snapshot preview loaded. Run AI preview/predict once to update the AI model overlay.'
         : mode === 'error'

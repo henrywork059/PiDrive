@@ -43,6 +43,9 @@ class AIDriveService:
         self.models_dir = self.project_root / models_dir_name
         self.errors = ErrorReporter("ai_mode")
         self._lock = threading.RLock()
+        self._inference_lock = threading.RLock()
+        self._visual_prediction_active = False
+        self._visual_prediction_epoch = 0
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
         self._settings: dict[str, Any] = {}
@@ -212,6 +215,8 @@ class AIDriveService:
                 "mode": self._mode,
                 "drive_output_enabled": bool(self._drive_output_enabled),
                 "last_frame_seq": int(self._last_frame_seq),
+                # Public diagnostic epoch only, not an authority credential.
+                "manual_visual_epoch": self._visual_prediction_epoch,
                 "camera_frame_age_s": frame_age_s,
                 "camera_frame_timeout_s": frame_timeout_s,
                 "camera_frame_stale": bool(self._camera_frame_fault_latched or (frame_age_s is not None and frame_age_s > frame_timeout_s)),
@@ -574,6 +579,8 @@ class AIDriveService:
             if not permitted:
                 return {"ok": False, "message": "AI start authority revoked; fresh start required.", "ai": self.status()}
             with self._lock:
+                if self._visual_prediction_active:
+                    return {"ok": False, "message": "Manual visual inference busy; retry AI start explicitly.", "ai": self.status()}
                 if self._camera_frame_fault_latched:
                     return {"ok": False, "message": "Camera fault latched; explicit rearm required.", "ai": self.status()}
                 if not self._model_ready:
@@ -624,6 +631,11 @@ class AIDriveService:
         with self._lock:
             was_running = bool(self._running and self._thread and self._thread.is_alive())
             was_drive = bool(was_running and self._mode == "drive")
+            # Normal manual command updates must not invalidate independent
+            # visual inference. Actual STOP, authority revocation or an
+            # AI-drive takeover does invalidate it.
+            if was_drive or clean_reason in {"control_stop", "v17_authority_revoke"}:
+                self._visual_prediction_epoch += 1
             if was_drive or self._drive_output_enabled:
                 self._mode = "preview"
                 self._drive_output_enabled = False
@@ -643,6 +655,7 @@ class AIDriveService:
 
     def stop(self, motor_service: Any | None = None, *, stop_motors: bool = True) -> dict[str, Any]:
         with self._lock:
+            self._visual_prediction_epoch += 1
             thread = self._thread
             self._stop_event.set()
         if thread is not None and thread is not threading.current_thread():
@@ -711,6 +724,45 @@ class AIDriveService:
                 raise RuntimeError(
                     f"Camera frame is stale for {age_s:.2f}s (limit {timeout_s:.2f}s, seq={seq})."
                 )
+
+    def manual_visual_prediction(self, camera_service: Any) -> dict[str, Any]:
+        """One-shot diagnostic only. No model load, camera start, AI command
+        history, correction, safety smoothing, lease, or motor writes.
+        Do not hold the state or authority lock across inference."""
+        if not self._inference_lock.acquire(blocking=False):
+            return {"ok": False, "message": "Inference busy; retry explicitly."}
+        try:
+            with self._lock:
+                if not self._model_ready or self._running or (self._thread and self._thread.is_alive()) or self._camera_frame_fault_latched:
+                    return {"ok": False, "message": "A loaded idle AI model and healthy camera are required."}
+                snapshot = self._inference_snapshot()
+                model_id = self._model_id
+                self._visual_prediction_active = True
+                epoch = self._visual_prediction_epoch
+            if not camera_service.running:
+                return {"ok": False, "message": "Start the live camera first."}
+            _, previous_seq, _, _ = camera_service.get_jpeg_frame_info()
+            frame, seq, at, _ = camera_service.wait_for_jpeg_frame(last_seq=previous_seq, timeout=.75)
+            if not camera_service.running or not frame or seq <= 0 or seq == previous_seq:
+                return {"ok": False, "message": "No fresh camera frame; prediction hidden."}
+            started = time.monotonic()
+            steering, throttle = self._predict_snapshot(frame, snapshot)
+            if not all(math.isfinite(v) and -1 <= v <= 1 for v in (steering, throttle)):
+                return {"ok": False, "message": "Invalid model prediction."}
+            with self._lock:
+                if self._visual_prediction_epoch != epoch or self._model is not snapshot[0] or self._model_id != model_id or self._running or (self._thread and self._thread.is_alive()) or self._camera_frame_fault_latched:
+                    return {"ok": False, "message": "AI state changed; prediction discarded."}
+            if not camera_service.running or time.monotonic()-started > .75:
+                return {"ok": False, "message": "Prediction no longer fresh."}
+            return {"ok": True, "raw_prediction": {"steering": float(steering), "throttle": float(throttle)},
+                    "source_frame_seq": int(seq), "source_frame_at": at, "model_id": model_id,
+                    "visual_only": True, "manual_visual_epoch": epoch}
+        except Exception:
+            return {"ok": False, "message": "Visual prediction failed; retry explicitly."}
+        finally:
+            with self._lock:
+                self._visual_prediction_active = False
+            self._inference_lock.release()
 
     def predict_once(self, camera_service: Any, motor_service: Any | None = None, *, drive: bool = False) -> dict[str, Any]:
         load_result = self._ensure_model_ready_for_run()
@@ -1069,7 +1121,7 @@ class AIDriveService:
         frame, _seq, _frame_at, _byte_count = self._get_frame_info(camera_service)
         return frame
 
-    def _prepare_input(self, frame: bytes) -> Any:
+    def _prepare_input(self, frame: bytes, *, input_size=None, backend_name=None) -> Any:
         from io import BytesIO
 
         import numpy as np
@@ -1079,14 +1131,14 @@ class AIDriveService:
         image = Image.open(BytesIO(frame)).convert("RGB")
         self.performance.observe_elapsed("decode", decode_start)
         resize_start = self.performance.start()
-        image = image.resize(self._input_size)
+        image = image.resize(input_size if input_size is not None else self._input_size)
         # astype owns the float buffer; divide in place with identical arithmetic.
         array = np.asarray(image).astype("float32")
         array /= 255.0
         self.performance.observe_elapsed("resize", resize_start)
         with self._lock:
             backend = self._backend
-        return np.expand_dims(array, axis=0), backend
+        return np.expand_dims(array, axis=0), backend if backend_name is None else backend_name
 
     @staticmethod
     def _coerce_tflite_input(tensor: Any, input_detail: dict[str, Any]) -> Any:
@@ -1205,13 +1257,18 @@ class AIDriveService:
             throttle = 0.0
         return clamp_float(steering, -1.0, 1.0, 0.0), clamp_float(throttle, -1.0, 1.0, 0.0)
 
-    def _predict_from_jpeg(self, frame: bytes) -> tuple[float, float]:
-        tensor, backend = self._prepare_input(frame)
+    def _inference_snapshot(self):
         with self._lock:
-            model = self._model
-            input_details = self._input_details
-            output_details = self._output_details
-            output_names = list(self._output_names)
+            return (self._model, self._input_details, self._output_details,
+                    list(self._output_names), self._input_size, self._backend)
+
+    def _predict_from_jpeg(self, frame: bytes) -> tuple[float, float]:
+        with self._inference_lock:
+            return self._predict_snapshot(frame, self._inference_snapshot())
+
+    def _predict_snapshot(self, frame, snapshot):
+        model, input_details, output_details, output_names, input_size, backend = snapshot
+        tensor, backend = self._prepare_input(frame, input_size=input_size, backend_name=backend)
         if backend == "tflite":
             input_detail = input_details[0]
             input_index = input_detail["index"]

@@ -32,7 +32,148 @@
   const record = byId(manual ? "mdrvRecordToggle" : "aiRecordToggle");
   const snapshot = byId(manual ? "mdrvCaptureFrame" : "aiSaveSnapshot");
   const indicator = byId(manual ? "mdrvRecordingIndicator" : "aiRecordingState");
-  const predict = manual ? null : byId("aiPredictOnce");
+  // Explicit opt-in, bounded sequential visual preview. No inference
+  // timer or request exists while off. Never write actuator or AI history.
+  const predict = manual ? document.createElement("button") : byId("aiPredictOnce");
+  if(manual){
+    predict.type="button";predict.className="mdrv-button";predict.textContent="AI prediction";
+    predict.dataset.v17ManualPrediction="off";predict.setAttribute("aria-pressed","false");
+    const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg");
+    svg.setAttribute("viewBox","0 0 100 100");svg.setAttribute("preserveAspectRatio","none");
+    svg.setAttribute("aria-hidden","true");svg.classList.add("v17-manual-prediction-guide");
+    svg.setAttribute("hidden","");
+    for(const part of ["leftPath","rightPath","centerPath"]){
+      const p=document.createElementNS(ns,"path");p.dataset.part=part;svg.append(p);
+    }
+    // Same image box, but independent of the actual-command toggle.
+    frame.querySelector(".mdrv-drive-overlay").after(svg);
+    const notice=document.createElement("span");notice.className="v17-manual-prediction-status";
+    notice.setAttribute("role","status");notice.hidden=true;
+    let generation=0,nextTimer=null,requestTimer=null,expiryTimer=null,latestMotor={},online=false,controller=null;
+    let active=false,epoch=null,modelId=null,lastSeq=0,interval=500,ready=false;
+    function message(value){if(notice.textContent!==value)notice.textContent=value;notice.hidden=!value;}
+    function clear(reason=""){
+      generation++;active=false;clearTimeout(nextTimer);clearTimeout(requestTimer);clearTimeout(expiryTimer);
+      controller?.abort();controller=null;lastSeq=0;
+      svg.setAttribute("hidden","");predict.dataset.v17ManualPrediction="off";
+      predict.setAttribute("aria-pressed","false");message(reason);
+    }
+    window.PiSDV17ManualPrediction={observe(status,offline){
+      const ai=status?.ai_mode||{};
+      latestMotor=status?.motor||{};online=!offline;
+      const newEpoch=Number.isInteger(ai.manual_visual_epoch)?ai.manual_visual_epoch:null;
+      const nextModel=ai.model_id||null;
+      ready=online&&status?.camera?.running===true&&ai.model_ready===true&&
+        ai.running===false&&ai.drive_output_enabled===false&&!ai.camera_frame_fault_latched&&newEpoch!==null;
+      const hz=Number(ai.settings?.update_hz);
+      interval=Math.max(500,Number.isFinite(hz)&&hz>0?1000/hz:500);
+      if(active&&(!ready||newEpoch!==epoch||nextModel!==modelId))clear("Prediction stopped; enable again explicitly.");
+      epoch=newEpoch;modelId=nextModel;
+    }};
+    async function sample(stamp){
+      if(!active||stamp!==generation)return;
+      if(!ready||!online||document.hidden||frame.dataset.previewMode!=="live"){clear("Prediction unavailable; enable again explicitly.");return;}
+      controller=new AbortController();
+      requestTimer=setTimeout(()=>clear("Prediction timed out; enable again explicitly."),1500);
+      try{
+        const res=await fetch("/api/ai/predict-once",{method:"POST",headers:{"Content-Type":"application/json","X-PiSD-Manual-Visual-Prediction":"1"},body:"{}",signal:controller.signal});
+        const data=await res.json();if(stamp!==generation||!active)return;
+        const raw=data.raw_prediction;
+        if(!res.ok||!data.ok||data.visual_only!==true||data.manual_visual_epoch!==epoch||data.model_id!==modelId||
+           !Number.isInteger(data.source_frame_seq)||data.source_frame_seq<=lastSeq||
+           ![raw?.steering,raw?.throttle].every(x=>typeof x==="number"&&Number.isFinite(x)&&Math.abs(x)<=1)){
+          clear(data.message||"Prediction stale or unavailable; enable again explicitly.");return;
+        }
+        clearTimeout(requestTimer);controller=null;lastSeq=data.source_frame_seq;
+        const fixed={path_length_scale:1,curve_strength:3.35,opacity:.94,path_width_scale:.34,turn_rate_visual_scale:2.2};
+        const g=window.PiSDOverlayGeometry.roadGuideGeometry({...raw,settings:fixed,defaults:fixed,motorSettings:latestMotor});
+        for(const p of svg.querySelectorAll("path"))p.setAttribute("d",g[p.dataset.part]);
+        svg.toggleAttribute("hidden",g.movingReverse);
+        predict.dataset.v17ManualPrediction="shown";
+        message(g.movingReverse?"AI prediction: reverse guide hidden.":"AI prediction (raw model, not motor command).");
+        clearTimeout(expiryTimer);expiryTimer=setTimeout(()=>clear("Prediction expired; enable again explicitly."),1500);
+        // Schedule only after completion. At most 2 requests/sec, also
+        // respect a lower configured AI rate. No catch-up or retry bursts.
+        nextTimer=setTimeout(()=>sample(stamp),interval);
+      }catch(_){if(stamp===generation)clear("Prediction unavailable; enable again explicitly.");}
+    }
+    predict.addEventListener("click",()=>{
+      if(active){clear();return;}
+      if(!ready||!online||frame.dataset.previewMode!=="live"){clear("Start live camera and load an idle AI model before prediction.");return;}
+      active=true;const stamp=++generation;lastSeq=0;
+      predict.dataset.v17ManualPrediction="pending";predict.setAttribute("aria-pressed","true");
+      message("Starting visual prediction…");void sample(stamp);
+    });
+    for(const event of ["pagehide","blur","pisd:space-stop","pisd:v17-reset-input"])window.addEventListener(event,()=>clear());
+    document.addEventListener("visibilitychange",()=>{if(document.hidden)clear();});
+    byId("mdrvStopTop")?.addEventListener("click",()=>clear());
+    const observer=new MutationObserver(()=>{if(frame.dataset.previewMode!=="live")clear();});
+    observer.observe(frame,{attributes:true,attributeFilter:["data-preview-mode"]});
+    window.addEventListener("pagehide",()=>observer.disconnect());
+    window.addEventListener("pageshow",event=>{if(event.persisted)observer.observe(frame,{attributes:true,attributeFilter:["data-preview-mode"]});});
+    predict._v17Notice=notice;
+  }
+  if(!manual){
+    const ns="http://www.w3.org/2000/svg";
+    const overlay=frame.querySelector(".mdrv-drive-overlay");
+    const toggle=byId("aiOverlayToggle");
+    if(toggle){toggle.title="Show or hide confirmed motor-command guide (not measured motion)";toggle.textContent="Actual guide: "+(toggle.getAttribute("aria-pressed")==="true"?"On":"Off");}
+    // Independent raw prediction visibility. Keep existing actual-command
+    // toggle and the original overlay container available for compatibility.
+    const rawToggle=document.createElement("button");
+    rawToggle.type="button";rawToggle.className="mdrv-button v17-ai-guide-toggle";
+    rawToggle.textContent="AI guide: On";rawToggle.setAttribute("aria-pressed","true");
+    toggle?.after(rawToggle);
+    const rawGuide=document.createElementNS(ns,"svg");
+    rawGuide.setAttribute("viewBox","0 0 100 100");rawGuide.setAttribute("preserveAspectRatio","none");
+    rawGuide.setAttribute("aria-hidden","true");rawGuide.setAttribute("hidden","");
+    rawGuide.classList.add("v17-ai-raw-guide");
+    for(const part of ["leftPath","rightPath","centerPath"]){const p=document.createElementNS(ns,"path");p.dataset.part=part;rawGuide.append(p);}
+    // Sibling of the original overlay: raw prediction remains independent of
+    // the actual guide's existing overlay visibility toggle.
+    overlay.after(rawGuide);
+    const actual=byId("aiOverlayPathSvg")||overlay.querySelector("svg");
+    const paths={surfacePath:byId("aiOverlaySurface"),leftPath:byId("aiOverlayPathWide"),rightPath:byId("aiOverlayPathGuide"),centerPath:byId("aiOverlayPath")};
+    const fixed={path_length_scale:1,curve_strength:3.35,opacity:.94,path_width_scale:.34,turn_rate_visual_scale:2.2};
+    let last=null,offline=true,showRaw=true,stopBarrier=false;
+    function valid(c){return [c?.steering,c?.throttle].every(x=>typeof x==="number"&&Number.isFinite(x)&&Math.abs(x)<=1);}
+    const curveLabel=byId("aiOverlayCurveLabel"),modeLabel=byId("aiOverlayMode");
+    function label(text,mode){if(curveLabel&&curveLabel.textContent!==text)curveLabel.textContent=text;if(modeLabel&&modeLabel.textContent!==mode)modeLabel.textContent=mode;}
+    function hide(){rawGuide.setAttribute("hidden","");actual?.setAttribute("visibility","hidden");label("Command unavailable","—");}
+    function render(){
+      const ai=last?.ai_mode||last?.ai||{},command=last?.motor?.last_command,raw=ai.last_raw_prediction;
+      if(offline||document.hidden||frame.dataset.previewMode!=="live"){hide();return;}
+      frame.dataset.overlayMotion=valid(command)&&command.throttle>=.02?"forward":valid(command)&&command.throttle<-.02?"reverse":"stopped";
+      label(!valid(command)?"Command unavailable":command.throttle<-.02?"Actual reverse guide hidden":command.throttle>=.02?"Confirmed command, not measured motion":"Actual command neutral",
+        !valid(command)?"—":command.throttle<-.02?"REV":command.throttle>=.02?"FWD":"STOPPED");
+      if(valid(command)&&command.throttle>=.02&&window.PiSDOverlayGeometry){
+        const g=window.PiSDOverlayGeometry.roadGuideGeometry({...command,settings:fixed,defaults:fixed,motorSettings:last.motor});
+        for(const [k,p] of Object.entries(paths))if(p){p.setAttribute("d",g[k]);p.style.opacity=k==="surfacePath"?".25":".94";p.style.strokeDasharray="none";}
+        for(const [id,point] of [["aiOverlayStartPoint",g.start],["aiOverlayEndpoint",g.end]]){const e=byId(id);if(e){e.setAttribute("cx",point.x);e.setAttribute("cy",point.y);}}
+        actual?.removeAttribute("visibility");
+      }else actual?.setAttribute("visibility","hidden");
+      const fresh=ai.running===true&&ai.model_ready===true&&Boolean(ai.last_prediction_at_utc)&&typeof ai.camera_frame_age_s==="number"&&ai.camera_frame_age_s<=ai.camera_frame_timeout_s&&!ai.camera_frame_fault_latched;
+      if(!showRaw||!fresh||!valid(raw)||raw.throttle<-.02){rawGuide.setAttribute("hidden","");return;}
+      const g=window.PiSDOverlayGeometry.roadGuideGeometry({...raw,settings:fixed,defaults:fixed,motorSettings:last.motor});
+      for(const p of rawGuide.querySelectorAll("path"))p.setAttribute("d",g[p.dataset.part]);
+      rawGuide.removeAttribute("hidden");
+    }
+    window.PiSDV17AIDualGuide={observe(status,lost){
+      const ai=status?.ai_mode||status?.ai||{},cmd=status?.motor?.last_command;
+      if(stopBarrier){
+        if(lost||ai.running!==false||!valid(cmd)||Math.abs(cmd.steering)>.001||Math.abs(cmd.throttle)>.001){hide();return;}
+        stopBarrier=false;
+      }
+      last=status;offline=lost;render();
+    }};
+    rawToggle.addEventListener("click",()=>{showRaw=!showRaw;rawToggle.setAttribute("aria-pressed",String(showRaw));rawToggle.textContent="AI guide: "+(showRaw?"On":"Off");render();});
+    for(const e of ["pagehide","blur","pisd:space-stop","pisd:v17-reset-input"])window.addEventListener(e,()=>{offline=true;hide();});
+    document.addEventListener("visibilitychange",()=>{if(document.hidden){offline=true;hide();}});
+    byId("aiStopAll")?.addEventListener("click",()=>{stopBarrier=true;offline=true;hide();});
+    window.addEventListener("pisd:space-stop",()=>{stopBarrier=true;hide();});
+    const observer=new MutationObserver(render);observer.observe(frame,{attributes:true,attributeFilter:["data-preview-mode"]});
+    window.addEventListener("pagehide",()=>observer.disconnect());
+  }
   let placeCapture = () => {};
   let captureObserver = null;
   if (record && snapshot && indicator) {
@@ -45,8 +186,8 @@
     buttons.append(record,snapshot);
     if (predict) {
       predict.classList.add("v17-capture-button","v17-predict-button");
-      predict.setAttribute("aria-label","Predict once");
-      predict.title = "Predict once (does not authorize motors)";
+      predict.setAttribute("aria-label",manual?"Toggle AI prediction":"Predict once");
+      predict.title = manual?"Toggle live visual AI prediction (no motor authority)":"Predict once (does not authorize motors)";
       buttons.append(predict);
     }
     const readout = document.createElement("div");
@@ -62,6 +203,7 @@
     };
     const steer = makeValue("S"), throttle = makeValue("T");
     dock.append(buttons,readout);
+    if(manual&&predict._v17Notice)dock.append(predict._v17Notice);
     indicator.classList.add("v17-capture-indicator");
     indicator.setAttribute("role","status");
     const format = value => typeof value === "number" && Number.isFinite(value) && Math.abs(value)<=1 ?
