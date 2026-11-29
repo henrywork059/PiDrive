@@ -64,7 +64,11 @@ def capture_v17_calibration(browser,runtime,origin,output,revision):
         field("turn_rate_visual_scale").fill(str(new));overlay["turn_rate_visual_scale"]=new
         compare(.55,.4,"manual",overlay,motor);compare(.55,.4,"ai",fixed,motor)
         field("base_y").focus()
-        assert page.locator("#v17CalHighlight").is_visible()
+        # A horizontal SVG line has a zero-height geometric bbox; verify
+        # actual display and coordinates, not HTMLElement visibility heuristics.
+        assert page.locator("#v17CalHighlight").evaluate("el=>!el.hasAttribute('hidden')&&getComputedStyle(el).display!=='none'")
+        projected=compare(.55,.4,"manual",overlay,motor)
+        assert abs(float(page.locator("#v17CalHighlight").get_attribute("y1"))-projected["start"]["y"])<1e-7
         field("enabled").uncheck()
         assert page.locator('#v17CalGuide [data-cal-profile="manual"]').evaluate("g=>getComputedStyle(g).display==='none'")
         field("enabled").check()
@@ -109,8 +113,52 @@ def capture_v17_calibration(browser,runtime,origin,output,revision):
         expect(page.locator("#v17CalImage")).to_be_hidden()
         neutral();report["checks"].append({"case":"draft_reset_discard_apply_reload","changed_keys":sent.value.post_data_json["changes"],"posts":len([r for r in requests[mark:] if r[0]=="POST"])})
         assert len([r for r in requests[mark:] if r[0]=="POST"])==1
-        assert not errors,errors
+        # Persist a second visibly different alignment value and verify the
+        # unmodified production Manual renderer on a fresh page, with zero input.
+        base=86 if after["manual_drive"]["overlay"]["base_y"]!=86 else 83
+        field("base_y").fill(str(base));page.locator("#v17Apply").click()
+        expect(page.locator("#v17SettingsStatus")).to_contain_text("Applied and read back")
+        after["manual_drive"]["overlay"]["base_y"]=base
+        assert api.get(origin+"/api/settings").json()["settings"]==after
+        test_input(0,0)
+        projected=compare(0,0,"manual",after["manual_drive"]["overlay"],motor)
+        page.goto(origin+"/drive?mode=manual",wait_until="domcontentloaded")
+        expect(page.locator("body")).to_have_attribute("data-pisd-v17-ready","true")
+        for id,key in (("mdrvOverlaySurface","surfacePath"),("mdrvOverlayPathWide","leftPath"),("mdrvOverlayPathGuide","rightPath"),("mdrvOverlayPath","centerPath")):
+            expect(page.locator("#"+id)).to_have_attribute("d",projected[key],timeout=15000)
+        neutral()
+        # Record one isolated session through the existing Manual controls.
+        page.locator("#mdrvRecordToggle").click()
+        expect(page.locator("#mdrvRecordingIndicator")).to_have_attribute("data-v17-capture-state","active",timeout=15000)
+        state=api.get(origin+"/api/recording/status").json()["recording"]
+        sid=state["active_session"]["session_id"]
+        page.wait_for_timeout(1100)
+        page.locator("#mdrvRecordToggle").click()
+        expect(page.locator("#mdrvRecordingIndicator")).to_have_attribute("data-v17-capture-state","off",timeout=15000)
+        item=next(x for x in api.get(origin+"/api/recording/items").json()["collections"]["recordings"] if x["id"].endswith(sid))
+        raw=api.get(origin+"/api/recording/download.zip",params={"kind":"recording","id":item["id"]})
+        assert raw.ok
+        import io,zipfile
+        from PIL import Image
+        target=output/"v17-m05-calibrated-recording.zip";target.write_bytes(raw.body())
+        with zipfile.ZipFile(target) as z:
+            assert z.testzip() is None
+            prefix=next(n for n in z.namelist() if n.endswith("/manifest.json")).rsplit("/",1)[0]
+            manifest=json.loads(z.read(prefix+"/manifest.json"))
+            metadata=json.loads(z.read(prefix+"/overlay_settings.json"))
+            rows=[json.loads(v) for v in z.read(prefix+"/records.jsonl").splitlines()]
+            labels=[json.loads(v) for v in z.read(prefix+"/labels.jsonl").splitlines()]
+            assert len(rows)==len(labels)==manifest["frame_count"]>0 and not manifest["running"]
+            assert metadata["overlay_settings"]==manifest["overlay_settings"]==after["manual_drive"]["overlay"]
+            for row,label in zip(rows,labels):
+                assert row["overlay_settings"]==label["overlay_settings"]==after["manual_drive"]["overlay"]
+                assert row["training_label"]==label and label["steering"]==label["throttle"]==0
+                with Image.open(io.BytesIO(z.read(prefix+"/"+label["frame"]))) as im:im.load()
+        report["checks"].append({"case":"production_manual_renderer_and_recording_metadata","frames":len(rows),"file":target.name,"sha256":hashlib.sha256(target.read_bytes()).hexdigest(),"overlay":after["manual_drive"]["overlay"]})
+        neutral();assert not errors,errors
     finally:
+        if api.get(origin+"/api/recording/status").json()["recording"].get("active_session"):
+            api.post(origin+"/api/recording/stop",data={})
         current=api.get(origin+"/api/settings").json()["settings"]
         changes={"manual_drive.overlay."+k:v for k,v in before["manual_drive"]["overlay"].items() if current["manual_drive"]["overlay"].get(k)!=v}
         if changes:

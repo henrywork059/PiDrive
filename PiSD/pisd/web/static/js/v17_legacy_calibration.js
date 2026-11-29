@@ -81,7 +81,7 @@
       const el=field(key);
       if(el.value===""||!Number.isFinite(Number(el.value))){
         root.querySelectorAll("[data-cal-profile]").forEach(g=>g.style.display="none");
-        $("v17CalHighlight").hidden=true;geometryStatus.textContent="Enter finite calibration values to preview.";return;
+        $("v17CalHighlight").setAttribute("hidden","");geometryStatus.textContent="Enter finite calibration values to preview.";return;
       }
       draft[key]=Number(el.value);
     }
@@ -93,7 +93,7 @@
     if([manual,ai].some(g=>["leftPath","rightPath","centerPath","surfacePath"].some(k=>!g[k]||/NaN|Infinity/.test(g[k]))||
       [g.start.x,g.start.y,g.end.x,g.end.y].some(v=>!Number.isFinite(v)))){
       root.querySelectorAll("[data-cal-profile]").forEach(g=>g.style.display="none");
-      $("v17CalHighlight").hidden=true;geometryStatus.textContent="These finite values exceed the renderer's numerical range. Guide unavailable.";return;
+      $("v17CalHighlight").setAttribute("hidden","");geometryStatus.textContent="These finite values exceed the renderer's numerical range. Guide unavailable.";return;
     }
     for(const group of root.querySelectorAll("[data-cal-profile]")){
       const profile=group.dataset.calProfile;
@@ -101,7 +101,7 @@
       drawGroup(group,profile==="manual"?manual:ai,profile==="manual"?draft:fixedAI,enabled,s,t,profile);
     }
     const line=$("v17CalHighlight"),which=focused==="base_y"?"start":focused==="horizon_y"?"end":null;
-    line.hidden=!(which&&show.checked&&view.value!=="ai"&&draft.enabled&&!manual.movingReverse);
+    line.toggleAttribute("hidden",!(which&&show.checked&&view.value!=="ai"&&draft.enabled&&!manual.movingReverse));
     if(which){line.setAttribute("y1",manual[which].y);line.setAttribute("y2",manual[which].y);}
     geometryStatus.textContent=(manual.movingReverse?"Reverse: forward guide hidden. ":"")+
       "Synthetic S "+s.toFixed(2)+" / T "+t.toFixed(2)+" · "+manual.steeringMode+" · Manual draft / AI fixed.";
