@@ -579,6 +579,8 @@ class AIDriveService:
             if motor_service.hardware_enabled and enable_motor_output is not True:
                 report = self._record_error(PiSDErrorCodes.AI_UNARMED, "AI drive refused because motor output was not enabled.", severity="warning")
                 return report_payload(False, report, ai=self.status())
+        if requested_mode == "drive" and getattr(motor_service, "output_inhibited", lambda: False)() is True:
+            return {"ok": False, "message": "Actuator output inhibited; recovery pending.", "ai": self.status()}
         # Reject invalid acknowledgement before model preparation; repeat the
         # hardware-dependent check at the guarded commit in case mode changed.
         load_result = self._ensure_model_ready_for_run()
@@ -605,6 +607,8 @@ class AIDriveService:
                     if motor_service.hardware_enabled and enable_motor_output is not True:
                         report = self._record_error(PiSDErrorCodes.AI_UNARMED, "AI drive refused because motor output was not enabled.", severity="warning")
                         return report_payload(False, report, ai=self.status())
+                if requested_mode == "drive" and getattr(motor_service, "output_inhibited", lambda: False)() is True:
+                    return {"ok": False, "message": "Actuator output inhibited; recovery pending.", "ai": self.status()}
                 try:
                     camera_service.start()
                 except Exception:
@@ -849,6 +853,10 @@ class AIDriveService:
                     motor_service.stop()
                 except Exception:
                     pass
+            if drive and motor_service is not None and getattr(motor_service, "output_inhibited", lambda: False)() is True:
+                with self._lock:
+                    self._drive_output_enabled = False
+                    self._stop_event.set()
             # A failed or stale camera sample must never remain available as
             # the "latest" AI command to manual-assist or recording consumers.
             with self._lock:
