@@ -349,6 +349,117 @@ class CoreActuatorTests(unittest.TestCase):
                 motor.close()
                 services["camera"].stop()
 
+    def test_d01_explicit_recovery_requires_fresh_authority(self):
+        with tempfile.TemporaryDirectory() as root:
+            app = create_app(hardware_enabled=False, runtime_root=root, qualify_actuator_recovery=True)
+            services = app.config["pisd_services"]
+            motor, ai = services["motor"], services["ai_drive"]
+            fence = app.config["pisd_authority_fence"]
+            events = inject(motor)
+            client = app.test_client()
+            ack = {"safety_ack": True, "enable_motor_output": True}
+            def headers(token, seq):
+                return {"X-PiSD-V17":"1", "X-PiSD-Authority":token, "X-PiSD-Sequence":str(seq)}
+            def request_data():
+                status = motor.status()
+                return {"confirm":True, "fault_generation":status["actuator_fault_generation"],
+                        "output_generation":status["output_generation"]}
+            recover = "/api/safety/actuator-recover"
+            try:
+                token = client.post("/api/v17/authority/claim", json=ack).get_json()["authority_token"]
+                motor.right.fail_write = "false"
+                self.assertFalse(client.post("/api/control/manual", json=dict(ack, throttle=.3),
+                                             headers=headers(token,1)).get_json()["ok"])
+                self.assertTrue(motor.status()["actuator_fault_latched"])
+                self.assertIsNone(fence.token)
+                self.assertTrue(motor.stop())
+                old = request_data()
+                self.assertTrue(motor.stop())
+                self.assertEqual(client.post(recover, json=old).status_code,409)
+                self.assertEqual(client.post(recover,json=dict(request_data(),confirm="true")).status_code,403)
+                self.assertEqual(client.post(recover,json=request_data(),headers=headers(token,2)).status_code,409)
+                with fence.lock:
+                    fence.busy += 1
+                try:
+                    self.assertEqual(client.post(recover,json=request_data()).status_code,409)
+                finally:
+                    with fence.lock:
+                        fence.busy -= 1
+                with ai._lock:
+                    ai._camera_frame_fault_latched = True
+                self.assertEqual(client.post(recover,json=request_data()).status_code,409)
+                self.assertTrue(ai.safety_status()["latched"])
+                with ai._lock:
+                    ai._camera_frame_fault_latched = False  # isolate the injected independent interlock
+                motor.right.fail_write = None
+                motor.left.fail_stop = "false"
+                self.assertEqual(client.post(recover,json=request_data()).status_code,409)
+                self.assertIsNone(motor.status()["adapter_accepted_output"])
+                self.assertTrue(motor.output_inhibited())
+                motor.left.fail_stop = None
+                self.assertTrue(motor.stop())
+                stale_generation = motor.output_generation()
+                events.clear()
+                response = client.post(recover,json=request_data())
+                self.assertEqual(response.status_code,200,response.get_json())
+                self.assertTrue(response.get_json()["fresh_authority_required"])
+                self.assertEqual(events,[("left","stop",0.),("right","stop",0.)])
+                self.assertFalse(motor.output_inhibited())
+                self.assertIsNone(fence.token)
+                self.assertEqual(motor.status()["adapter_accepted_output"],{"left":0.,"right":0.})
+                self.assertIsNone(motor.status()["physical_readback"])
+                with self.assertRaises(StaleOutputGeneration):
+                    motor.commit_ai_generation(stale_generation, steering=0., throttle=.3)
+                events.clear()
+                self.assertEqual(client.post("/api/control/manual",json=dict(ack,throttle=.3)).status_code,409)
+                self.assertEqual(client.post("/api/control/manual",json=dict(ack,throttle=.3),
+                                             headers=headers(token,3)).status_code,409)
+                self.assertEqual(events,[])
+                fresh = client.post("/api/v17/authority/claim",json=ack)
+                self.assertEqual(fresh.status_code,200)
+                new_token = fresh.get_json()["authority_token"]
+                self.assertNotEqual(new_token,token)
+                self.assertTrue(client.post("/api/control/manual",json=dict(ack,throttle=.2),
+                                            headers=headers(new_token,1)).get_json()["ok"])
+                self.assertEqual((motor.left.speed,motor.right.speed),(.2,.2))
+            finally:
+                client.post("/api/control/stop",json={})
+                ai.close()
+                motor.close()
+                services["camera"].stop()
+
+    def test_d01_lifecycle_failure_cannot_be_cleared_by_stop_or_recover(self):
+        motor = MotorService(hardware_enabled=False)
+        inject(motor)
+        try:
+            with patch.object(motor.left,"close",side_effect=RuntimeError("close failure")):
+                with self.assertRaisesRegex(RuntimeError,"rebuild refused"):
+                    motor.apply_settings({"pwm_frequency_hz":1200})
+            self.assertTrue(motor.stop())
+            status = motor.status()
+            self.assertTrue(status["actuator_lifecycle_fault"])
+            ok, _ = motor._recover_simulated_motion_fault(
+                fault_generation=status["actuator_fault_generation"],output_generation=status["output_generation"])
+            self.assertFalse(ok)
+            self.assertTrue(motor.output_inhibited())
+        finally:
+            motor.close()
+
+    def test_d01_scope_disabled_by_default_and_no_hardware_or_shared_workspace(self):
+        with self.assertRaises(ValueError):
+            create_app(hardware_enabled=True,qualify_actuator_recovery=True)
+        with self.assertRaises(ValueError):
+            create_app(hardware_enabled=False,qualify_actuator_recovery=True)
+        with tempfile.TemporaryDirectory() as root:
+            app = create_app(hardware_enabled=False,runtime_root=root)
+            services = app.config["pisd_services"]
+            try:
+                self.assertEqual(app.test_client().post("/api/safety/actuator-recover",json={"confirm":True}).status_code,403)
+            finally:
+                services["ai_drive"].close()
+                services["motor"].close()
+                services["camera"].stop()
+
 
 if __name__ == "__main__":
     unittest.main()

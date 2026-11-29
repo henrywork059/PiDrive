@@ -259,8 +259,10 @@ class MotorService:
         self._manual_command_timed_out = False
         self._lease_thread = None
         self._lease_closed = False
-        # Provisional C02 containment only. No recovery policy until D01 approval.
+        # D01 qualification remains simulation-only; lifecycle faults are never
+        # cleared by a successful STOP or the scoped motion-fault recovery.
         self._actuator_fault_latched = False
+        self._actuator_lifecycle_fault = False
         self._neutral_unconfirmed = False
         self._output_confirmed = True
         self._fault_generation = 0
@@ -290,6 +292,7 @@ class MotorService:
             # fallback: the other channel may still have active PWM handles.
             with self._lock:
                 self._actuator_fault_latched = True
+                self._actuator_lifecycle_fault = True
                 self._fault_generation += 1
                 self._stop_locked()
                 for driver in (self.left, self.right):
@@ -338,6 +341,7 @@ class MotorService:
                     "manual_command_timed_out": self._manual_command_timed_out,
                     "manual_lease_active": self._manual_lease_deadline is not None,
                     "actuator_fault_latched": self._actuator_fault_latched,
+                    "actuator_lifecycle_fault": self._actuator_lifecycle_fault,
                     "neutral_unconfirmed": self._neutral_unconfirmed,
                     "actuator_fault_generation": self._fault_generation,
                     "output_generation": self._output_generation,
@@ -376,6 +380,33 @@ class MotorService:
     def output_inhibited(self) -> bool:
         with self._lock:
             return self._actuator_fault_latched or self._neutral_unconfirmed or self._lease_closed
+
+    def _recover_simulated_motion_fault(self, *, fault_generation, output_generation):
+        """Internal D01 qualification entry; caller holds authority and AI guards.
+
+        Never enable hardware, repair a lifecycle failure, or authorize motion.
+        A checked prior neutral and a new successful STOP are both mandatory.
+        """
+        with self._lock:
+            if self.requested_hardware or self.hardware_enabled or self._lease_closed:
+                return False, "Recovery qualification requires an open hardware-disabled adapter."
+            if self._actuator_lifecycle_fault:
+                return False, "Driver lifecycle fault requires separate resolution."
+            if not self._actuator_fault_latched:
+                return False, "No motion fault is latched."
+            if (type(fault_generation) is not int or fault_generation != self._fault_generation
+                    or type(output_generation) is not int or output_generation != self._output_generation):
+                return False, "Recovery request is stale; inspect current fault and output generations."
+            if (self._manual_lease_deadline is not None or self._neutral_unconfirmed
+                    or self._output_confirmed is not True
+                    or any(value != 0.0 for value in (self.last_left, self.last_right,
+                                                       self.last_intended_left, self.last_intended_right))):
+                return False, "Explicit STOP and confirmed idle neutral are required."
+            if not self._stop_locked():
+                return False, "Neutral could not be reconfirmed; actuator remains inhibited."
+            self._actuator_fault_latched = False
+            self._fault_generation += 1
+            return True, "Actuator fault cleared at neutral; fresh driving authority required."
 
     def run_timed_drive(
         self,
@@ -796,7 +827,7 @@ class MotorService:
 
     def _require_output_permission_locked(self, left, right):
         if (left != 0.0 or right != 0.0) and (self._actuator_fault_latched or self._neutral_unconfirmed or self._lease_closed):
-            raise RuntimeError("Actuator output inhibited; explicit recovery policy pending.")
+            raise RuntimeError("Actuator output inhibited; explicit qualified recovery required.")
 
     def _adapter_call_locked(self, driver, method, *args):
         try:
@@ -907,6 +938,7 @@ class MotorService:
 
     def _lifecycle_fault_locked(self, message):
         self._actuator_fault_latched = True
+        self._actuator_lifecycle_fault = True
         self._fault_generation += 1
         self._stop_locked()
         # A successful subsequent STOP does not prove failed setup/close

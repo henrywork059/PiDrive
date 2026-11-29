@@ -65,7 +65,10 @@ def create_app(
     runtime_root: Path | str | None = None,
     defaults_path: Path | str | None = None,
     emulator_frame_port: int | None = None,
+    qualify_actuator_recovery: bool = False,
 ):
+    if type(qualify_actuator_recovery) is not bool or (qualify_actuator_recovery and (hardware_enabled or runtime_root is None)):
+        raise ValueError("Actuator recovery qualification requires an explicit isolated hardware-disabled workspace.")
     if emulator is not None and hardware_enabled:
         raise ValueError("PiSD Emulator cannot be started with hardware enabled.")
     if emulator_frame_port is not None and (emulator is None or type(emulator_frame_port) is not int or not 1024 <= emulator_frame_port <= 65535):
@@ -117,7 +120,8 @@ def create_app(
     app.config["pisd_errors"] = APP_ERRORS
     install_mutation_trace(app)
     install_access_control(app, access_token, emulator_frame_port=emulator_frame_port)
-    authority_fence = install_authority_fence(app, motor_service, ai_drive_service)
+    authority_fence = install_authority_fence(app, motor_service, ai_drive_service,
+                                              qualify_actuator_recovery=qualify_actuator_recovery)
     recent_events = RecentEvents()
 
     @app.after_request

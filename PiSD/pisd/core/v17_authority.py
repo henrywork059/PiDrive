@@ -27,6 +27,9 @@ class AuthorityFence:
         self.manual_used = False
         self.neutral_unconfirmed = False
         self.ai_used = False
+        # Only set after explicit isolated D01 recovery. Legacy clients cannot
+        # distinguish delayed untagged motion from fresh post-fault intent.
+        self.recovery_requires_claim = False
 
     def _valid_token(self, token):
         return isinstance(token, str) and token.isascii() and len(token) == 64 and self.token is not None and hmac.compare_digest(token, self.token)
@@ -142,7 +145,7 @@ class AuthorityFence:
                 self.ai_used = True
 
 
-def install_authority_fence(app, motor, ai):
+def install_authority_fence(app, motor, ai, *, qualify_actuator_recovery=False):
     from flask import g, jsonify, request
 
     fence = AuthorityFence(motor, ai)
@@ -150,7 +153,8 @@ def install_authority_fence(app, motor, ai):
     protected = {"/api/control/manual", "/api/control/heartbeat", "/api/ai/start", "/api/ai/manual-correction",
                  "/api/motor/test-channel", "/api/motor/tune-run", "/api/motor/apply",
                  "/api/settings/apply", "/api/settings/reset", "/api/camera/apply",
-                 "/api/ai/load-model", "/api/ai/delete-model", "/api/safety/rearm"}
+                 "/api/ai/load-model", "/api/ai/delete-model", "/api/safety/rearm",
+                 "/api/safety/actuator-recover"}
     long_legacy = {"/api/motor/test-channel", "/api/motor/tune-run"}
     stop_paths = {"/api/control/stop", "/api/ai/stop", "/api/camera/stop", "/logout"}
 
@@ -164,6 +168,35 @@ def install_authority_fence(app, motor, ai):
             return denied("JSON object required.",400)
         result, status = fence.claim(data)
         return jsonify(result), status
+
+    @app.post("/api/safety/actuator-recover")
+    def recover_actuator():
+        if qualify_actuator_recovery is not True:
+            return denied("Actuator recovery is restricted to isolated simulation qualification.", 403)
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return denied("JSON object required.", 400)
+        if data.get("confirm") is not True:
+            return denied("Explicit confirm=true required.", 403)
+        # before_request holds the fence; retain fence -> AI -> motor order.
+        if fence.token or fence.busy or fence.neutral_unconfirmed:
+            return denied("STOP and release all active authority/operations before recovery.")
+        with ai._lock:
+            if (ai._running or ai._drive_output_enabled or
+                    (ai._thread is not None and ai._thread.is_alive()) or
+                    ai._camera_frame_fault_latched):
+                return denied("Stop AI and resolve independent camera safety faults before recovery.")
+            # An old ticket cannot become valid as a side effect of recovery.
+            fence._invalidate()
+            ok, message = motor._recover_simulated_motion_fault(
+                fault_generation=data.get("fault_generation"),
+                output_generation=data.get("output_generation"))
+            if ok:
+                ai.clear_manual_correction()
+                ai._visual_prediction_epoch += 1
+                fence.recovery_requires_claim = True
+            return jsonify(ok=ok, message=message, motor=motor.status(),
+                           fresh_authority_required=fence.recovery_requires_claim), 200 if ok else 409
 
     @app.post("/api/v17/authority/renew")
     def v17_authority_renew():
@@ -217,8 +250,17 @@ def install_authority_fence(app, motor, ai):
         data = data if isinstance(data,dict) else {}
         marked = request.headers.get("X-PiSD-V17") == "1" or request.headers.get("X-PiSD-Authority") is not None
         token = request.headers.get("X-PiSD-Authority")
+        if path == "/api/safety/actuator-recover":
+            if marked or fence.token or fence.busy:
+                return denied("Recovery requires an idle unclaimed controller; stale authority is not accepted.")
+            return None
         preview = path == "/api/ai/start" and str(data.get("mode","preview")).strip().lower() != "drive"
         zero_correction = path == "/api/ai/manual-correction" and all(abs(clamp_float(data.get(k,0),-1,1,0))<=1e-6 for k in ("steering","throttle"))
+        if fence.recovery_requires_claim and not marked and (
+                path in {"/api/control/manual", "/api/control/heartbeat", "/api/motor/test-channel",
+                         "/api/motor/tune-run", "/api/ai/manual-correction"} or
+                (path == "/api/ai/start" and not preview)):
+            return denied("Fresh V17 driving authority required after actuator recovery.")
         if path == "/api/control/heartbeat":
             # Heartbeat already has the independent MotorService lease ID.
             # Do not consume motion sequence numbers for renewals: a renewal
