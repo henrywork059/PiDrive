@@ -6,6 +6,7 @@ import os
 import socket
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import zipfile
@@ -204,6 +205,45 @@ class ScenarioTests(unittest.TestCase):
                 tf.keras.Model(inputs, output).save(workspace / "models" / "fixture.keras")
                 result = ai.load_model("fixture.keras")
                 self.assertTrue(result["ok"], result)
+                # C03 passive measurement only: no timer/deadline, no changed
+                # model, update rate or authorization. Collect raw samples
+                # from this already hardware-disabled Keras scenario.
+                timing_lock = threading.Lock()
+                timing_local = threading.local()
+                timing_samples = []
+                original_frame = ai._get_frame_info
+                original_predict = ai._predict_from_jpeg
+                original_commit = motor.commit_ai_generation
+                def measured_frame(*args, **kwargs):
+                    value = original_frame(*args, **kwargs)
+                    timing_local.current = {"frame_seq": int(value[1] or 0),
+                                            "frame_observed_ns": time.monotonic_ns()}
+                    return value
+                def measured_predict(*args, **kwargs):
+                    current = timing_local.current
+                    current["inference_started_ns"] = time.monotonic_ns()
+                    prediction = original_predict(*args, **kwargs)
+                    current["inference_finished_ns"] = time.monotonic_ns()
+                    return prediction
+                def measured_commit(generation, *, steering, throttle):
+                    current = dict(timing_local.current)
+                    current.update(generation_before=generation, commit_started_ns=time.monotonic_ns())
+                    result = original_commit(generation, steering=steering, throttle=throttle)
+                    current.update(commit_finished_ns=time.monotonic_ns(), generation_after=result[2],
+                                   adapter_accepted_output=result[3]["adapter_accepted_output"])
+                    engine = runtime.engine.snapshot()["motor"]
+                    current["virtual_output"] = {key: engine[key] for key in ("left_intended", "right_intended")}
+                    current["virtual_sample_ns"] = time.monotonic_ns()
+                    with timing_lock:
+                        if len(timing_samples) < 128:
+                            timing_samples.append(current)
+                    return result
+                ai._get_frame_info = measured_frame
+                ai._predict_from_jpeg = measured_predict
+                motor.commit_ai_generation = measured_commit
+                def fresh_samples():
+                    with timing_lock:
+                        return sum("inference_finished_ns" in x and x["frame_seq"] > 0 for x in timing_samples)
                 self.assertFalse(ai.start(camera,motor,mode="drive",safety_ack=False)["ok"])
                 self.assertTrue(ai.start(camera,motor,mode="drive",safety_ack=True,enable_motor_output=True)["ok"])
                 wait(lambda: not zero(runtime))
@@ -236,6 +276,33 @@ class ScenarioTests(unittest.TestCase):
                 with zipfile.ZipFile(io.BytesIO(archive)) as zipped:
                     self.assertIsNone(zipped.testzip())
                     self.assertTrue(any(n.endswith("/labels.jsonl") for n in zipped.namelist()))
+                # Minimum sample count is an evidence collection condition,
+                # not a production timeout or a claim of worst-case coverage.
+                wait(lambda: fresh_samples() >= 12)
+                with timing_lock:
+                    measured = [dict(x) for x in timing_samples]
+                self.assertGreaterEqual(len(measured),12)
+                for sample in measured:
+                    self.assertGreaterEqual(sample["commit_started_ns"], sample["frame_observed_ns"])
+                    self.assertGreaterEqual(sample["commit_finished_ns"], sample["commit_started_ns"])
+                    self.assertGreaterEqual(sample["virtual_sample_ns"], sample["commit_finished_ns"])
+                    self.assertGreater(sample["generation_after"], sample["generation_before"])
+                    self.assertIsNotNone(sample["adapter_accepted_output"])
+                    if "inference_finished_ns" in sample:
+                        self.assertLessEqual(sample["frame_observed_ns"], sample["inference_started_ns"])
+                        self.assertLessEqual(sample["inference_started_ns"], sample["inference_finished_ns"])
+                        self.assertLessEqual(sample["inference_finished_ns"], sample["commit_started_ns"])
+                evidence = Path(os.environ.get("PISD_EMULATOR_EVIDENCE", "emulator-scenario-evidence"))
+                evidence.mkdir(parents=True, exist_ok=True)
+                (evidence/"core-c03-passive-timing.json").write_text(json.dumps({
+                    "revision": os.environ.get("GITHUB_SHA"), "run_id": os.environ.get("GITHUB_RUN_ID"),
+                    "hardware_enabled": motor.hardware_enabled, "backend": ai.status().get("backend"),
+                    "update_hz": ai._settings.get("update_hz"), "model": "fixture.keras",
+                    "model_sha256": hashlib.sha256((workspace/"models"/"fixture.keras").read_bytes()).hexdigest(),
+                    "clock": "time.monotonic_ns", "measurement_only": True, "watchdog_active": False,
+                    "deadline_selected": False, "bounded_samples": 128, "samples": measured,
+                    "limits": "Single deterministic Keras fixture, virtual engine, test observation overhead; not worst-case or physical timing qualification."
+                },indent=2),encoding="utf-8")
                 self.assertEqual(post("/api/scenarios/replay",{"source":session.relative_to(workspace).as_posix()}).status_code,400)
                 self.assertEqual(post("/api/scenarios/camera-fault",{"active":"true"}).status_code,400)
                 self.assertEqual(post("/api/scenarios/camera-fault",{"active":True}).status_code,200)
