@@ -1,6 +1,6 @@
 # V17-DC1 shared camera-first shell — 2026-11-30
 
-Status: initial shell source commit `0b7a35c18df77d2dc74e17d848a56ac8072b8ccc`; final locally tested source/test HEAD `12211e8d36349155486000339ce408bdb3828b42`. The unmodified emulator frame/browser suite passed at that exact source HEAD; PR review and exact PR-head CI remain pending. DC0 visual baseline is complete. DC2 and DC3 implementation candidates exist from parallel coding but are not integrated or software-qualified; DC4/DC5 and D01–D10 design acceptance remain open. PiSD version remains `1.0.0`; no release, hardware acceptance, deployment, or production cutover is claimed.
+Status: initial shell source commit `0b7a35c18df77d2dc74e17d848a56ac8072b8ccc`; latest source/test candidate `d9fbc9e25f8c6084688e1238fe8db8ecb7a51cbf` passed the local full frame-browser suite. PR #128 is open; exact CI and independent review for the updated PR candidate remain pending. DC0 visual baseline is complete. DC2 and DC3 implementation candidates exist from parallel coding but are not integrated or software-qualified; DC4/DC5 and D01–D10 design acceptance remain open. PiSD version remains `1.0.0`; no release, hardware acceptance, deployment, or production cutover is claimed.
 
 ## Request and cause
 
@@ -18,8 +18,9 @@ Implement the first approved V17 cockpit completion part on top of the merged DC
 - `PiSD/pisd/web/static/js/ai_mode.js`
 - `PiSD_Emulator/scripts/v17_shell_probe.py`
 - `PiSD_Emulator/scripts/v17_m01_comparison.py`
+- `PiSD_Emulator/scripts/v17_m02_browser_ai_probe.py`
 - `docs/roadmaps/PiSD_V17_Cockpit_Design_Completion_Plan.md`
-- `PiSD/PATCH_NOTES/evidence/v17-dc/before/` and `after-shell/` screenshot evidence and manifests
+- `docs/evidence/v17-dc/before/` and `after-shell/` screenshot evidence and manifests
 - This checkpoint note
 
 ## Behavior changed
@@ -30,7 +31,7 @@ Implement the first approved V17 cockpit completion part on top of the merged DC
 - AI Start, Stop, camera preview, re-arm, and motor-consent controls are shown according to current model, live camera/frame, visibility, safety latch, and readiness state. The original authorization and STOP transition guard remains in force; the confirmation checkbox must still be explicitly selected before Start AI drive.
 - The manual raw-prediction visibility preference is independent from the confirmed-command guide toggle.
 - The emulator shell probe now checks the two-mode navigation, moved joystick, Settings diagnostics fallback, retained controller IDs, Classic routes, and guarded STOP acknowledgement. The matched comparison probe now checks no document scrolling on V17 and the two-link mode contract.
-- Existing evidence captures use the local virtual camera with hardware disabled. The committed manifest revision and remaining rebinding requirement are stated below.
+- Existing evidence captures use the local virtual camera with hardware disabled. The committed manifest revision is stated below.
 
 ## Verification performed
 
@@ -46,8 +47,8 @@ Implement the first approved V17 cockpit completion part on top of the merged DC
 
 ## Evidence and limits
 
-- Before screenshots and metrics: `PiSD/PATCH_NOTES/evidence/v17-dc/before/manifest.json`, captured from `409606bae662e40c3e121334faf818033daa86f9`.
-- `after-shell/manifest.json` now binds its eight committed hardware-disabled screenshots to source/test HEAD `12211e8d36349155486000339ce408bdb3828b42`; each manifest image SHA-256 was rechecked against the committed PNG. The images were recaptured after the 44px target correction on `7d74f197ecbc50eec475c3694ee8d13eb9be4c11`; the later `5864cb5` and `12211e8` commits changed only probe/note content, not the served presentation/runtime assets. The evidence/docs commit is separate from this tested source SHA.
+- Before screenshots and metrics: `docs/evidence/v17-dc/before/manifest.json`, captured from `409606bae662e40c3e121334faf818033daa86f9`.
+- `docs/evidence/v17-dc/after-shell/manifest.json` keeps the capture revision `12211e8d36349155486000339ce408bdb3828b42` for its eight hardware-disabled screenshots; each manifest image SHA-256 was rechecked against its PNG. The images were recaptured after the 44px target correction on `7d74f197ecbc50eec475c3694ee8d13eb9be4c11`. The later `d9fbc9e` candidate changes probes only; the full suite passed on that exact source/test SHA, and the served presentation/runtime assets match the screenshot capture revision. Evidence is kept under repository-level `docs/evidence/`, outside PiSD install-package paths; the evidence/docs commit is separate from the tested source/test SHA.
 - The camera stage is smaller at 844x390 because the short viewport reserves space for the header, camera actions, and joystick. Keep this responsive tradeoff visible for the later design review.
 - The original detailed controller/HUD and advanced settings markup remain in the per-mode partials; this checkpoint does not complete the minimal HUD, full settings redesign, integrated joystick/authority workflow, or the remaining D01–D10 review.
 - No hardware motor output, physical measurement, release qualification, version promotion, production deployment, or owner visual acceptance was performed.
@@ -70,12 +71,12 @@ The original click-only STOP guards did not cover middle-click, context-menu, li
 - Middle-click, Ctrl/Command/Shift/Alt-click, context-menu open, and drag-start are blocked on guarded links. The live status area explains that a normal click is required.
 - With virtual output active, the emulator probe verified that middle-click on Settings, Classic Manual, Classic AI, Classic settings, and Motor tuning left the page in place and kept the virtual command active. It also verified `contextmenu.defaultPrevented`, blocked drag-start, and preserved failed-STOP blocking plus successful Manual/AI retry acknowledgements. Primary clicks to Classic settings and Motor tuning issued STOP and reached their original routes.
 - Focused probe executed in an in-process Chromium + `PiSDRuntime` harness with `hardware_enabled=false`; all 11 cases passed. `node --check` passed for `v17_cockpit.js` and `v17_settings.js`; Python compilation and `git diff --check` passed.
-- The predecessor full browser suite on `a307d44` completed before this follow-up. The later exact local suite and PR/merge status are recorded in the final verification section above; exact PR-head CI and review are still pending.
+- The predecessor full browser suite on `a307d44` completed before this follow-up. The initial PR #128 CI later exposed package-scope and stale-selector probe failures; the final local candidate addresses those findings. Exact updated PR-head CI and independent review remain pending.
 
 ### Limits
 
 - A second Settings page is direct-loaded only as a fixture for outbound gesture checks while another page holds virtual output. The probe does not cover typed/direct URL navigation or global cross-tab transition coordination.
-- This follow-up adds no hardware, release, or physical-motion claims. The after-shell screenshot manifest still needs to be rebound to the final integrated candidate.
+- This follow-up adds no hardware, release, or physical-motion claims. The after-shell screenshot manifest remains bound to its capture revision `12211e8d36349155486000339ce408bdb3828b42`; its served UI/runtime tree matches `d9fbc9e25f8c6084688e1238fe8db8ecb7a51cbf`, which changes probes only.
 
 ## Active-output primary Settings transition probe — based on `7d74f197ecbc50eec475c3694ee8d13eb9be4c11`
 
@@ -91,3 +92,13 @@ Added the missing ordinary Settings-link transition case without changing produc
 The integrated full browser attempt at `5864cb5ba282b9d5512340d6ccef9129f314c9c2` failed in the probe when Chromium released the response body after Settings navigation. The backend STOP returned HTTP 200 and Settings loaded; this was a probe ordering failure, not a production STOP failure, and the attempt is not a full-suite pass. Capture the HTTP response and JSON in a route handler with `route.fetch()`, record that the page is still on Manual, then fulfill that same response before asserting status, location, and neutral state. If JSON parsing fails, record the error and still fulfill the fetched response. Assertions run after fulfillment so a failed check cannot leave the browser request hanging.
 
 - Focused hardware-disabled Chromium + `PiSDRuntime` probe passed all 12 cases with pre-navigation response capture, HTTP 200 assertion, Manual-still-visible ordering, and confirmed neutral/idle payload. The unmodified exact local full suite on `12211e8d36349155486000339ce408bdb3828b42` then passed in 347.789s. The earlier `5864cb5` full-browser attempt failed in probe response-body retrieval and is not counted as a pass. Exact PR-head CI/review remains pending.
+
+### Latest PR qualification follow-up — source/test `d9fbc9e25f8c6084688e1238fe8db8ecb7a51cbf`
+
+- Preserved negative: the full browser run on `6cbc6e256a0b5291bb37252f2e7450bd8ad2b357` failed at the Settings > Diagnostics assertion because the probe clicked before `#v17SettingsStatus` reported “Saved settings loaded.” The focused Settings check confirmed this was a probe synchronization race; it now waits for settings readiness and asserts Diagnostics is selected before checking Classic links. The final exact-source run below passed.
+- The initial PR-head AI workflow reported stale V17 selectors: `#aiRunMode` and the hidden `#aiWorkflowSettingsPopup`. The probe now asserts the visible V17 refusal status and public AI state (`preview`, inference still running, drive output disabled, motors neutral). It stops preview through the relocated V17 `#aiStop` control before requesting fresh motor consent, then verifies held input rejection and fresh input acceptance.
+- The Settings scenario now exercises the actual guarded Settings link during active virtual output. A per-request route capture records the Manual URL before `route.fetch()`, stores status and JSON, always fulfills, then asserts a successful neutral/idle STOP acknowledgement after Settings is ready. On return, the probe verifies AI did not resume, explicitly restarts live preview, waits for advancing frames and a fresh frame age, and only uses the visible safety rearm if a camera latch remains. The later injected camera fault still asserts that motor consent stays hidden while latched, then confirms explicit rearm restores unchecked consent at zero output.
+- Focused real-Keras `AIBrowserScenario.test_actual_ai_page_and_relocated_trainer_import` passed locally on this candidate: `Ran 1 test in 38.830s` / exit 0, hardware disabled, eight recorded cases and no report errors. TensorFlow `2.16.1` was installed in the local verification environment for this run.
+- Unmodified `PiSD_Emulator/scripts/test_frame_browser.py` passed on exact source/test HEAD `d9fbc9e25f8c6084688e1238fe8db8ecb7a51cbf`: `Ran 1 test in 347.469s` / exit 0. M01 completed all four comparison pairs with four samples each, no browser errors, one stream per sample, and zero quiet-count deltas. M0–M06 reports completed.
+- Artifact audit: all 10 generated JSON reports parse and carry the full `d9fbc9e25f8c6084688e1238fe8db8ecb7a51cbf` revision with no nonempty failure/error fields; all 51 PNGs decode at their recorded viewport dimensions; all four ZIPs pass CRC. The M03 browser-download and recording ZIPs have matching SHA-256 `7455619ff7f78ffe3a263d44539ff6149fef2ea6efd8e358987a0ada7ebc1696`. These generated full-suite artifacts remain local verification output, not committed checkpoint files.
+- The eight after-shell screenshots remain bound by their manifest to capture revision `12211e8d36349155486000339ce408bdb3828b42`; the `d9fbc9e` changes only probe scripts and requalified the same served presentation/runtime assets. PR #128 exact updated-head CI and independent review remain pending.
