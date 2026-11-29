@@ -46,7 +46,7 @@ The V17 camera stage still showed duplicate legacy meters and a stale AI caption
 
 ### DC2-integrated candidate status (2026-11-30)
 
-- Integrated code candidate is commit `786711150fe01e33c9a9d6dc39ab5596c0e9e731` (tree `89c5075f3cf1593da21515ff3c48993e2787683b`). The current local documentation HEAD is `33e568a98caa6ffcacc26c2926289176150af2ff` (tree `28e250ae0942cebc0a912a25b56f6c9c7ef120d6`), on branch `integrate/v17-dc3-on-dc2`; both are based on merged DC2 source `f1ccb93b5721706be6a81c82974e327e0af88e1`. The legacy candidate source above is historical; only the DC3-owned delta was transferred.
+- Integrated code candidate is commit `786711150fe01e33c9a9d6dc39ab5596c0e9e731` (tree `89c5075f3cf1593da21515ff3c48993e2787683b`). The documentation checkpoint was recorded in local commit `5643f7fee1e983a1f8b859939417edf118399e34` (tree `f7641f59b01d9a5f3d1f995e74d3c071d61aff66`) on branch `integrate/v17-dc3-on-dc2`; the integrated code is based on merged DC2 source `f1ccb93b5721706be6a81c82974e327e0af88e1`. The legacy candidate source above is historical; only the DC3-owned delta was transferred.
 - M03 pending-error probe now pumps Playwright callbacks with a bounded monotonic deadline before asserting exactly one held recording-start route.
 - On the integrated source, M03 capture browser, M02 authority/replay browser, and the full frame-browser suite are NOT RUN beyond launch: the Playwright Chromium Headless Shell revision 1161 executable is absent. The real piTrainer import path is NOT RUN. Exact-head CI and inspection of its artifacts remain required; ZIP parity alone is not trainer-import evidence.
 
