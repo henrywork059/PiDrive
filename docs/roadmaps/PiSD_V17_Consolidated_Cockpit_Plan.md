@@ -96,7 +96,7 @@ All PiSD test filenames above relative to PiSD/scripts unless explicitly qualifi
 
 ## 6. Completion and reporting rules
 
-New milestones: M0–M7. Initial design baseline was 0/8. Current scoped software qualification checkpoint (2026-11-29): **4/8 (50%)**, M0–M3 PASS; M4–M7 not started in this update. Design approval 10/10 is not owner release PASS.
+New milestones: M0–M7. Initial design baseline was 0/8. Current scoped software qualification checkpoint (2026-11-29): **5/8 (62.5%)**, M0–M4 PASS; M5–M7 not started in this update. Design approval 10/10 is not owner release PASS.
 
 | Milestone | Scoped status |
 |---|---|
@@ -104,9 +104,12 @@ New milestones: M0–M7. Initial design baseline was 0/8. Current scoped softwar
 | M1 | PASS (retained) |
 | M2 | PASS (retained; existing compatibility limits) |
 | M3 | CLOSED / software PASS — runtime HEAD `2a9fc75e4d0473f1c4215c7d694d8bd967c6ae9f`, all five applicable CI workflows and 9/9 jobs passed; final browser 46177511716, artifact 15276497247; exact recording/recovery/trainer and responsive placement evidence in `PiSD/PATCH_NOTES/V17_M03_CAPTURE_CHECKPOINT.md` |
-| M4–M7 | Not started in this update; no authorization inferred |
+| M4 | CLOSED / scoped software PASS — runtime HEAD `162096092b8336f2f26f0355463d6ad733becabf`, all five applicable workflows and 9/9 jobs passed; browser 46219462557 artifact 15293590894; exact settings transaction, restart, model/library, responsive and rollback evidence in `PiSD/PATCH_NOTES/V17_M04_SETTINGS_CHECKPOINT.md` |
+| M5–M7 | Not started in this update; no authorization inferred |
 
 M3 qualification is limited to isolated software/emulator workflows; no owner acceptance, physical test, deployment, main merge or version promotion. Classic remains default. Preserve existing M02 safety restrictions, independent AI diagnostic metadata, narrow-image capture rail and existing AI-route predict-once access; wider Manual prediction integration and other owner-walkthrough requirements are not claimed complete. Prior failures and negative performance evidence remain recorded.
+
+M4 qualification covers the opt-in seven-category software workspace, explicit Apply/Reset/Discard, persistence and conflict handling, rollback/retry, model management and saved-data workflows. Legacy calibration, advanced motor tuning and correction links remain existing workflows; no physical qualification, owner release acceptance, M5 authorization, merge or version promotion. Desktop choice text truncation and dense settings styling are recorded as visual refinement limitations, not evidence of missing data or a failed functional gate. The final browser report records one Apply POST; exact changed-key and complete configuration-roundtrip assertions were verified in the passing test source (raw request bodies and full saved snapshots are not published as artifacts).
 
  After each authorized milestone log starting/ending SHA, touched paths, tests actually executed, artifacts, regression comparison, limitations and remaining scope; maintain latest and prior three applicable notes. Preserve failed evidence, unrelated progress counters and accepted configuration. Package only changed/new files and detailed PiSD/PATCH_NOTES when a future patch is requested, following existing exact structure and release policy. No full ZIP or patch issued here.
 
