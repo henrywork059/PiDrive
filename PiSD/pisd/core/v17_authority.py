@@ -59,7 +59,7 @@ class AuthorityFence:
             return self._neutral()
 
     def _expire_if_needed(self):
-        if self.token and (time.monotonic() >= self.deadline or self.ai.safety_status()["latched"] or
+        if self.token and (time.monotonic() >= self.deadline or self.motor.output_inhibited() or self.ai.safety_status()["latched"] or
                            (self.manual_used and self.motor.status()["manual_command_timed_out"]) or
                            (self.ai_used and not self.ai.safety_status()["state"] == "running")):
             self._invalidate()
@@ -88,6 +88,8 @@ class AuthorityFence:
                 return {"ok": False, "message": "Previous neutral output unconfirmed; explicit STOP required."}, 503
             if self.ai.safety_status()["latched"]:
                 return {"ok": False, "message": "Camera fault latched; explicit rearm required."}, 423
+            if self.motor.output_inhibited():
+                return {"ok": False, "message": "Actuator output inhibited; recovery pending."}, 503
             motor, ai = self.motor.status(), self.ai.status()
             if ai["drive_output_enabled"] or motor["manual_lease_active"] or any(abs(motor[k]) > 1e-6 for k in ("last_left","last_right","last_intended_left","last_intended_right")):
                 return {"ok": False, "message": "STOP and confirm neutral before claiming authority."}, 409
@@ -192,6 +194,7 @@ def install_authority_fence(app, motor, ai):
         if settings_action and path not in stop_paths:
             motor_state, ai_state = motor.status(), ai.status()
             if (fence.token or fence.busy or fence.neutral_unconfirmed
+                    or motor_state.get("neutral_unconfirmed") is True
                     or motor_state.get("manual_lease_active") is not False
                     or ai_state.get("running") is not False or ai_state.get("drive_output_enabled") is not False
                     or any(not isinstance(motor_state.get(k), (int, float)) or not abs(motor_state[k]) <= 1e-6
@@ -270,6 +273,10 @@ def install_authority_fence(app, motor, ai):
 
     @app.after_request
     def observe_stop_confirmation(response):
+        # HTTP motion failure revokes a live claim without acquiring the fence
+        # from inside the motor lock. Async failures are observed by its timer.
+        if getattr(g, "pisd_fence_locked", False) and motor.output_inhibited() and fence.token:
+            fence._expire_if_needed()
         if request.method == "POST" and request.path == "/api/control/stop" and getattr(g,"pisd_fence_locked",False):
             data = response.get_json(silent=True)
             if isinstance(data,dict) and data.get("ok") is True and response.status_code == 200:
