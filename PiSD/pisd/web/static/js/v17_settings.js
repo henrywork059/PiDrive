@@ -1,0 +1,168 @@
+/* V17-only confirmed drafts, no polling or edit-triggered mutations. */
+(() => {
+  "use strict";
+  const $=id=>document.getElementById(id);
+  const inputs=[...document.querySelectorAll("[data-field]")];
+  const fields=Object.fromEntries(inputs.map(e=>[e.dataset.field,e]));
+  const get=(obj,path)=>path.split(".").reduce((v,k)=>v?.[k],obj);
+  let confirmed=null, defaults=null, category="AI Model", busy=false, uncertain=false, lastResponse=null;
+  // A loaded legacy value can be represented differently in a DOM control
+  // (missing/null, string boolean, numeric text). Never submit such a value
+  // merely because the control rendered it. Keep raw confirmed JSON for CAS.
+  const renderedBaseline=new Map();
+  const status=message=>{$("v17SettingsStatus").textContent=message;};
+  function read(el) {
+    if(el.dataset.kind==="bool")return el.checked;
+    if(el.dataset.kind==="crop"){try{return JSON.parse(el.value);}catch{return undefined;}}
+    if(el.dataset.kind==="choice"){try{return JSON.parse(el.value);}catch{return undefined;}}
+    return el.value===""?undefined:Number(el.value);
+  }
+  function fill(el,value){
+    if(el.dataset.kind==="bool")el.checked=value===true||["true","1","yes","on"].includes(String(value).toLowerCase());
+    else if(el.dataset.kind==="crop")el.value=JSON.stringify(value??null);
+    else if(el.dataset.kind==="choice"){
+      const json=JSON.stringify(value);
+      if(![...el.options].some(x=>x.value===json) && json!==undefined){
+        const option=new Option(String(value)+" (saved)",json);el.add(option);
+      }
+      el.value=json??"";
+    } else el.value=value??"";
+  }
+  function changes(){
+    if(!confirmed)return {};
+    return Object.fromEntries(inputs.filter(e=>JSON.stringify(read(e))!==renderedBaseline.get(e.dataset.field)).map(e=>[e.dataset.field,read(e)]));
+  }
+  function render(){
+    const count=Object.keys(changes()).length;
+    $("v17DraftCount").textContent=count+" unsaved changes";
+    $("v17Apply").disabled=busy||uncertain||!confirmed||!count;
+    $("v17Discard").disabled=busy||!confirmed||!count;
+    $("v17Reset").disabled=busy||uncertain||!defaults;
+    $("v17Reload").disabled=busy;
+    for(const e of inputs)e.disabled=busy||!confirmed||uncertain;
+    for(const e of document.querySelectorAll(".v17-service-actions button"))if(e.id!=="v17ExportDiagnostics")e.disabled=busy||uncertain||!confirmed;
+  }
+  function show(data){lastResponse=data;$("v17SettingsResponse").textContent=JSON.stringify(data,null,2);}
+  async function api(path,method="GET",body){
+    const headers={};
+    if(method==="POST")headers["X-PiSD-Settings-Transaction"]="1";
+    if(body!==undefined&&!(body instanceof FormData)){headers["Content-Type"]="application/json";body=JSON.stringify(body);}
+    const controller=method==="GET"?new AbortController():null;
+    const timer=controller?setTimeout(()=>controller.abort(),5000):null;
+    try{
+      const r=await fetch(path,{method,body,headers,cache:"no-store",signal:controller?.signal});
+      const data=await r.json();show(data);
+      if(!r.ok||data.ok===false)throw Object.assign(new Error(data.message||"Backend rejected request"),{payload:data,httpStatus:r.status});
+      return data;
+    }finally{if(timer!==null)clearTimeout(timer);}
+  }
+  function adopt(data){
+    if(!data.settings||typeof data.settings!=="object")throw Error("Settings readback missing");
+    confirmed=data.settings;defaults=data.defaults||defaults;uncertain=false;
+    renderedBaseline.clear();
+    for(const e of inputs){
+      fill(e,get(confirmed,e.dataset.field));
+      renderedBaseline.set(e.dataset.field,JSON.stringify(read(e)));
+    }
+    window.PiSDPanelPresentation?.apply(confirmed.panel_presentation);
+  }
+  async function load(){
+    if(busy)return;
+    if(Object.keys(changes()).length&&!window.confirm("Discard draft and reload saved settings?"))return;
+    busy=true;render();
+    try{adopt(await api("/api/settings?layout=v17"));status("Saved settings loaded.");}
+    catch(e){uncertain=true;status("Readback unconfirmed: "+e.message);}
+    finally{busy=false;render();}
+  }
+  async function apply(){
+    if(busy||uncertain||!confirmed)return;
+    const draft=changes();
+    for(const [path,value] of Object.entries(draft)){
+      const el=fields[path];
+      const validCrop=el.dataset.kind!=="crop"||value===null||
+        (Array.isArray(value)&&value.length===4&&value.every(v=>Number.isSafeInteger(v)&&v>=0)&&value[2]>0&&value[3]>0);
+      if(value===undefined||!el.checkValidity()||!validCrop||(typeof value==="number"&&!Number.isFinite(value))||
+          (el.dataset.kind==="integer"&&!Number.isInteger(value))){
+        status("Invalid value: "+path);el.closest("[data-settings-category]")&&selectCategory(el.closest("[data-settings-category]").dataset.settingsCategory);el.focus();return;
+      }
+    }
+    if(!Object.keys(draft).length)return;
+    busy=true;render();status("Applying explicit changes…");
+    try{
+      const result=await api("/api/settings/apply","POST",{expected:confirmed,changes:draft});
+      if(result.ok!==true)throw Error("Apply acknowledgement missing");
+      const verified=await api("/api/settings?layout=v17");
+      if(JSON.stringify(result.settings)!==JSON.stringify(verified.settings))throw Error("Saved readback differs");
+      adopt(verified);window.PiSDPanelPresentation?.save(confirmed.panel_presentation);
+      status("Applied and read back from backend.");
+    }catch(e){
+      // A confirmed rollback retains draft for retry. Ambiguous outcomes require reload.
+      uncertain=e.payload?.rollback_confirmed!==true && e.httpStatus!==400;
+      status("Apply not confirmed: "+e.message+(uncertain?" Reload saved settings before retrying.":" Draft retained."));
+    }finally{busy=false;render();}
+  }
+  function selectCategory(name){
+    category=name;
+    document.querySelectorAll("[data-category]").forEach(e=>e.setAttribute("aria-pressed",String(e.dataset.category===name)));
+    document.querySelectorAll("[data-settings-category]").forEach(e=>e.hidden=e.dataset.settingsCategory!==name);
+  }
+  document.querySelectorAll("[data-category]").forEach(e=>e.addEventListener("click",()=>selectCategory(e.dataset.category)));
+  inputs.forEach(e=>e.addEventListener("input",render));
+  $("v17Apply").onclick=apply;$("v17Reload").onclick=load;
+  $("v17Discard").onclick=()=>{if(confirmed){inputs.forEach(e=>fill(e,get(confirmed,e.dataset.field)));render();status("Draft discarded; no settings written.");}};
+  $("v17Reset").onclick=()=>{if(defaults){document.querySelectorAll("[data-settings-category]").forEach(section=>{
+    if(section.dataset.settingsCategory===category)section.querySelectorAll("[data-field]").forEach(e=>fill(e,get(defaults,e.dataset.field)));
+  });render();status("Category defaults drafted only. Apply to save.");}};
+  async function action(task,mutation=false,reload=false){
+    if(busy||uncertain||!confirmed)return;
+    if(mutation&&Object.keys(changes()).length){status("Apply or discard the settings draft before service actions.");return;}
+    busy=true;render();
+    try{
+      const result=await task();
+      if(reload)adopt(await api("/api/settings?layout=v17"));
+      if(result?.saved===false)throw Error("Service action succeeded but selection persistence failed.");
+      // The settings reload must not hide the service acknowledgement
+      // (model provenance/manifest validation or prediction output).
+      if(result)show(result);
+      $("v17ResponseDetails").open=true;
+      status(result?.message||"Backend response received.");
+    }catch(e){if(mutation){uncertain=true;}status("Action not confirmed: "+e.message+(mutation?" Reload before another action.":""));}
+    finally{busy=false;render();}
+  }
+  $("v17SettingsStop").onclick=async()=>{try{const d=await api("/api/control/stop","POST",{});status(window.PiSDV17TransitionFactory.neutralAck(d)?"STOP confirmed; driving remains paused.":"STOP unconfirmed.");}catch(e){status("STOP unconfirmed: "+e.message);}};
+  const models=async()=>{
+    const d=await api("/api/ai/models"), select=$("v17ModelSelect");
+    const previous=select.value||confirmed?.ai_mode?.model_id;
+    select.replaceChildren(...(d.models||[]).map(m=>new Option(m.id,m.id)));
+    if([...select.options].some(o=>o.value===previous))select.value=previous;
+    return d;
+  };
+  $("v17Models").onclick=()=>action(models);
+  $("v17LoadModel").onclick=()=>action(()=>api("/api/ai/load-model","POST",{model_id:$("v17ModelSelect").value}),true,true);
+  $("v17Predict").onclick=()=>action(()=>api("/api/ai/predict-once","POST",{}),true);
+  $("v17UploadModel").onclick=()=>action(async()=>{
+    const file=$("v17ModelFile").files[0];if(!file)throw Error("Choose a model file");
+    const body=new FormData();body.append("model",file);
+    if($("v17ManifestFile").files[0])body.append("manifest",$("v17ManifestFile").files[0]);
+    const result=await api("/api/ai/upload-model","POST",body);await models();return result;
+  },true,true);
+  $("v17DeleteModel").onclick=async()=>{
+    const button=$("v17DeleteModel"),model_id=$("v17ModelSelect").value;
+    if(!model_id||!await window.PiDriveDestructive.confirm(button,"Delete model permanently? "+model_id))return;
+    try{if($("v17ModelSelect").value!==model_id)throw Error("Model selection changed");await action(async()=>{const result=await api("/api/ai/delete-model","POST",{model_id,confirm:true});await models();return result;},true,true);}
+    catch(e){status(e.message);}finally{window.PiDriveDestructive.finish(button);render();}
+  };
+  for(const [id,path] of Object.entries({v17CameraCapabilities:"/api/camera/capabilities",v17Storage:"/api/recording/status",v17Diagnostics:"/api/status",v17Preflight:"/api/preflight",v17Errors:"/api/errors",v17Events:"/api/recent-events"}))$(id).onclick=()=>action(()=>api(path));
+  $("v17CameraStart").onclick=()=>action(()=>api("/api/camera/start","POST",{}),true);
+  $("v17CameraStop").onclick=()=>action(()=>api("/api/camera/stop","POST",{}),true);
+  $("v17ExportDiagnostics").onclick=()=>{if(!lastResponse)return;const url=URL.createObjectURL(new Blob([JSON.stringify(lastResponse,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="pisd-settings-response.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),500);};
+  document.querySelectorAll("a[href]").forEach(a=>a.addEventListener("click",e=>{
+    if(busy){e.preventDefault();status("Wait for the current settings response.");return;}
+    if(Object.keys(changes()).length){
+      if(!window.confirm("Discard unsaved settings and leave?"))e.preventDefault();
+      else inputs.forEach(el=>fill(el,get(confirmed,el.dataset.field)));
+    }
+  }));
+  window.addEventListener("beforeunload",e=>{if(busy||Object.keys(changes()).length){e.preventDefault();e.returnValue="";}});
+  render();load();
+})();

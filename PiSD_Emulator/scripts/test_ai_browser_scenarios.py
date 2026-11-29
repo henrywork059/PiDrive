@@ -158,6 +158,42 @@ class AIBrowserScenario(unittest.TestCase):
                         # new V17 gate using its already qualified real model.
                         exercise_v17_ai(page,runtime,controller,url,origin,evidence,
                                         os.environ.get("GITHUB_SHA"))
+                        # M04: real generated Keras model via the new workspace.
+                        page.goto(url+"/settings?layout=v17&return=ai",wait_until="domcontentloaded")
+                        expect(page.locator("#v17SettingsStatus")).to_contain_text("Saved settings loaded",timeout=15000)
+                        page.locator("#v17Models").click()
+                        expect(page.locator("#v17ModelSelect option[value='browser_fixture.keras']")).to_have_count(1,timeout=15000)
+                        copy=Path(temp)/"m04_copy.keras";copy.write_bytes(fixture.read_bytes())
+                        page.locator("#v17ModelFile").set_input_files(str(copy))
+                        page.locator("#v17UploadModel").click()
+                        expect(page.locator("#v17ModelSelect option[value='m04_copy.keras']")).to_have_count(1,timeout=30000)
+                        expect(page.locator("#v17LoadModel")).to_be_enabled(timeout=30000)
+                        page.locator("#v17ModelSelect").select_option("m04_copy.keras")
+                        page.locator("#v17LoadModel").click()
+                        wait(lambda:ai.status()["model_ready"] and ai.status()["model_id"]=="m04_copy.keras")
+                        expect(page.locator("#v17Predict")).to_be_enabled(timeout=30000)
+                        with page.expect_response(lambda r:r.url.endswith("/api/ai/predict-once") and r.request.method=="POST",timeout=30000) as predicted:
+                            page.locator("#v17Predict").click()
+                        self.assertTrue(predicted.value.json()["ok"],predicted.value.json())
+                        self.assertTrue(zero(runtime))
+                        self.assertFalse(ai.status()["drive_output_enabled"])
+                        expect(page.locator("#v17DeleteModel")).to_be_enabled()
+                        confirm=page.get_by_role("group",name="Confirm destructive action")
+                        page.locator("#v17DeleteModel").click()
+                        expect(confirm).to_contain_text("m04_copy.keras")
+                        confirm.get_by_role("button",name="Cancel").click()
+                        self.assertTrue((workspace/"models"/"m04_copy.keras").exists())
+                        page.locator("#v17DeleteModel").click()
+                        with page.expect_response(lambda r:r.url.endswith("/api/ai/delete-model") and r.request.method=="POST") as deleted:
+                            confirm.get_by_role("button",name="Delete permanently").click()
+                        self.assertTrue(deleted.value.json()["ok"])
+                        expect(page.locator("#v17ModelSelect option[value='m04_copy.keras']")).to_have_count(0)
+                        self.assertTrue(fixture.exists())
+                        self.assertTrue(zero(runtime))
+                        p=evidence/"v17-m04-model-workflow.png";page.screenshot(path=str(p),full_page=True)
+                        (evidence/"v17-m04-model-workflow.json").write_text(json.dumps({"revision":os.environ.get("GITHUB_SHA"),
+                            "hardware_enabled":False,"upload_load_predict_cancel_delete":True,"original_model_retained":True,
+                            "screenshot":p.name,"sha256":digest(p)},indent=2))
                         self.assertFalse(page_errors,page_errors)
                     finally:
                         browser.close()

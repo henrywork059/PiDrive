@@ -1,0 +1,15 @@
+/* V17-only settings workspace, no Classic layout override. */
+.v17-settings-page .v17-settings-main {display:grid;grid-template-columns:minmax(150px,220px) minmax(0,1fr);gap:16px;padding:12px;max-width:1320px;margin:auto}
+.v17-settings-page .v17-settings-categories {display:flex;flex-direction:column;gap:6px;align-self:start}
+.v17-settings-page .v17-settings-content {min-width:0;display:grid;gap:12px}
+.v17-settings-page [hidden] {display:none !important}
+.v17-settings-page .v17-settings-toolbar,.v17-settings-page .v17-service-actions {display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.v17-settings-page button,.v17-settings-page select,.v17-settings-page input:not([type=checkbox]) {min-height:44px;max-width:100%;box-sizing:border-box}
+.v17-settings-page button[aria-pressed=true] {outline:2px solid currentColor;font-weight:800;text-decoration:underline}
+.v17-settings-page :focus-visible {outline:2px solid currentColor;outline-offset:2px}
+.v17-settings-page .st-topbar {position:sticky;top:0;z-index:10}
+.v17-settings-page .st-form-grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:12px}
+.v17-settings-page .st-console {white-space:pre-wrap;overflow-wrap:anywhere;max-height:380px;overflow:auto}
+.v17-settings-page .st-card {min-width:0}
+.v17-settings-page input[type=checkbox] {width:24px;height:24px}
+@media(max-width:700px){.v17-settings-page .v17-settings-main{grid-template-columns:1fr}.v17-settings-page .v17-settings-categories{flex-direction:row;flex-wrap:wrap}.v17-settings-page .st-topbar{flex-wrap:wrap}}

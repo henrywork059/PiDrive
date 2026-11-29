@@ -345,6 +345,13 @@ def create_app(
 
     @app.get("/settings")
     def settings_tab():
+        if request.args.get("layout") == "v17":
+            from pisd.core.v17_settings import FIELDS
+            mode = request.args.get("return", "manual")
+            if mode not in ("manual", "ai"):
+                return "Unknown return mode.", 400
+            return render_template("v17_settings.html", initial_status=build_status(),
+                                   settings_fields=FIELDS, return_mode=mode)
         return render_template(
             "settings_tab.html",
             initial_status=build_status(),
@@ -432,7 +439,8 @@ def create_app(
 
     @app.get("/api/settings")
     def api_settings_get():
-        return jsonify(ok_payload("Runtime settings loaded.", settings=settings_manager.get(), schema=settings_manager.schema(), config_recovery=settings_manager.recovery_status()))
+        extra = {"defaults": settings_manager.defaults} if request.args.get("layout") == "v17" else {}
+        return jsonify(ok_payload("Runtime settings loaded.", settings=settings_manager.get(), schema=settings_manager.schema(), config_recovery=settings_manager.recovery_status(), **extra))
 
     @app.get("/api/settings/schema")
     def api_settings_schema():
@@ -451,6 +459,88 @@ def create_app(
         data, json_error = get_json_payload()
         if json_error is not None:
             return jsonify(report_payload(False, json_error)), 400
+        if request.headers.get("X-PiSD-Settings-Transaction") == "1":
+            from pisd.core.v17_settings import validated_partial
+            try:
+                partial = validated_partial(data.get("changes"))
+            except (ValueError, TypeError) as exc:
+                return jsonify(ok=False, message=str(exc), settings=settings_manager.get()), 400
+            expected = data.get("expected")
+            if not isinstance(expected, dict):
+                return jsonify(ok=False, message="Confirmed settings readback required."), 400
+            groups = set(partial) & {"camera", "motor", "ai_mode"}
+            # The existing authority fence holds its lock for this route.
+            # Snapshot effective state, not only persisted settings, for rollback.
+            if "camera" in groups and recording_service.status().get("active_session"):
+                return jsonify(ok=False, message="Finish recording before changing camera settings."), 409
+            # Compare only configuration, never counters, timestamps, error
+            # history or last-command diagnostics returned by get_config().
+            def config_only(service):
+                with service._lock:
+                    return service.config.as_dict()
+
+            before_camera = camera_service.status() if "camera" in groups else {}
+            was_running = before_camera.get("running") is True
+            effective = {}
+            if "camera" in groups:
+                effective["camera"] = config_only(camera_service)
+            if "motor" in groups:
+                effective["motor"] = config_only(motor_service)
+            if "ai_mode" in groups:
+                effective["ai_mode"] = ai_drive_service.status()["settings"]
+
+            def apply_selected(candidate):
+                # Apply only touched keys, not a potentially stale full config.
+                requested = {group: {key: candidate[group][key] for key in partial[group]}
+                             for group in groups}
+                ok, message = apply_runtime_settings(requested)
+                if not ok:
+                    return False, message
+                actual = {}
+                if "camera" in groups:
+                    actual["camera"] = config_only(camera_service)
+                    state = camera_service.status()
+                    if state.get("running") is not was_running or (was_running and state.get("backend") != before_camera.get("backend")):
+                        return False, "Camera running state or backend changed unexpectedly."
+                if "motor" in groups:
+                    actual["motor"] = config_only(motor_service)
+                if "ai_mode" in groups:
+                    actual["ai_mode"] = ai_drive_service.status()["settings"]
+                for group, values in requested.items():
+                    if any(actual[group].get(key) != value for key, value in values.items()):
+                        return False, "Runtime readback differs from requested settings."
+                return True, message
+
+            def restore():
+                # Try every affected service even if another restore fails.
+                outcomes = []
+                for group in ("camera", "motor", "ai_mode"):
+                    if group in effective:
+                        try:
+                            ok, _ = apply_runtime_settings({group: effective[group]})
+                            outcomes.append(ok)
+                        except Exception:
+                            outcomes.append(False)
+                if "camera" in groups:
+                    state = camera_service.status()
+                    if was_running and not state.get("running"):
+                        started, _ = camera_service.start()
+                        outcomes.append(started)
+                    elif not was_running and state.get("running"):
+                        stopped, _ = camera_service.stop()
+                        outcomes.append(stopped)
+                    state = camera_service.status()
+                    outcomes.append(config_only(camera_service) == effective["camera"]
+                                    and state.get("running") is was_running
+                                    and (not was_running or state.get("backend") == before_camera.get("backend")))
+                if "motor" in groups:
+                    outcomes.append(config_only(motor_service) == effective["motor"])
+                if "ai_mode" in groups:
+                    outcomes.append(ai_drive_service.status()["settings"] == effective["ai_mode"])
+                return all(outcomes)
+
+            result, status = settings_manager.apply_transaction(expected, partial, apply_selected, restore)
+            return jsonify(result), status
         ok, settings, report = settings_manager.save(data) if data else (True, settings_manager.get(), None)
         if not ok:
             return jsonify(report_payload(False, report, "Runtime settings were not saved.", settings=settings)), 400
