@@ -166,6 +166,9 @@ class AIBrowserScenario(unittest.TestCase):
                         expect(page.locator("#mdrvPreviewFrame")).to_have_attribute("data-preview-mode","live")
                         wait(lambda:camera.get_jpeg_frame_info()[1]>0)
                         page.wait_for_timeout(1100)
+                        page.locator("#mdrvRecordToggle").click()
+                        expect(page.locator("#mdrvRecordingIndicator")).to_have_attribute("data-v17-capture-state","active",timeout=15000)
+                        sid=page.request.get(url+"/api/recording/status").json()["recording"]["active_session"]["session_id"]
                         before_ai=ai.status()
                         tracked=("last_raw_prediction","last_safe_command","last_corrected_command","last_motor_output","last_prediction_at_utc","last_frame_seq")
                         # age_s and active are derived from the clock; compare
@@ -174,7 +177,7 @@ class AIBrowserScenario(unittest.TestCase):
                         with ai._lock:
                             before_correction=(deepcopy(ai._manual_correction),ai._manual_correction_at)
                         before_motor=motor.status()["last_command"]
-                        button=page.get_by_role("button",name="Toggle AI prediction snapshot")
+                        button=page.get_by_role("button",name="Toggle AI prediction")
                         with page.expect_response(lambda r:r.url.endswith("/api/ai/predict-once") and r.request.method=="POST",timeout=15000) as predicted:
                             button.click()
                         data=predicted.value.json()
@@ -191,10 +194,60 @@ class AIBrowserScenario(unittest.TestCase):
                             self.assertEqual((ai._manual_correction,ai._manual_correction_at),before_correction)
                         self.assertEqual(motor.status()["last_command"],before_motor)
                         self.assertTrue(zero(runtime));self.assertFalse(ai.status()["drive_output_enabled"])
+                        samples=[data]
+                        for _ in range(2):
+                            with page.expect_response(lambda r:r.url.endswith("/api/ai/predict-once") and r.request.method=="POST",timeout=8000) as received:
+                                page.wait_for_timeout(750)
+                            sample=received.value.json()
+                            self.assertTrue(sample["ok"],sample)
+                            samples.append(sample)
+                        seqs=[v["source_frame_seq"] for v in samples]
+                        self.assertEqual(seqs,sorted(set(seqs)))
+                        self.assertEqual(len(seqs),3)
+                        expect(button).to_have_attribute("aria-pressed","true")
+                        self.assertEqual({k:ai.status()[k] for k in tracked},{k:before_ai[k] for k in tracked})
+                        with ai._lock:
+                            self.assertEqual((ai._manual_correction,ai._manual_correction_at),before_correction)
+                        self.assertEqual(motor.status()["last_command"],before_motor)
+                        self.assertTrue(zero(runtime))
+                        page.locator("#mdrvOverlayToggle").click()
+                        expect(page.locator("#mdrvOverlayToggle")).to_have_attribute("aria-pressed","false")
+                        expect(guide).to_be_visible()
+                        page.locator("#mdrvOverlayToggle").click()
                         shot(page,"v17-m07-manual-prediction")
-                        expect(button).to_have_attribute("data-v17-manual-prediction","off",timeout=5000)
+                        button.click()
+                        expect(button).to_have_attribute("aria-pressed","false")
                         expect(guide).to_be_hidden()
-                        (evidence/"v17-m07-manual-prediction.json").write_text(json.dumps({"revision":os.environ.get("GITHUB_SHA"),"hardware_enabled":False,"raw":data["raw_prediction"],"source_frame_seq":data["source_frame_seq"],"isolated_ai_history":True,"unchanged_motor_command":True,"neutral":zero(runtime),"expiry":True,"screenshot_sha256":screenshots["v17-m07-manual-prediction"]},indent=2))
+                        idle_requests=[]
+                        def observe(req):
+                            if req.method=="POST" and req.url.endswith("/api/ai/predict-once"):idle_requests.append(req.url)
+                        page.on("request",observe)
+                        page.wait_for_timeout(1800)
+                        self.assertEqual(idle_requests,[])
+                        page.remove_listener("request",observe)
+                        page.locator("#mdrvRecordToggle").click()
+                        expect(page.locator("#mdrvRecordingIndicator")).to_have_attribute("data-v17-capture-state","off",timeout=15000)
+                        items=page.request.get(url+"/api/recording/items").json()["collections"]["recordings"]
+                        item=next(v for v in items if v["id"].endswith(sid))
+                        archive=page.request.get(url+"/api/recording/download.zip",params={"kind":"recording","id":item["id"]})
+                        self.assertTrue(archive.ok)
+                        contents=archive.body()
+                        dest=evidence/"v17-m07-manual-prediction-recording.zip";dest.write_bytes(contents)
+                        with zipfile.ZipFile(io.BytesIO(contents)) as z:
+                            self.assertIsNone(z.testzip())
+                            rn=next(n for n in z.namelist() if n.endswith("/records.jsonl"));prefix=rn.rsplit("/",1)[0]
+                            records=[json.loads(v) for v in z.read(rn).splitlines()]
+                            labels=[json.loads(v) for v in z.read(prefix+"/labels.jsonl").splitlines()]
+                            manifest=json.loads(z.read(prefix+"/manifest.json"))
+                            self.assertTrue(records)
+                            self.assertEqual(len(records),len(labels));self.assertEqual(len(labels),manifest["frame_count"]);self.assertFalse(manifest["running"])
+                            for row,label in zip(records,labels):
+                                cmd=row["motor_state"]["last_command"]
+                                self.assertEqual(label["control_label_source"],"manual_command")
+                                self.assertEqual((label["steering"],label["throttle"]),(cmd.get("steering",0),cmd.get("throttle",0)))
+                                self.assertEqual((label["steering"],label["throttle"]),(0,0))
+                                with Image.open(io.BytesIO(z.read(prefix+"/"+label["frame"]))) as im:im.verify()
+                        (evidence/"v17-m07-manual-prediction.json").write_text(json.dumps({"revision":os.environ.get("GITHUB_SHA"),"hardware_enabled":False,"raw":data["raw_prediction"],"source_frame_sequences":seqs,"isolated_ai_history":True,"unchanged_motor_command":True,"neutral":zero(runtime),"independent_actual_toggle":True,"off_requests":len(idle_requests),"recording_frames":len(labels),"recording_sha256":digest(dest),"screenshot_sha256":screenshots["v17-m07-manual-prediction"]},indent=2))
                         # Deliberately block one visual inference, then exercise
                         # real HTTP handlers on independent Flask clients.
                         import threading

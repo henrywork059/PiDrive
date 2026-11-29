@@ -251,3 +251,7 @@ body[data-pisd-v17="ai"] .v17-ai-raw-guide {position:absolute;inset:0;width:100%
 body[data-pisd-v17="ai"] .v17-ai-raw-guide[hidden] {display:none!important}
 body[data-pisd-v17="ai"] .v17-ai-raw-guide path {fill:none;stroke:#FFBD57;stroke-width:.65;stroke-dasharray:3 2;opacity:.95}
 body[data-pisd-v17="ai"] .v17-ai-guide-toggle {min-height:44px;min-width:44px}
+
+/* Continuous Manual prediction remains independently visible. */
+body[data-pisd-v17="manual"] .v17-manual-prediction-guide {z-index:2}
+body[data-pisd-v17="manual"] [data-v17-manual-prediction="shown"] {outline:2px solid #FFBD57;outline-offset:2px}

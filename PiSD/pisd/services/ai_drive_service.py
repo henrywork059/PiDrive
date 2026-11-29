@@ -215,6 +215,8 @@ class AIDriveService:
                 "mode": self._mode,
                 "drive_output_enabled": bool(self._drive_output_enabled),
                 "last_frame_seq": int(self._last_frame_seq),
+                # Public diagnostic epoch only, not an authority credential.
+                "manual_visual_epoch": self._visual_prediction_epoch,
                 "camera_frame_age_s": frame_age_s,
                 "camera_frame_timeout_s": frame_timeout_s,
                 "camera_frame_stale": bool(self._camera_frame_fault_latched or (frame_age_s is not None and frame_age_s > frame_timeout_s)),
@@ -627,9 +629,13 @@ class AIDriveService:
         """
         clean_reason = str(reason or "manual_override")[:80]
         with self._lock:
-            self._visual_prediction_epoch += 1
             was_running = bool(self._running and self._thread and self._thread.is_alive())
             was_drive = bool(was_running and self._mode == "drive")
+            # Normal manual command updates must not invalidate independent
+            # visual inference. Actual STOP, authority revocation or an
+            # AI-drive takeover does invalidate it.
+            if was_drive or clean_reason in {"control_stop", "v17_authority_revoke"}:
+                self._visual_prediction_epoch += 1
             if was_drive or self._drive_output_enabled:
                 self._mode = "preview"
                 self._drive_output_enabled = False
@@ -750,7 +756,7 @@ class AIDriveService:
                 return {"ok": False, "message": "Prediction no longer fresh."}
             return {"ok": True, "raw_prediction": {"steering": float(steering), "throttle": float(throttle)},
                     "source_frame_seq": int(seq), "source_frame_at": at, "model_id": model_id,
-                    "visual_only": True}
+                    "visual_only": True, "manual_visual_epoch": epoch}
         except Exception:
             return {"ok": False, "message": "Visual prediction failed; retry explicitly."}
         finally:
