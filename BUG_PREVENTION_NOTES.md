@@ -76,3 +76,8 @@ Some patch notes report newer version numbers than currently embedded app consta
   - confirm entry-point scripts and README commands still match repo files
 - In release notes, state whether the patch is applied in the current branch or documented as forward/historical.
 - Add a short “code marker check” section to release PRs for transparency.
+
+
+## 5) Active-component and development-process prevention (2026-11-29)
+
+The historical CustomDrive/CustomTrainer entries remain reference only, not authorization to reactivate them. The [functional completion standard, section 6](docs/development/FUNCTIONAL_COMPLETION.md#6-failure-prevention-register-historical-lessons) consolidates current recurring patterns, source records and specific prevention checks across PiSD, PiServer, piTrainer and emulator. In particular require owner-requirement traceability and real screenshot review for visual completion; normalized settings readback and exact rollback/restart; bounded request ownership; strict trainer schema/identity parity; isolated emulator workspaces and exact origin; exact branch/package ancestry; immutable evidence inputs; meaningful CI failure classification and real artifact review. Keep failed evidence, safety latches, current version/baseline rules and applicable mandatory thresholds. Group related functional and visual changes when needed to deliver a coherent authorized workflow, with focused regression coverage; the historical recommendation in section 3 is not a prohibition on integrated redesign. Append new root-cause patterns with exact evidence and preventive tests; distinguish hypotheses and unverified risks from demonstrated defects.

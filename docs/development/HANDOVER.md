@@ -65,3 +65,14 @@ Use only applicable gates; justify N/A. Include actual run attempt, failed job I
 ## 6. Copy-ready next task
 
 Continue PiDrive [workstream] from exact HEAD [SHA] on [branch/PR]. Verify live main and related concurrent branches; verify exact [CI run IDs] and resolve real failures first. Prioritize [functional requirement IDs and observable completion criteria]. Preserve [specific previous fixes, safety, configuration, data, UI and benchmark contracts]. Add focused regressions and independently inspect applicable artifacts. Publish candidate [version only if justified and available]. Follow [AGENTS.md](../../AGENTS.md), [integration playbook](INTEGRATION.md) and [stabilization gate](../stabilization_acceptance.md). Do not merge, promote or deploy without separate authorization.
+
+
+## 7. Required completion addendum for new milestones (2026-11-29)
+
+Use [Functional completion](FUNCTIONAL_COMPLETION.md) for status semantics. Add this requirement-level table (replaces ambiguous complete/partial shorthand for new records, not historical records):
+
+| Original ID / owner source | Observable workflow and result | Implemented | Integrated | Software | Design/UX | Owner | Physical/release | Evidence / blocker |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| | | | | | | | | |
+
+Report separate counts with original denominator and unresolved IDs; justify N/A. Include actual before/after visual comparison and remaining requirements, source/tested SHA vs documentation HEAD, pending CI and independent useful work performed while it ran, and next substantial authorized batch. State whether further milestones are already authorized and whether a real blocker requires a decision. Do not infer owner acceptance, merge, promotion or deployment. Keep a single canonical progress tracker and link evidence rather than duplicate inconsistent status snapshots.
