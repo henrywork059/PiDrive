@@ -35,7 +35,7 @@ def _normalise_command_source(value: Any, label: Any = "") -> str:
     raw = str(value or "").strip().lower().replace("-", "_")
     if raw in {"ai", "ai_output", "ai_safe", "ai_safe_command", "model", "model_output"}:
         return "ai_safe_command"
-    if raw in {"manual", "manual_command", "motor", "motor_command"}:
+    if raw in {"manual", "manual_command", "motor", "motor_command", "v17_actual_command"}:
         return "manual_command"
     label_text = str(label or "").strip().lower()
     if label_text.startswith("ai_mode") or label_text.startswith("ai_"):

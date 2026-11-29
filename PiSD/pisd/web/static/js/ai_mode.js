@@ -43,6 +43,8 @@
   let recordingRunning = Boolean(initial.recording?.running);
   let confirmedRecording = null;
   const recordingGate = window.PiSDRecordingReader.createRecordingGate();
+  const v17Capture = document.body.dataset.pisdV17 === 'ai' ?
+    window.PiSDRecordingReader.createV17CaptureHUD({record: els.aiRecordToggle, snapshot: els.aiSaveSnapshot, indicator: els.aiRecordingState}) : null;
   let overlayEnabled = true;
   let lastAIStatus = initial.ai_mode || {};
   // R32: backend status, not page selection, governs the indicated motor owner.
@@ -51,6 +53,7 @@
   let readinessOffline = false;
   function renderOperatingReadiness(status = lastReadinessStatus, offline = readinessOffline) {
     readinessOffline = offline;
+    window.PiSDV17CapturePlacement?.observeMotor(status, offline);
     const readiness = window.PiSDOperatingReadiness.projectReadiness(status, {
       screen: 'ai',
       confirmed: Boolean(els.aiEnableMotor?.checked),
@@ -90,6 +93,7 @@
       if (recordingGate.accept(recordingRead)) renderRecording(data.recording);
     } catch (error) {
       renderOperatingReadiness(lastReadinessStatus, true);
+      if (recordingGate.accept(recordingRead)) v17Capture?.unverified();
     } finally {
       readinessPollBusy = false;
     }
@@ -592,6 +596,7 @@
   }
 
   function renderRecording(recording = {}) {
+    const incoming = recording;
     recording = window.PiSDRecordingReader.retainConfirmedRecording(confirmedRecording, recording);
     if (typeof recording.running === 'boolean') confirmedRecording = recording;
     recordingRunning = recording?.running === true;
@@ -606,6 +611,7 @@
       els.aiRecordToggle.textContent = recordingRunning ? 'Stop rec' : 'Record';
       els.aiRecordToggle.classList.toggle('mdrv-recording-on', recordingRunning);
     }
+    v17Capture?.observe(incoming);
   }
 
   async function refreshStatus() {
@@ -624,6 +630,7 @@
       return data;
     } catch (err) {
       renderOperatingReadiness(lastReadinessStatus, true);
+      if (recordingGate.accept(recordingRead)) v17Capture?.unverified();
       log(err.message, err.payload || {});
       return null;
     }
@@ -1451,11 +1458,14 @@
   }
 
   async function saveAISnapshot() {
+    if (v17Capture && !v17Capture.can('snapshot')) return;
     if (!recordingGate.begin()) return;
+    v17Capture?.begin('snapshot');
     try {
       await api('/api/camera/start', { method: 'POST', body: {} }).catch(() => null);
-      const data = await api('/api/recording/capture', { method: 'POST', body: { label: 'ai_mode_capture', command_source: 'ai_safe_command' } });
+      const data = await api('/api/recording/capture', { method: 'POST', body: { label: 'ai_mode_capture', command_source: 'ai_safe_command', ...(v17Capture ? {command_source:'v17_actual_command'} : {}) } });
       if (data.ok !== true) throw new Error('Recording acknowledgement missing.');
+      if (v17Capture && !(data.record?.frame_id && data.record?.relative_file)) throw new Error('Capture file identity missing.');
       renderRecording(data.recording || {});
       if (els.aiPreviewCaption) {
         const livePreviewActive = els.aiPreviewFrame?.dataset.previewMode === 'live' || String(els.aiPreviewImage?.src || '').includes('/video_feed');
@@ -1468,34 +1478,44 @@
       log('AI snapshot saved. Live stream kept running when already active.', data.record || data.recording || {});
       await refreshAIRecordingFiles();
     } catch (err) {
+      if (typeof err.payload?.recording?.running === 'boolean') renderRecording(err.payload.recording);
+      else v17Capture?.unverified();
       showRecordingNotice('Snapshot not confirmed. Check connection or recent errors.');
       log(err.message, err.payload || {});
-    } finally { recordingGate.finish(); }
+    } finally { recordingGate.finish(); v17Capture?.finish(); }
+    if (v17Capture) await refreshStatus();
   }
 
   async function toggleAIRecording() {
+    const stopping = v17Capture?.needsStop() ?? recordingRunning;
+    const action = stopping ? 'stop' : 'start';
+    if (v17Capture && !v17Capture.can(action)) return;
     if (!recordingGate.begin()) return;
+    v17Capture?.begin(action);
     try {
-      if (recordingRunning) {
+      if (stopping) {
         const data = await api('/api/recording/stop', { method: 'POST', body: {} });
         if (data.ok !== true) throw new Error('Recording acknowledgement missing.');
         renderRecording(data.recording || {});
+        if (v17Capture && v17Capture.phase() !== 'off') throw new Error('Recording finalisation not confirmed.');
         showRecordingNotice('Recording stop acknowledged.');
         log('AI recording stopped.', data.stopped_session || data.recording || {});
       } else {
         await api('/api/camera/start', { method: 'POST', body: {} }).catch(() => null);
         const fps = clamp(Number(els.aiUpdateHz?.value || 20), 0.2, 30, 20);
-        const data = await api('/api/recording/start', { method: 'POST', body: { label: 'ai_mode', fps, command_source: 'ai_safe_command' } });
+        const data = await api('/api/recording/start', { method: 'POST', body: { label: 'ai_mode', fps, command_source: 'ai_safe_command', ...(v17Capture ? {command_source:'v17_actual_command'} : {}) } });
         if (data.ok !== true) throw new Error('Recording acknowledgement missing.');
         renderRecording(data.recording || {});
+        if (v17Capture && v17Capture.phase() !== 'active') throw new Error('Active recording session not confirmed.');
         showRecordingNotice('Recording start acknowledged.');
         log('AI recording started.', data.recording?.active_session || data.recording || {});
       }
     } catch (err) {
       if (typeof err.payload?.recording?.running === 'boolean') renderRecording(err.payload.recording);
+      else v17Capture?.unverified();
       showRecordingNotice('Recording request not confirmed. Refresh status.');
       log(err.message, err.payload || {});
-    } finally { recordingGate.finish(); }
+    } finally { recordingGate.finish(); v17Capture?.finish(); }
     await refreshStatus();
     await refreshAIRecordingFiles();
   }

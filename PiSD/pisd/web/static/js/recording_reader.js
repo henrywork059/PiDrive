@@ -72,5 +72,76 @@
       }
     };
   }
-  root.PiSDRecordingReader = {createReader, describeRecording, retainConfirmedRecording, createRecordingGate};
+  // V17 uses only fresh backend evidence. A retained historical "running"
+  // value must not present a confirmed red dot after a failed status read.
+  function createCaptureState() {
+    let observed = null, pending = null;
+    function phase() {
+      if (typeof observed?.running !== 'boolean') return 'unknown';
+      const session = observed.active_session?.session_id;
+      if (typeof session === 'string' && session.trim()) {
+        return observed.finalising === true || !observed.running ? 'finalising' : 'active';
+      }
+      return observed.running || observed.finalising ? 'unknown' : 'off';
+    }
+    function can(action) {
+      return !pending && phase() !== 'unknown' &&
+        !(action === 'snapshot' && phase() === 'finalising');
+    }
+    return {
+      observe(data) { observed = typeof data?.running === 'boolean' ? data : null; },
+      unverified() { observed = null; },
+      phase, can,
+      needsStop: () => ['active','finalising'].includes(phase()),
+      begin(action) { if (!can(action)) return false; pending = action; return true; },
+      finish() { pending = null; },
+      view() {
+        const p = phase();
+        const elapsed = observed?.elapsed_seconds;
+        let clock = 'elapsed unknown';
+        if (typeof elapsed === 'number' && Number.isFinite(elapsed) && elapsed >= 0) {
+          const n = Math.floor(elapsed);
+          clock = String(Math.floor(n / 60)).padStart(2,'0') + ':' + String(n % 60).padStart(2,'0');
+        }
+        return {phase: pending ? 'pending' : p, confirmed: p,
+          text: pending ? ({start:'Starting recording…',stop:'Finalising recording…',snapshot:'Capturing frame…'}[pending] || 'Capture pending…') :
+            p === 'active' ? 'REC ' + clock : p === 'finalising' ? 'Finalisation pending — retry stop' :
+              p === 'off' ? 'REC off' : 'REC unknown — check connection',
+          canRecord: can('start'), canSnapshot: can('snapshot'),
+          recordLabel: ['active','finalising'].includes(p) ? 'Stop recording' : 'Start recording'};
+      }
+    };
+  }
+  function createV17CaptureHUD({record, snapshot, indicator}) {
+    const state = createCaptureState();
+    if (record) { record.classList.add('v17-capture-button','v17-record-button'); record.type = 'button'; }
+    if (snapshot) { snapshot.classList.add('v17-capture-button','v17-snapshot-button'); snapshot.type = 'button'; }
+    function render() {
+      const v = state.view();
+      if (indicator) {
+        indicator.dataset.recording = v.phase === 'active' ? 'on' : v.phase === 'off' ? 'off' : 'unknown';
+        indicator.dataset.v17CaptureState = v.phase;
+        if (indicator.textContent !== v.text) indicator.textContent = v.text;
+      }
+      if (record) {
+        record.disabled = !v.canRecord;
+        record.setAttribute('aria-label', v.recordLabel);
+        record.title = v.recordLabel;
+        record.dataset.v17RecordAction = state.needsStop() ? 'stop' : 'start';
+        record.setAttribute('aria-busy', String(v.phase === 'pending'));
+      }
+      if (snapshot) {
+        snapshot.disabled = !v.canSnapshot;
+        snapshot.setAttribute('aria-label','Capture snapshot');
+        snapshot.title = 'Capture snapshot';
+      }
+    }
+    render();
+    return {...state,
+      observe(data) { state.observe(data); render(); },
+      unverified() { state.unverified(); render(); },
+      begin(action) { const ok = state.begin(action); render(); return ok; },
+      finish() { state.finish(); render(); }};
+  }
+  root.PiSDRecordingReader = {createReader, describeRecording, retainConfirmedRecording, createRecordingGate, createCaptureState, createV17CaptureHUD};
 })(typeof window !== 'undefined' ? window : globalThis);

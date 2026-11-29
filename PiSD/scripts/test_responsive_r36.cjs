@@ -52,7 +52,7 @@ test('missing recording status cannot clear a confirmed active session',()=>{
   const end=js.indexOf('  async function refreshStatus()',start);
   assert.ok(start>=0&&end>start);
   const session={},state={dataset:{}},button={classList:{toggle(){}}};
-  const run=new Function('window','document','els','let recordingRunning=false,confirmedRecording=null;'+js.slice(start,end)+';return renderRecording;')(
+  const run=new Function('window','document','els','let recordingRunning=false,confirmedRecording=null,v17Capture=null;'+js.slice(start,end)+';return renderRecording;')(
     {PiSDRecordingReader:globalThis.PiSDRecordingReader},{getElementById:()=>session},{aiRecordingState:state,aiRecordToggle:button});
   run({running:true,frame_count:7,active_session:{session_id:'test'}});
   run({});assert.equal(state.textContent,'REC on · Frames: 7');assert.equal(session.textContent,'Session: test');

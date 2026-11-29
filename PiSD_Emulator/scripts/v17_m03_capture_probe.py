@@ -1,0 +1,160 @@
+"""M03 browser/real isolated HTTP capture evidence; no motor authorization."""
+import hashlib
+import io
+import json
+import zipfile
+from pathlib import Path
+from PIL import Image
+from playwright.sync_api import expect
+
+def capture_v17_capture(browser,runtime,origin,output,revision):
+    output=Path(output)
+    report={'revision':revision,'hardware_enabled':False,'checks':[]}
+    assert runtime.status()['hardware_enabled'] is False
+    ctx=browser.new_context(viewport={'width':1440,'height':900},accept_downloads=True)
+    page=ctx.new_page()
+    errors=[]; page.on('pageerror',lambda e:errors.append(str(e)))
+    api=ctx.request
+    def status():
+        r=api.get(origin+'/api/recording/status'); assert r.ok
+        return r.json()['recording']
+    def neutral():
+        m=runtime.status()['engine']['motor']
+        assert abs(m['left_intended'])<.001 and abs(m['right_intended'])<.001,m
+    def screenshot(name):
+        p=output/name;page.screenshot(path=str(p))
+        return {'file':p.name,'sha256':hashlib.sha256(p.read_bytes()).hexdigest()}
+    def placement(mode):
+        frame='#mdrvPreviewFrame' if mode=='manual' else '#aiPreviewFrame'
+        indicator='#mdrvRecordingIndicator' if mode=='manual' else '#aiRecordingState'
+        record='#mdrvRecordToggle' if mode=='manual' else '#aiRecordToggle'
+        snapshot='#mdrvCaptureFrame' if mode=='manual' else '#aiSaveSnapshot'
+        for w,h,expected in ((1440,900,'overlay'),(390,844,'rail'),(1440,900,'overlay')):
+            page.set_viewport_size({'width':w,'height':h})
+            page.evaluate('window.scrollTo(0,0)')
+            expect(page.locator(frame)).to_have_attribute('data-v17-capture-placement',expected)
+            expect(page.locator(indicator)).to_have_attribute('data-v17-capture-state','active')
+            page.wait_for_function("""s=>{const f=document.querySelector(s),i=f.querySelector('img'),o=f.querySelector('.mdrv-drive-overlay');
+                const a=i.getBoundingClientRect(),b=o.getBoundingClientRect();return a.height>0&&['x','y','width','height'].every(k=>Math.abs(a[k]-b[k])<=2)}""",arg=frame)
+            info=page.evaluate("""({frame,indicator,record,snapshot,mode})=>{
+                const f=document.querySelector(frame),d=document.querySelector('.v17-capture-dock'),r=document.querySelector(record),s=document.querySelector(snapshot),i=document.querySelector(indicator);
+                const rect=e=>{const a=e.getBoundingClientRect();return [a.x,a.y,a.width,a.height]};
+                const hit=e=>{const a=e.getBoundingClientRect(),t=document.elementFromPoint(a.x+a.width/2,a.y+a.height/2);return !!t&&e.contains(t)};
+                return {frame:rect(f),dock:rect(d),record:rect(r),snapshot:rect(s),indicator:rect(i),hits:[hit(r),hit(s)],
+                    names:[r.getAttribute('aria-label'),s.getAttribute('aria-label')],unique:[document.querySelectorAll(record).length,document.querySelectorAll(snapshot).length],
+                    dot:getComputedStyle(i,'::before').content,overflow:document.documentElement.scrollWidth>innerWidth+1,
+                    predict:mode==='ai'?rect(document.querySelector('#aiPredictOnce')):null, readout:d.querySelector('.v17-capture-readout').textContent};
+            }""",{'frame':frame,'indicator':indicator,'record':record,'snapshot':snapshot,'mode':mode})
+            assert all(x>=44 for key in ('record','snapshot') for x in info[key][2:]),info
+            assert info['names']==['Stop recording','Capture snapshot'] and info['unique']==[1,1],info
+            assert not info['overflow'] and info['dot'] not in ('none','normal'),info
+            if expected=='overlay':
+                f=info['frame'];r=info['record'];s=info['snapshot'];i=info['indicator'];d=info['dock']
+                assert abs(r[0]-s[0])<=1 and s[1]>=r[1]+r[3],info
+                assert d[0]>=f[0] and d[0]+d[2]<f[0]+f[2]/2 and d[1]+d[3]<=f[1]+f[3],info
+                assert i[0]>f[0]+f[2]/2 and i[1]<f[1]+50,info
+                assert all(info['hits']),info
+            else:
+                assert info['dock'][1]>=info['frame'][1]+info['frame'][3]-1,info
+                page.locator(record).scroll_into_view_if_needed()
+                assert page.locator(record).evaluate('e=>{const r=e.getBoundingClientRect();return e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}')
+            page.locator(record).focus()
+            page.keyboard.press('Tab')
+            expect(page.locator(snapshot)).to_be_focused()
+            assert status()['running']
+            neutral()
+            report['checks'].append({'case':'capture_placement','mode':mode,'viewport':[w,h],'placement':expected,'geometry':info,**screenshot(f'v17-m03-placement-{mode}-{w}-{len(report["checks"])}.png')})
+        page.evaluate('window.scrollTo(0,0)')
+    try:
+        assert not status()['running']
+        page.goto(origin+'/drive?mode=manual',wait_until='domcontentloaded')
+        page.locator('#mdrvLiveCamera').click()
+        expect(page.locator('#mdrvPreviewFrame')).to_have_attribute('data-preview-mode','live',timeout=15000)
+        expect(page.locator('#mdrvRecordingIndicator')).to_have_attribute('data-v17-capture-state','off')
+        page.locator('#mdrvRecordToggle').click()
+        expect(page.locator('#mdrvRecordingIndicator')).to_have_attribute('data-v17-capture-state','active',timeout=15000)
+        state=status();sid=state['active_session']['session_id']
+        page.wait_for_function("/REC [0-9]+:[0-9]{2}/.test(document.querySelector('#mdrvRecordingIndicator').textContent) && document.querySelector('#mdrvRecordingIndicator').textContent !== 'REC 00:00'",timeout=15000)
+        placement('manual')
+        report['checks'].append({'case':'manual_start','session_id':sid,**screenshot('v17-m03-manual.png')})
+        # A lost read cannot retain a confirmed active indicator; no new mutation.
+        def lost(route): route.abort()
+        page.route('**/api/status',lost)
+        expect(page.locator('#mdrvRecordingIndicator')).to_have_attribute('data-v17-capture-state','unknown',timeout=15000)
+        expect(page.locator('#mdrvRecordToggle')).to_be_disabled()
+        assert status()['running']
+        page.unroute('**/api/status',lost)
+        expect(page.locator('#mdrvRecordingIndicator')).to_have_attribute('data-v17-capture-state','active',timeout=15000)
+        report['checks'].append({'case':'unverified_then_recovered'})
+        page.locator('#mdrvStopTop').click()
+        assert status()['running']; neutral()
+        page.get_by_role('navigation',name='Driving cockpit mode').get_by_role('link',name='AI',exact=True).click()
+        expect(page.locator('body')).to_have_attribute('data-pisd-v17','ai',timeout=20000)
+        expect(page.locator('#aiRecordingState')).to_have_attribute('data-v17-capture-state','active',timeout=15000)
+        assert status()['active_session']['session_id']==sid
+        page.locator('#aiSaveSnapshot').click()
+        expect(page.locator('#aiRecordingNotice')).to_contain_text('Snapshot saved:',timeout=15000)
+        expect(page.locator('#aiRecordingState')).to_have_attribute('data-v17-capture-state','active',timeout=15000)
+        neutral()
+        placement('ai')
+        report['checks'].append({'case':'stop_and_mode_transition_preserve_recording',**screenshot('v17-m03-ai.png')})
+        page.locator('#aiRecordToggle').click()
+        expect(page.locator('#aiRecordingState')).to_have_attribute('data-v17-capture-state','off',timeout=15000)
+        state=status();assert not state['running'] and not state['active_session']
+        folders=api.get(origin+'/api/recording/items').json()['collections']['recordings']
+        item=next(x for x in folders if x['id'].endswith(sid))
+        result=api.get(origin+'/api/recording/download.zip',params={'kind':'recording','id':item['id']})
+        assert result.ok
+        data=result.body();p=output/'v17-m03-recording.zip';p.write_bytes(data)
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            assert z.testzip() is None
+            manifest=json.loads(z.read(next(n for n in z.namelist() if n.endswith('/manifest.json'))))
+            labels_name=next(n for n in z.namelist() if n.endswith('/labels.jsonl'))
+            rows=[json.loads(x) for x in z.read(labels_name).splitlines()]
+            assert rows and len(rows)==manifest['frame_count'] and not manifest['running']
+            prefix=labels_name.rsplit('/',1)[0]
+            for row in rows:
+                assert row['control_label_source']=='manual_command'
+                assert row['steering']==0 and row['throttle']==0
+                with Image.open(io.BytesIO(z.read(prefix+'/'+row['frame']))) as im: im.verify()
+        report['checks'].append({'case':'finalised_zip','frames':len(rows),'file':p.name,'sha256':hashlib.sha256(data).hexdigest()})
+        # Exercise the existing saved-data UI, not merely the download API.
+        page.locator('#aiFileKind').select_option('recording')
+        page.locator('#aiRefreshFiles').click()
+        expect(page.locator('#aiFileSelect option[value="'+item['id']+'"]')).to_have_count(1,timeout=15000)
+        page.locator('#aiFileSelect').select_option(item['id'])
+        expect(page.locator('#aiDownloadZip')).to_be_enabled()
+        with page.expect_download(timeout=15000) as event:
+            page.locator('#aiDownloadZip').click()
+        downloaded=output/'v17-m03-browser-download.zip'
+        event.value.save_as(str(downloaded))
+        with zipfile.ZipFile(downloaded) as a, zipfile.ZipFile(io.BytesIO(data)) as b:
+            assert a.testzip() is None
+            assert {n:hashlib.sha256(a.read(n)).hexdigest() for n in a.namelist()}=={n:hashlib.sha256(b.read(n)).hexdigest() for n in b.namelist()}
+        page.locator('#aiFileKind').select_option('snapshot')
+        page.locator('#aiSaveSnapshot').click()
+        expect(page.locator('#aiRecordingNotice')).to_contain_text('Snapshot saved:',timeout=15000)
+        expect(page.locator('#aiFileSelect option').first).not_to_have_attribute('value','',timeout=15000)
+        page.locator('#aiFileKind').select_option('recording')
+        page.locator('#aiFileSelect').select_option(item['id'])
+        expect(page.locator('#aiDeleteFolder')).to_be_enabled()
+        page.locator('#aiDeleteFolder').click()
+        confirm=page.get_by_role('group',name='Confirm destructive action')
+        expect(confirm).to_contain_text(item['id'])
+        confirm.get_by_role('button',name='Cancel').click()
+        assert any(x['id']==item['id'] for x in api.get(origin+'/api/recording/items').json()['collections']['recordings'])
+        page.locator('#aiDeleteFolder').click()
+        with page.expect_response(lambda r:r.request.method=='POST' and r.url.endswith('/api/recording/delete')) as response:
+            confirm.get_by_role('button',name='Delete permanently').click()
+        assert response.value.ok and response.value.json()['ok']
+        expect(page.locator('#aiFileSelect option[value="'+item['id']+'"]')).to_have_count(0,timeout=15000)
+        report['checks'].append({'case':'saved_data_ui_download_filter_cancel_confirm_delete','file':downloaded.name,'sha256':hashlib.sha256(downloaded.read_bytes()).hexdigest()})
+        neutral(); assert not errors,errors
+    finally:
+        try:
+            if status()['active_session']: api.post(origin+'/api/recording/stop',data={})
+            api.post(origin+'/api/control/stop',data={})
+        finally:
+            ctx.close()
+            report['page_errors']=errors
+            (output/'v17-m03-capture.json').write_text(json.dumps(report,indent=2),encoding='utf-8')

@@ -96,6 +96,18 @@ All PiSD test filenames above relative to PiSD/scripts unless explicitly qualifi
 
 ## 6. Completion and reporting rules
 
-New milestones: M0–M7, 0/8 implemented or accepted. Design approval 10/10 is not software PASS. After each authorized milestone log starting/ending SHA, touched paths, tests actually executed, artifacts, regression comparison, limitations and remaining scope; maintain latest and prior three applicable notes. Preserve failed evidence, unrelated progress counters and accepted configuration. Package only changed/new files and detailed PiSD/PATCH_NOTES when a future patch is requested, following existing exact structure and release policy. No full ZIP or patch issued here.
+New milestones: M0–M7. Initial design baseline was 0/8. Current scoped software qualification checkpoint (2026-11-29): **4/8 (50%)**, M0–M3 PASS; M4–M7 not started in this update. Design approval 10/10 is not owner release PASS.
+
+| Milestone | Scoped status |
+|---|---|
+| M0 | PASS (retained) |
+| M1 | PASS (retained) |
+| M2 | PASS (retained; existing compatibility limits) |
+| M3 | CLOSED / software PASS — runtime HEAD `2a9fc75e4d0473f1c4215c7d694d8bd967c6ae9f`, all five applicable CI workflows and 9/9 jobs passed; final browser 46177511716, artifact 15276497247; exact recording/recovery/trainer and responsive placement evidence in `PiSD/PATCH_NOTES/V17_M03_CAPTURE_CHECKPOINT.md` |
+| M4–M7 | Not started in this update; no authorization inferred |
+
+M3 qualification is limited to isolated software/emulator workflows; no owner acceptance, physical test, deployment, main merge or version promotion. Classic remains default. Preserve existing M02 safety restrictions, independent AI diagnostic metadata, narrow-image capture rail and existing AI-route predict-once access; wider Manual prediction integration and other owner-walkthrough requirements are not claimed complete. Prior failures and negative performance evidence remain recorded.
+
+ After each authorized milestone log starting/ending SHA, touched paths, tests actually executed, artifacts, regression comparison, limitations and remaining scope; maintain latest and prior three applicable notes. Preserve failed evidence, unrelated progress counters and accepted configuration. Package only changed/new files and detailed PiSD/PATCH_NOTES when a future patch is requested, following existing exact structure and release policy. No full ZIP or patch issued here.
 
 Prototype-only limitations: synthetic camera and model outputs, no actual uploads/downloads/recordings or restart persistence, simplified legacy adaptation, simulated readiness/faults, provisional physical parameters and turn cap, no lens-distortion or complete swept footprint qualification. These are not accepted production implementations. Safety authorization, calibrated camera data, motor response, threshold choices, route cutover timing and final promotion remain gated. This file is a design/implementation plan only. Stop here until explicit development authorization.
