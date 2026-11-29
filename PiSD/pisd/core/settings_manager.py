@@ -14,6 +14,7 @@ from pisd.core.config_recovery import ConfigRecovery
 # than deleting the history of that planned path.
 # from pisd.core.errors import ok_payload, report_payload
 from pisd.core.presentation_registry import PRESENTATION_DEFAULTS
+from pisd.core.physical_overlay import DEFAULT_PHYSICAL_OVERLAY, normalise_physical
 
 DEFAULT_RUNTIME_SETTINGS: dict[str, Any] = {
     "camera": {},
@@ -24,6 +25,7 @@ DEFAULT_RUNTIME_SETTINGS: dict[str, Any] = {
         "drag_send_interval_ms": 90,
         "preview_mode": "live",
         "recording_fps": 6.0,
+        "physical_overlay": copy.deepcopy(DEFAULT_PHYSICAL_OVERLAY),
         "overlay": {
             "enabled": True,
             # PiSD_0_8_10: reduced Manual Drive overlay calibration controls. These are
@@ -433,6 +435,7 @@ class SettingsManager:
                 value = float(default)
             overlay[key] = value if math.isfinite(value) else float(default)
         manual["overlay"] = overlay
+        manual["physical_overlay"] = normalise_physical(manual.get("physical_overlay"))
 
         ai = merged.setdefault("ai_mode", {})
         ai_defaults = self.defaults.get("ai_mode", {})

@@ -52,6 +52,7 @@
     clearTimeout(startupTimer);startupTimer=null;img.hidden=false;idle.hidden=true;
     cameraStatus.textContent="Live camera preview — synthetic test inputs only.";
     $("v17CalDiagram").style.aspectRatio=img.naturalWidth+" / "+img.naturalHeight;
+    redraw();
   });
   img.addEventListener("error",()=>{if(streaming)stopPreview("Camera stream unavailable; retry explicitly.");});
   live.addEventListener("click",startPreview);close.addEventListener("click",()=>stopPreview());
@@ -83,6 +84,7 @@
   }
   function redraw(){
     if(!current.active||!current.confirmed||!helper)return;
+    if(window.PiSDPhysicalCalibration?.render(current))return;
     const draft={enabled:field("enabled").checked};
     for(const key of keys){
       const el=field(key);

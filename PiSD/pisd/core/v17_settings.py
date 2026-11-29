@@ -3,6 +3,7 @@ are editable through the settings transaction. Existing explicit model and
 motor-tuning workflows own their respective operations.
 """
 import math
+from pisd.core.physical_overlay import PARAMETERS
 
 # path, human label, kind (bool/choice/number/integer), constraints
 def n(key, label, lo, hi, step=0.01):
@@ -53,6 +54,12 @@ FIELDS = {
         ('manual_drive.overlay.horizon_y','Horizon position','finite',[-20,100,1]),
         ('manual_drive.overlay.perspective_scale','Perspective','finite',[1,140,1]),
         ('manual_drive.overlay.opacity','Opacity','finite',[0,1,.01]),
+        c('manual_drive.physical_overlay.engine','Overlay engine','legacy','physical_v1'),
+        *[n('manual_drive.physical_overlay.'+key,label,*PARAMETERS[key][1:]) for key,label in (
+            ('camera_height','Camera height'),('pitch','Downward pitch'),('horizontal_fov','Horizontal FOV'),
+            ('forward_offset','Forward offset'),('optical_y','Optical centre Y'),
+            ('wheel_track','Wheel track'),('corridor_width','Corridor width'),('turn_correction','Turn correction'),
+            ('maximum_speed','Maximum speed'),('lookahead','Lookahead time'),('opacity','Opacity'))],
     ],
     'Driving': [
         n('manual_drive.speed','Manual speed',0,1), n('manual_drive.max_speed_limit','Manual speed limit',.1,1),

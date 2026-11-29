@@ -163,6 +163,49 @@ s['recording'].close();s['ai_drive'].close();s['motor'].close();s['camera'].stop
         self.assertEqual(self.s["motor"].last_left,0)
         self.assertEqual(self.s["motor"].last_right,0)
 
+    def test_experimental_physical_settings_and_motor_mapping(self):
+        before=self.read()
+        self.assertEqual(before["manual_drive"]["physical_overlay"]["engine"],"legacy")
+        change={"manual_drive.physical_overlay.engine":"physical_v1","manual_drive.physical_overlay.camera_height":.31}
+        r=self.apply(before,change);self.assertEqual(r.status_code,200,r.get_json())
+        after=self.read()
+        from copy import deepcopy
+        expected=deepcopy(before);expected["manual_drive"]["physical_overlay"].update(engine="physical_v1",camera_height=.31)
+        self.assertEqual(after,expected)
+        from pisd.core.settings_manager import SettingsManager
+        self.assertEqual(SettingsManager(self.s["settings"].path,self.s["settings"].defaults).get(),after)
+        for k,v in (("camera_height",0),("pitch",90),("opacity",1.1),("engine","physical_v2"),("schema_version",2)):
+            self.assertEqual(self.apply(after,{"manual_drive.physical_overlay."+k:v}).status_code,400)
+        self.assertEqual(self.read(),after)
+        # Compare independent JS mapper to the actual existing MotorService
+        # mapping with no calls to update(), GPIO or motion authorization.
+        from pisd.services.motor_service import MotorConfig
+        from dataclasses import replace
+        motor=self.s["motor"];original=motor.config;cases=[]
+        try:
+            for mode in ("turn_rate","arcade_mix"):
+                for pivot in (False,True):
+                    for direction in (-1,1):
+                        motor.config=replace(MotorConfig(),steering_mode=mode,allow_pivot_turn=pivot,steering_direction=direction,
+                            left_direction=-1,right_direction=1,left_max_speed=.74,right_max_speed=.91,left_bias=.08,right_bias=-.04,min_inside_speed=.23,steer_mix=.65)
+                        for steering,throttle in ((0,.4),(.6,.4),(-.6,.4),(1,0),(-1,0),(.7,-.5),(0,0),(1,1),(-1,-1)):
+                            with motor._lock:
+                                actual=motor._map_drive_locked(steering,throttle,motor.config.steer_mix)
+                            cases.append({"s":steering,"t":throttle,"config":motor.config.as_dict(),"expected":actual})
+        finally:motor.config=original
+        helper=Path(__file__).resolve().parents[1]/"pisd/web/static/js/physical_overlay_geometry.js"
+        code="require(process.argv[1]);const fs=require('fs');const a=JSON.parse(fs.readFileSync(0,'utf8'));process.stdout.write(JSON.stringify(a.map(c=>PiSDPhysicalGeometry.mapCommand(c.s,c.t,c.config))));"
+        proc=subprocess.run(["node","-e",code,str(helper)],input=json.dumps(cases),capture_output=True,text=True,check=True,timeout=15)
+        mapped_cases=json.loads(proc.stdout)
+        self.assertEqual(len(mapped_cases),len(cases))
+        for case,mapped in zip(cases,mapped_cases):
+            for a,b in zip(case["expected"],[mapped["leftHardware"],mapped["rightHardware"],mapped["left"],mapped["right"]]):self.assertAlmostEqual(a,b,places=12)
+        self.assertEqual(len(cases),72)
+        self.assertEqual(motor.last_left,0);self.assertEqual(motor.last_right,0)
+        restore={"manual_drive.physical_overlay."+k:before["manual_drive"]["physical_overlay"][k] for k in ("engine","camera_height")}
+        self.assertEqual(self.apply(after,restore).status_code,200)
+        self.assertEqual(self.read(),before)
+
     def test_active_owner_blocked_and_classic_unchanged(self):
         before=self.read()
         claim=self.c.post("/api/v17/authority/claim",json={"safety_ack":True,"enable_motor_output":True})

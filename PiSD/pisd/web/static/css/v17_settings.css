@@ -67,3 +67,16 @@ body.v17-settings-page .v17-calibration-controls .st-form-grid {grid-template-co
   body.v17-settings-page .st-topbar .st-actions {margin-left:auto}
   body.v17-settings-page .v17-calibration-controls .st-form-grid {grid-template-columns:minmax(0,1fr) !important}
 }
+
+/* M06 experimental controls share the existing single M05 preview. */
+.v17-settings-page #v17PhysicalTabs {display:flex;flex-wrap:wrap;gap:4px}
+.v17-settings-page #v17PhysicalDiagram {background:#17191d;aspect-ratio:16/9;width:100%}
+.v17-settings-page #v17PhysicalGuide path {stroke:#57ffed;stroke-width:1.6;fill:none;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+.v17-settings-page #v17PhysicalGuide [data-physical=surface] {fill:#57ffed;stroke:none}
+.v17-settings-page #v17PhysicalGuide [data-physical=center] {stroke-dasharray:4 3}
+.v17-settings-page #v17PhysicalDiagram text {font-size:4px;fill:#e5e7eb}
+.v17-settings-page #v17PhysicalDiagram path,.v17-settings-page #v17PhysicalDiagram line {fill:none;stroke:#9db5c7;stroke-width:.65}
+.v17-settings-page #v17PhysicalDiagram [data-highlight=true] {stroke:#57ffed;stroke-width:1.4}
+.v17-settings-page #v17PhysicalDiagram [data-role=corridor] {fill:#57ffed;fill-opacity:.14;stroke:#57ffed}
+
+.v17-settings-page #v17PhysicalProjectionNotice {margin:0;font-size:.88rem;line-height:1.35;overflow-wrap:anywhere}
