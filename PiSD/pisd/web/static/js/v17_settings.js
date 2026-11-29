@@ -9,11 +9,13 @@
   const status=message=>{$("v17SettingsStatus").textContent=message;};
   function read(el) {
     if(el.dataset.kind==="bool")return el.checked;
+    if(el.dataset.kind==="crop"){try{return JSON.parse(el.value);}catch{return undefined;}}
     if(el.dataset.kind==="choice"){try{return JSON.parse(el.value);}catch{return undefined;}}
     return el.value===""?undefined:Number(el.value);
   }
   function fill(el,value){
     if(el.dataset.kind==="bool")el.checked=value===true;
+    else if(el.dataset.kind==="crop")el.value=JSON.stringify(value??null);
     else if(el.dataset.kind==="choice"){
       const json=JSON.stringify(value);
       if(![...el.options].some(x=>x.value===json) && json!==undefined){
@@ -24,7 +26,7 @@
   }
   function changes(){
     if(!confirmed)return {};
-    return Object.fromEntries(inputs.filter(e=>!Object.is(read(e),get(confirmed,e.dataset.field))).map(e=>[e.dataset.field,read(e)]));
+    return Object.fromEntries(inputs.filter(e=>JSON.stringify(read(e))!==JSON.stringify(get(confirmed,e.dataset.field))).map(e=>[e.dataset.field,read(e)]));
   }
   function render(){
     const count=Object.keys(changes()).length;
@@ -46,7 +48,7 @@
     try{
       const r=await fetch(path,{method,body,headers,cache:"no-store",signal:controller?.signal});
       const data=await r.json();show(data);
-      if(!r.ok||data.ok===false)throw Object.assign(new Error(data.message||"Backend rejected request"),{payload:data});
+      if(!r.ok||data.ok===false)throw Object.assign(new Error(data.message||"Backend rejected request"),{payload:data,httpStatus:r.status});
       return data;
     }finally{if(timer!==null)clearTimeout(timer);}
   }
@@ -85,7 +87,7 @@
       status("Applied and read back from backend.");
     }catch(e){
       // A confirmed rollback retains draft for retry. Ambiguous outcomes require reload.
-      uncertain=e.payload?.rollback_confirmed!==true;
+      uncertain=e.payload?.rollback_confirmed!==true && e.httpStatus!==400;
       status("Apply not confirmed: "+e.message+(uncertain?" Reload saved settings before retrying.":" Draft retained."));
     }finally{busy=false;render();}
   }
@@ -109,6 +111,7 @@
       const result=await task();
       if(reload)adopt(await api("/api/settings?layout=v17"));
       if(result?.saved===false)throw Error("Service action succeeded but selection persistence failed.");
+      if(!mutation || reload) $("v17ResponseDetails").open=true;
       status(result?.message||"Backend response received.");
     }catch(e){if(mutation){uncertain=true;}status("Action not confirmed: "+e.message+(mutation?" Reload before another action.":""));}
     finally{busy=false;render();}
@@ -142,7 +145,10 @@
   $("v17ExportDiagnostics").onclick=()=>{if(!lastResponse)return;const url=URL.createObjectURL(new Blob([JSON.stringify(lastResponse,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="pisd-settings-response.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),500);};
   document.querySelectorAll("a[href]").forEach(a=>a.addEventListener("click",e=>{
     if(busy){e.preventDefault();status("Wait for the current settings response.");return;}
-    if(Object.keys(changes()).length&&!window.confirm("Discard unsaved settings and leave?"))e.preventDefault();
+    if(Object.keys(changes()).length){
+      if(!window.confirm("Discard unsaved settings and leave?"))e.preventDefault();
+      else inputs.forEach(el=>fill(el,get(confirmed,el.dataset.field)));
+    }
   }));
   window.addEventListener("beforeunload",e=>{if(busy||Object.keys(changes()).length){e.preventDefault();e.returnValue="";}});
   render();load();

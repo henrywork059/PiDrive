@@ -24,13 +24,18 @@ FIELDS = {
         i('camera.preview_quality','JPEG quality',20,95),
         c('camera.capture_source','Capture source','request','array'),
         c('camera.array_color_order','Array colour order','rgb','bgr','auto'),
-        c('camera.format','Pixel format','BGR888','RGB888','XRGB8888','XBGR8888','YUV420'),
+        c('camera.format','Pixel format','BGR888','RGB888','XRGB8888','XBGR8888','BGRA8888','RGBA8888'),
         i('camera.buffer_count','Buffer count',1,12), b('camera.queue','Queue'),
         b('camera.hflip','Horizontal flip'), b('camera.vflip','Vertical flip'),
         b('camera.auto_exposure','Auto exposure'), i('camera.exposure_us','Exposure (µs)',100,1000000),
         n('camera.analogue_gain','Analogue gain',0,64), n('camera.exposure_compensation','Exposure compensation',-8,8),
         b('camera.auto_white_balance','Auto white balance'),
-        c('camera.awb_mode','White balance mode','auto','daylight','cloudy','tungsten','fluorescent','indoor'),
+        c('camera.awb_mode','White balance mode','auto','normal','daylight','cloudy','tungsten','fluorescent','indoor','incandescent','custom'),
+        c('camera.ae_metering_mode','Exposure metering','centre-weighted','center-weighted','centre','center','spot','matrix','custom'),
+        c('camera.ae_exposure_mode','Exposure mode','normal','short','long','custom'),
+        c('camera.ae_constraint_mode','Exposure constraint','normal','highlight','highlights','shadows','custom'),
+        c('camera.noise_reduction_mode','Noise reduction','off','fast','high-quality','high_quality','hq','minimal','zsl'),
+        ('camera.scaler_crop','Sensor crop [x,y,width,height] or null','crop',[]),
         n('camera.colour_gains_red','Red gain',0,16), n('camera.colour_gains_blue','Blue gain',0,16),
         n('camera.awb_settle_seconds','White balance settle (s)',0,10),
         n('camera.brightness','Brightness',-1,1), n('camera.contrast','Contrast',0,32),
@@ -51,6 +56,9 @@ FIELDS = {
         n('ai_mode.throttle_smoothing','Throttle smoothing',0,1),
         n('ai_mode.manual_mix_percent','Correction mix (%)',0,100,1),
         n('ai_mode.manual_correction_timeout_s','Correction timeout (s)',.1,3),
+        b('ai_mode.manual_correction_enabled','Allow advanced correction (still requires live authorization)'),
+        n('ai_mode.command_timeout_s','AI command timeout (s)',.2,3),
+        b('ai_mode.preview_only_by_default','Preview only by default'),
         c('motor.steering_mode','Steering mode','turn_rate','arcade_mix'),
         n('motor.min_inside_speed','Minimum inside speed',0,.95), b('motor.allow_pivot_turn','Allow pivot'),
         n('motor.steer_mix','Arcade steering mix',0,1),
@@ -64,7 +72,28 @@ FIELDS = {
     'Diagnostics': [
         c('panel_presentation.theme','Theme','dark','light','contrast'),
         c('panel_presentation.density','Density','compact','comfortable','spacious'),
-        n('panel_presentation.fontScale','Font scale',.85,1.2),
+        n('panel_presentation.fontScale','Font scale',.8,1.25),
+        c('panel_presentation.layoutMode','Layout','auto','single','dense','wide'),
+        c('panel_presentation.layoutSystem','Layout system','strict-responsive'),
+        b('panel_presentation.semanticLayoutLock','Semantic layout lock'),
+        c('panel_presentation.previewPriority','Preview priority','fit-view','balanced','compact'),
+        c('panel_presentation.topbarMode','Topbar','compact','standard'),
+        c('panel_presentation.panelHeaderMode','Panel header','compact','standard','minimal'),
+        c('panel_presentation.previewFit','Preview fit','contain','cover'),
+        c('panel_presentation.previewAspect','Preview aspect','16 / 9','4 / 3','1 / 1'),
+        i('panel_presentation.panelGap','Panel gap',4,26),
+        i('panel_presentation.panelRadius','Corner radius',0,28),
+        n('panel_presentation.borderStrength','Border strength',0,1),
+        n('panel_presentation.panelPadding','Panel padding',.5,1.3),
+        n('panel_presentation.buttonScale','Button scale',.75,1.25),
+        i('panel_presentation.consoleHeight','Console height',100,420),
+        i('panel_presentation.minPanelWidth','Minimum panel width',210,520),
+        n('panel_presentation.shadowStrength','Shadow strength',0,1),
+        c('panel_presentation.cardAccent','Card accent','subtle','strong'),
+        b('panel_presentation.adaptivePanels','Adaptive panels'),
+        b('panel_presentation.autoSave','Classic presentation auto-save preference'),
+        *[i('panel_presentation.'+role+'Panel'+axis+'Weight',role.title()+' '+axis+' weight',1,4)
+          for role in ('status','preview','control','settings','log') for axis in ('H','V')],
     ],
 }
 ALLOWED = {f[0]: f[2:] for group in FIELDS.values() for f in group}
@@ -78,7 +107,10 @@ def validated_partial(changes):
         if path not in ALLOWED:
             raise ValueError(f'Not an editable V17 setting: {path}')
         kind, args = ALLOWED[path]
-        if kind == 'bool':
+        if kind == 'crop':
+            valid = value is None or (isinstance(value,list) and len(value)==4 and
+                all(type(v) is int and v>=0 for v in value) and value[2]>0 and value[3]>0)
+        elif kind == 'bool':
             valid = type(value) is bool
         elif kind == 'choice':
             valid = any(type(value) is type(x) and value == x for x in args)

@@ -473,12 +473,19 @@ def create_app(
             # Snapshot effective state, not only persisted settings, for rollback.
             if "camera" in groups and recording_service.status().get("active_session"):
                 return jsonify(ok=False, message="Finish recording before changing camera settings."), 409
-            was_running = bool(camera_service.status().get("running"))
+            # Compare only configuration, never counters, timestamps, error
+            # history or last-command diagnostics returned by get_config().
+            def config_only(service):
+                with service._lock:
+                    return service.config.as_dict()
+
+            before_camera = camera_service.status() if "camera" in groups else {}
+            was_running = before_camera.get("running") is True
             effective = {}
             if "camera" in groups:
-                effective["camera"] = camera_service.get_config()
+                effective["camera"] = config_only(camera_service)
             if "motor" in groups:
-                effective["motor"] = motor_service.get_config()
+                effective["motor"] = config_only(motor_service)
             if "ai_mode" in groups:
                 effective["ai_mode"] = ai_drive_service.status()["settings"]
 
@@ -491,9 +498,12 @@ def create_app(
                     return False, message
                 actual = {}
                 if "camera" in groups:
-                    actual["camera"] = camera_service.get_config()
+                    actual["camera"] = config_only(camera_service)
+                    state = camera_service.status()
+                    if state.get("running") is not was_running or (was_running and state.get("backend") != before_camera.get("backend")):
+                        return False, "Camera running state or backend changed unexpectedly."
                 if "motor" in groups:
-                    actual["motor"] = motor_service.get_config()
+                    actual["motor"] = config_only(motor_service)
                 if "ai_mode" in groups:
                     actual["ai_mode"] = ai_drive_service.status()["settings"]
                 for group, values in requested.items():
@@ -502,17 +512,32 @@ def create_app(
                 return True, message
 
             def restore():
-                ok, _ = apply_runtime_settings(effective)
-                if "camera" in groups and was_running and not camera_service.status().get("running"):
-                    started, _ = camera_service.start()
-                    ok = ok and started
+                # Try every affected service even if another restore fails.
+                outcomes = []
+                for group in ("camera", "motor", "ai_mode"):
+                    if group in effective:
+                        try:
+                            ok, _ = apply_runtime_settings({group: effective[group]})
+                            outcomes.append(ok)
+                        except Exception:
+                            outcomes.append(False)
                 if "camera" in groups:
-                    ok = ok and camera_service.get_config() == effective["camera"]
+                    state = camera_service.status()
+                    if was_running and not state.get("running"):
+                        started, _ = camera_service.start()
+                        outcomes.append(started)
+                    elif not was_running and state.get("running"):
+                        stopped, _ = camera_service.stop()
+                        outcomes.append(stopped)
+                    state = camera_service.status()
+                    outcomes.append(config_only(camera_service) == effective["camera"]
+                                    and state.get("running") is was_running
+                                    and (not was_running or state.get("backend") == before_camera.get("backend")))
                 if "motor" in groups:
-                    ok = ok and motor_service.get_config() == effective["motor"]
+                    outcomes.append(config_only(motor_service) == effective["motor"])
                 if "ai_mode" in groups:
-                    ok = ok and ai_drive_service.status()["settings"] == effective["ai_mode"]
-                return bool(ok)
+                    outcomes.append(ai_drive_service.status()["settings"] == effective["ai_mode"])
+                return all(outcomes)
 
             result, status = settings_manager.apply_transaction(expected, partial, apply_selected, restore)
             return jsonify(result), status

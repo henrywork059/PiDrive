@@ -208,7 +208,13 @@ class SettingsManager:
                 return {"ok": False, "message": "Saved settings changed; reload before applying.",
                         "settings": before}, 409
             try:
-                candidate = self._normalise(deep_merge(before, partial))
+                requested = deep_merge(before, partial)
+                candidate = self._normalise(requested)
+                # An explicit draft must not silently normalize unrelated fields
+                # or be reported applied when migration changes the requested value.
+                if candidate != requested:
+                    return {"ok": False, "message": "Draft conflicts with existing normalization or migration rules.",
+                            "settings": before}, 400
             except (ValueError, TypeError, AttributeError, KeyError, OverflowError):
                 return {"ok": False, "message": "Invalid settings draft.", "settings": before}, 400
             if candidate == before:

@@ -35,6 +35,7 @@
         <label>{{ label }}
         {% if kind == 'choice' %}<select data-field="{{ path }}" data-kind="{{ kind }}">{% for choice in args %}<option value='{{ choice|tojson }}'>{{ choice }}</option>{% endfor %}</select>
         {% elif kind == 'bool' %}<input type="checkbox" data-field="{{ path }}" data-kind="{{ kind }}">
+        {% elif kind == 'crop' %}<input type="text" data-field="{{ path }}" data-kind="{{ kind }}" placeholder="null or [0,0,640,480]" required>
         {% else %}<input type="number" data-field="{{ path }}" data-kind="{{ kind }}" min="{{ args[0] }}" max="{{ args[1] }}" step="any" required>
         {% endif %}</label>
       {% endfor %}
@@ -44,7 +45,7 @@
         <label>Model file<input id="v17ModelFile" type="file" accept=".keras,.tflite,.h5"></label><label>Manifest (optional)<input id="v17ManifestFile" type="file" accept=".json"></label><button id="v17UploadModel" type="button">Upload model</button></div>
       {% elif category == 'Camera' %}
         <div class="v17-service-actions"><button id="v17CameraCapabilities" type="button">Capabilities</button><button id="v17CameraStart" type="button">Start camera</button><button id="v17CameraStop" type="button">Stop camera</button></div>
-        <p>Advanced camera controls remain available in the existing workflow; applying camera settings during an active recording is blocked.</p>
+        <p>Camera settings are staged until Apply. Applying camera settings during active recording is blocked. Hardware support remains dependent on camera capabilities.</p>
         <a href="{{ url_for('v17_drive',mode='ai') }}#aiWorkflowSettingsOpen">Existing camera workflow</a>
       {% elif category == 'Overlays' %}
         <p>Existing seven legacy calibration controls remain unchanged. The dedicated live editor belongs to M05.</p><a href="{{ url_for('v17_drive',mode='manual') }}#mdrvOverlaySettingsOpen">Legacy overlay calibration</a>
@@ -93,7 +94,7 @@
       {% endif %}
     </section>
     {% endfor %}
-    <details><summary>Last backend response</summary><pre id="v17SettingsResponse" class="st-console" tabindex="0"></pre></details>
+    <details id="v17ResponseDetails"><summary>Last backend response</summary><pre id="v17SettingsResponse" class="st-console" tabindex="0"></pre></details>
   </div>
 </main>
 <script src="{{ static_asset('js/global_space_stop.js') }}"></script>
