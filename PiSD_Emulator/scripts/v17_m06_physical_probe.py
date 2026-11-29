@@ -49,7 +49,8 @@ def capture_v17_physical(browser,runtime,origin,output,revision):
             elif t>0 and not result["paths"]["center"]:
                 expect(page.locator("#v17PhysicalProjectionNotice")).to_contain_text("outside")
             report["checks"].append({"case":"physical_geometry","s":s,"t":t,"notice":page.locator("#v17PhysicalProjectionNotice").inner_text(),**result})
-        page.locator("#v17CalThrottle").fill(".6");page.locator("#v17CalSteering").fill(".1")
+        # Range inputs reject leading-dot values; use canonical numeric strings.
+        page.locator("#v17CalThrottle").fill("0.6");page.locator("#v17CalSteering").fill("0.1")
         # Exercise every physical field; keep all draft changes local.
         pairs=(("camera_height",.35),("pitch",15),("horizontal_fov",70),("forward_offset",.15),("optical_y",.2),
                ("wheel_track",.24),("corridor_width",.22),("turn_correction",1.2),("maximum_speed",1.1),("lookahead",1.5),("opacity",.6))

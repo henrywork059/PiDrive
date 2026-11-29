@@ -1,0 +1,223 @@
+<main class="mdrv-shell" id="manualDriveShell">
+    <section class="mdrv-panel mdrv-status-panel" id="manualDriveStatusPanel" data-panel-role="status" data-panel-h-weight="2" data-panel-v-weight="1">
+      <div class="mdrv-panel-head compact"><div><p class="mdrv-label">Status</p><h2>Live signals</h2></div><span class="mdrv-code" data-code-for="status">{{ initial_status.code }}</span></div>
+      <div class="mdrv-status-strip" role="group" aria-label="Live runtime signals and intended motor output">
+        <span>Runtime <strong id="mdrvHardware" data-tone="warning">Checking</strong></span>
+        <span>Camera <strong id="mdrvCameraState">{{ initial_status.camera.backend }}</strong></span>
+        <span>Motor <strong id="mdrvMotorState">{{ initial_status.motor.adapter }}</strong></span>
+        <span>FPS <strong id="mdrvCameraFps">{{ initial_status.camera.measured_capture_fps if initial_status.camera.measured_capture_fps is defined else 'n/a' }}</strong></span>
+        <span>Recording <strong id="mdrvRecordingState">{{ 'on' if initial_status.recording.running else 'off' }}</strong></span>
+        <span>Command <strong id="mdrvIntentOut">S 0.00 / T 0.00</strong></span>
+        <span>Intended motor output <strong id="mdrvMotorOut">L +0.00 / R +0.00</strong></span>
+      </div>
+      <section class="pisd-readiness-strip" id="mdrvReadinessStrip" aria-label="Operating-mode readiness" role="status" aria-live="polite">
+        <div class="pisd-readiness-item"><span>Camera</span><strong id="mdrvReadyCamera" data-tone="warning">Checking</strong></div>
+        <div class="pisd-readiness-item"><span>Model</span><strong id="mdrvReadyModel" data-tone="warning">Checking</strong></div>
+        <div class="pisd-readiness-item"><span>Control source</span><strong id="mdrvReadySource" data-tone="warning">Unconfirmed</strong></div>
+        <div class="pisd-readiness-item"><span>Motor authorization</span><strong id="mdrvReadyMotor" data-tone="warning">Unconfirmed</strong></div>
+        <div class="pisd-readiness-reason"><span>Stop / next step</span><strong id="mdrvReadyReason" data-tone="warning">Checking backend status.</strong></div>
+      </section>
+      <nav class="pisd-task-jumps" aria-label="Workflow shortcuts">
+        <a href="#mdrvLiveCamera">Camera</a>
+        <a href="#mdrvRecordToggle">Recording</a>
+        <a href="#mdrvOverlaySettingsOpen">Visual calibration</a>
+        <a href="#mdrvRefreshFiles">Recordings library</a>
+      </nav>
+      <div class="mdrv-drive-debug-panel" id="mdrvDriveDebugPanel" aria-label="Live drive overlay and preview debugging values">
+        <span>Overlay source <strong id="mdrvOverlayDebugSource">stopped</strong></span>
+        <span>Steering <strong id="mdrvOverlayDebugSteering">+0.00</strong></span>
+        <span>Throttle <strong id="mdrvOverlayDebugThrottle">+0.00</strong></span>
+        <span>Left intent <strong id="mdrvOverlayDebugLeft">+0.00</strong></span>
+        <span>Right intent <strong id="mdrvOverlayDebugRight">+0.00</strong></span>
+        <span>Preview mode <strong id="mdrvPreviewModeDebug">idle</strong></span>
+        <span>Camera running <strong id="mdrvPreviewCameraDebug">unknown</strong></span>
+        <span>Frame age <strong id="mdrvPreviewAgeDebug">n/a</strong></span>
+        <span>Preview FPS <strong id="mdrvPreviewFpsDebug">n/a</strong></span>
+        <span>Live loop <strong id="mdrvPreviewLoopDebug">off</strong></span>
+      </div>
+      <p id="mdrvShortStatus" class="mdrv-help">Ready. The action log is hidden to keep this page compact.</p>
+    </section>
+
+
+    <section class="mdrv-panel mdrv-preview-panel" id="manualDriveCameraPanel" data-panel-role="preview" data-panel-h-weight="2" data-panel-v-weight="2">
+      <div class="mdrv-panel-head">
+        <div><p class="mdrv-label">Camera</p><h2>Live camera</h2></div>
+        <div class="mdrv-camera-head-actions">
+          <button type="button" class="mdrv-button" id="drivingCockpitToggle" aria-pressed="false" aria-controls="mdrvPreviewFrame" title="Temporary camera-priority layout. Does not start camera, motors or AI.">Cockpit view</button>
+          <button id="mdrvOverlayToggle" class="mdrv-button mdrv-overlay-toggle" type="button" aria-pressed="true" title="Show or hide the intended-path overlay drawn from current steering and throttle.">Overlay: On</button>
+          <span id="mdrvRecordingIndicator" class="mdrv-recording-indicator" data-recording="off">REC off</span>
+          <span id="mdrvRecordingCount" title="Frame count from the last confirmed recording status">Frames: unknown</span>
+          <span class="mdrv-code" data-code-for="camera">PISD-OK-000</span>
+        </div>
+      </div>
+      <div class="mdrv-row mdrv-compact-actions mdrv-preview-top-actions" aria-label="Manual preview actions">
+        <button id="mdrvLiveCamera" class="mdrv-button mdrv-primary mdrv-live-action" title="Start camera service and switch the preview image to MJPEG live stream.">Start live</button>
+        <button id="mdrvCaptureFrame" class="mdrv-button mdrv-primary mdrv-snapshot-action" aria-describedby="mdrvCaptureNotice">Snapshot</button>
+        <button id="mdrvRecordToggle" class="mdrv-button" aria-describedby="mdrvRecordingIndicator mdrvRecordingCount mdrvRecordingSession">Record</button>
+      </div>
+      <div class="mdrv-recording-details" aria-label="Confirmed recording details"><span id="mdrvRecordingSession">Session: unknown</span></div>
+      <div id="mdrvPreviewFrame" class="mdrv-preview-frame mdrv-overlay-enabled" data-preview-mode="idle" data-preview-state="idle">
+        <img id="mdrvPreview" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1280 720'%3E%3Crect width='1280' height='720' fill='%23020617'/%3E%3Ctext x='640' y='340' fill='%2394a3b8' font-family='Arial,sans-serif' font-size='42' text-anchor='middle'%3EPreview idle%3C/text%3E%3Ctext x='640' y='398' fill='%2364748b' font-family='Arial,sans-serif' font-size='26' text-anchor='middle'%3EPress Start live%3C/text%3E%3C/svg%3E" alt="PiSD live camera preview" data-preview-mode="idle">
+        <div id="mdrvDriveOverlay" class="mdrv-drive-overlay" aria-live="polite">
+          <div class="mdrv-overlay-hud mdrv-overlay-hud-top">
+            <span>Road guide</span>
+            <strong id="mdrvOverlayMode">STOPPED</strong>
+            <em id="mdrvOverlayCurveLabel">straight</em>
+          </div>
+          <div class="mdrv-overlay-road" aria-hidden="true">
+            <div class="mdrv-overlay-center-line"></div>
+            <svg id="mdrvOverlayPathSvg" class="mdrv-overlay-path-svg" viewBox="0 0 100 100" preserveAspectRatio="none" focusable="false">
+              <defs>
+                <marker id="mdrvOverlayArrow" viewBox="0 0 18 18" refX="15.2" refY="9" markerWidth="8.5" markerHeight="8.5" orient="auto" markerUnits="strokeWidth">
+                  <path d="M 2 2 L 16 9 L 2 16 L 5.4 9 z"></path>
+                </marker>
+                <linearGradient id="mdrvOverlaySurfaceGradient" x1="0" y1="100" x2="0" y2="8" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="rgb(14, 165, 233)" stop-opacity="0.34"></stop>
+                  <stop offset="48%" stop-color="rgb(34, 197, 94)" stop-opacity="0.20"></stop>
+                  <stop offset="100%" stop-color="rgb(14, 165, 233)" stop-opacity="0.03"></stop>
+                </linearGradient>
+              </defs>
+              <path id="mdrvOverlaySurface" class="mdrv-overlay-path-surface" d="M 28 96 L 44 24 L 56 24 L 72 96 Z"></path>
+              <path id="mdrvOverlayPathWide" class="mdrv-overlay-path-wide" d="M 34 94 L 45 24"></path>
+              <path id="mdrvOverlayPathGuide" class="mdrv-overlay-path-guide" d="M 66 94 L 55 24"></path>
+              <path id="mdrvOverlayPath" class="mdrv-overlay-path" d="M 50 94 L 50 24"></path>
+              <circle id="mdrvOverlayStartPoint" class="mdrv-overlay-start-point" cx="50" cy="94" r="1.15"></circle>
+              <circle id="mdrvOverlayEndpoint" class="mdrv-overlay-endpoint" cx="50" cy="24" r="1.75"></circle>
+            </svg>
+            <div id="mdrvOverlayCar" class="mdrv-overlay-car">
+              <span class="mdrv-overlay-car-nose"></span>
+            </div>
+          </div>
+          <div class="mdrv-overlay-meter mdrv-overlay-meter-throttle">
+            <span>Throttle</span>
+            <div class="mdrv-overlay-meter-track"><div id="mdrvOverlayThrottleFill" class="mdrv-overlay-meter-fill"></div></div>
+            <strong id="mdrvOverlayThrottleValue">+0.00</strong>
+          </div>
+          <div class="mdrv-overlay-meter mdrv-overlay-meter-steering">
+            <span>Steering</span>
+            <div class="mdrv-overlay-meter-track mdrv-overlay-meter-track-center"><div id="mdrvOverlaySteeringFill" class="mdrv-overlay-meter-fill"></div></div>
+            <strong id="mdrvOverlaySteeringValue">+0.00</strong>
+          </div>
+          <div class="mdrv-overlay-wheel-row">
+            <span>L <strong id="mdrvOverlayLeftValue">+0.00</strong></span>
+            <span>R <strong id="mdrvOverlayRightValue">+0.00</strong></span>
+          </div>
+        </div>
+      </div>
+      <p id="mdrvCaptureNotice" class="mdrv-capture-notice" role="status" aria-live="polite">Preview is idle. Use <strong>Start live</strong> to start the camera and show MJPEG. Press <strong>s</strong> to save a snapshot or <strong>r</strong> to toggle recording. Use <strong>Overlay: On/Off</strong> in this Camera header to show the road-style guide drawn from the live/manual control state.</p>
+    </section>
+
+    <section class="mdrv-panel mdrv-drive-panel" id="manualDrivePadPanel" data-panel-role="drive" data-panel-h-weight="1" data-panel-v-weight="2">
+      <div class="mdrv-panel-head compact"><div><p class="mdrv-label">Drive input</p><h2>Manual steering</h2></div><span class="mdrv-code" data-code-for="drive">PISD-OK-000</span></div>
+      <label class="mdrv-arm"><input id="mdrvArm" type="checkbox"><span>Enable motor output. Wheels are lifted / area is safe.</span></label>
+      <div id="mdrvDragPad" class="mdrv-drag-pad" role="application" aria-label="Manual drag driving pad" tabindex="0">
+        <div class="mdrv-drag-cross"></div>
+        <div id="mdrvDragKnob" class="mdrv-drag-knob"></div>
+        <div class="mdrv-drag-label top">Forward</div>
+        <div class="mdrv-drag-label bottom">Reverse</div>
+        <div class="mdrv-drag-label left">Left</div>
+        <div class="mdrv-drag-label right">Right</div>
+      </div>
+      <div class="mdrv-pad-readout"><span>Steering <strong id="mdrvSteeringOut">0.00</strong></span><span>Throttle <strong id="mdrvThrottleOut">0.00</strong></span></div>
+      <div class="mdrv-keyboard-hint" aria-label="Keyboard driving controls">
+        <strong>Keyboard</strong>
+        <span>↑/↓ throttle ±0.05 per press</span>
+        <span>hold ←/→ steering ±1 in 0.8 s; release returns to 0</span>
+        <span>Space STOP</span>
+      </div>
+      <p id="mdrvKeyboardStatus" class="mdrv-keyboard-status" role="status" aria-live="polite">Keyboard ready. Enable motor output first.</p>
+      <div class="mdrv-slider-grid mdrv-slider-grid-single">
+        <label>Speed <input id="mdrvSpeed" type="range" min="0.08" max="1.0" step="0.01" value="0.80"><output id="mdrvSpeedOut">0.80</output></label>
+      </div>
+      <div class="mdrv-overlay-calibration" id="mdrvOverlayCalibration">
+        <button id="mdrvOverlaySettingsOpen" class="mdrv-button mdrv-overlay-settings-open" type="button">Manual visual tuning</button>
+        <span class="mdrv-overlay-calibration-summary">7 visual-only overlay controls for matching the road guide to the live camera.</span>
+      </div>
+      <div id="mdrvOverlaySettingsPopup" class="mdrv-overlay-settings-popup" role="dialog" aria-modal="true" aria-labelledby="mdrvOverlaySettingsTitle" hidden>
+        <div class="mdrv-overlay-settings-card" role="document">
+          <div class="mdrv-overlay-settings-head">
+            <div>
+              <p class="mdrv-label">Manual visual tuning</p>
+              <h3 id="mdrvOverlaySettingsTitle">Overlay calibration — 7 controls</h3>
+            </div>
+            <button id="mdrvOverlaySettingsClose" class="mdrv-button" type="button" aria-label="Close overlay settings">Close</button>
+          </div>
+          <p class="mdrv-overlay-calibration-note">Use these controls while watching the live camera overlay. They only move the drawn road guide so it visually matches the real car path; they do not change motor output, linear steering, or AI labels.</p>
+          <div class="mdrv-overlay-calibration-guide" aria-label="Overlay calibration order">
+            <span>1. Set shape</span>
+            <span>2. Align camera position</span>
+            <span>3. Set visibility</span>
+          </div>
+          <div class="mdrv-overlay-settings-grid mdrv-overlay-settings-grid-reduced">
+            <fieldset>
+              <legend>Geometry · shape</legend>
+              <label><span>Turn tightness (scale)<small>Increase if the real car turns tighter than the guide</small></span><input id="mdrvOverlayTurnRateVisualScale" type="number" step="0.05" value="2.20" inputmode="decimal"></label>
+              <label><span>Path length (scale)<small>How far the guide reaches forward</small></span><input id="mdrvOverlayLengthScale" type="number" step="0.05" value="1.00" inputmode="decimal"></label>
+              <label><span>Path width (calibration factor)<small>Road corridor visual width</small></span><input id="mdrvOverlayPathWidth" type="number" step="0.05" value="0.34" inputmode="decimal"></label>
+              <button id="mdrvResetShape" type="button" class="mdrv-button">Reset shape draft</button>
+            </fieldset>
+            <fieldset>
+              <legend>Geometry · camera alignment</legend>
+              <label><span>Near Y (% of frame height)<small>Lower edge anchor near the bottom of the frame</small></span><input id="mdrvOverlayBaseY" type="number" step="1" value="96" inputmode="decimal"></label>
+              <label><span>Horizon Y (% of frame height)<small>Far edge anchor near the horizon</small></span><input id="mdrvOverlayHorizonY" type="number" step="1" value="31" inputmode="decimal"></label>
+              <label><span>Perspective strength (unitless)<small>How much the road opens toward the camera</small></span><input id="mdrvOverlayPerspectiveScale" type="number" step="1" value="64" inputmode="decimal"></label>
+              <button id="mdrvResetAlignment" type="button" class="mdrv-button">Reset camera alignment draft</button>
+            </fieldset>
+            <fieldset class="mdrv-overlay-visibility-fieldset">
+              <legend>Appearance</legend>
+              <label><span>Opacity (0–1)<small>Transparency of the road guide</small></span><input id="mdrvOverlayOpacity" type="number" step="0.05" value="0.94" inputmode="decimal"></label>
+              <button id="mdrvResetVisibility" type="button" class="mdrv-button">Reset visibility draft</button>
+            </fieldset>
+          </div>
+          <div class="mdrv-overlay-settings-actions">
+            <button id="mdrvOverlaySettingsReset" class="mdrv-button" type="button">Reset all 7 draft values</button>
+            <span class="mdrv-overlay-settings-status" id="mdrvOverlaySettingsStatus" role="status">Ready</span>
+            <button id="mdrvOverlaySettingsApply" class="mdrv-button mdrv-primary" type="button">Apply visual calibration</button>
+          </div>
+        </div>
+      </div>
+      <p id="mdrvSafetyText" class="mdrv-warning">Drag pad and keyboard control are locked until motor output is enabled. Releasing the pad sends STOP.</p>
+      <button id="mdrvStopPad" class="mdrv-button mdrv-danger mdrv-full-stop" title="Stop motor output only. Camera/live preview is not stopped.">STOP motors</button>
+    </section>
+
+    <section class="mdrv-panel mdrv-stop-panel" id="manualDriveStopPanel" data-panel-role="control" data-panel-h-weight="1" data-panel-v-weight="1">
+      <div class="mdrv-panel-head compact"><div><p class="mdrv-label">Safety</p><h2>Motor stop</h2></div><span class="mdrv-code" data-code-for="stop">PISD-OK-000</span></div>
+      <button id="mdrvStopBig" class="mdrv-big-stop" title="Immediately send /api/control/stop and clear the intended-path overlay.">STOP ALL MOTORS</button>
+      <button id="mdrvToggleLog" class="mdrv-button" type="button" aria-expanded="false" aria-controls="manualDriveLogPanel">Show action log</button>
+    </section>
+
+
+    <section class="mdrv-panel mdrv-files-panel" id="manualDriveFilesPanel" data-panel-role="recording" data-panel-h-weight="1" data-panel-v-weight="1">
+      <div class="mdrv-panel-head compact"><div><p class="mdrv-label">Saved data</p><h2>Records & snaps</h2></div><span class="mdrv-code" data-code-for="files">PISD-OK-000</span></div>
+      <div class="mdrv-file-controls">
+        <label>Type
+          <select id="mdrvFileKind">
+            <option value="recording">Recordings</option>
+            <option value="snapshot">Snapshots</option>
+          </select>
+        </label>
+        <label>Folder
+          <select id="mdrvFileSelect"><option value="">No folders loaded</option></select>
+        </label>
+      </div>
+      <div id="mdrvFileSummary" class="mdrv-file-summary" data-state="empty" aria-live="polite">
+        <div><span>Name</span><strong id="mdrvFileSummaryName">No folder selected</strong></div>
+        <div><span>Frames</span><strong id="mdrvFileSummaryFrames">0</strong></div>
+        <div><span>Size</span><strong id="mdrvFileSummarySize">0 B</strong></div>
+        <div><span>Modified</span><strong id="mdrvFileSummaryModified">n/a</strong></div>
+        <div class="wide"><span>Folder id</span><strong id="mdrvFileSummaryId">n/a</strong></div>
+        <div class="wide"><span>Zip name</span><strong id="mdrvFileSummaryZip">n/a</strong></div>
+      </div>
+      <div class="mdrv-row mdrv-compact-actions">
+        <button id="mdrvRefreshFiles" class="mdrv-button">Refresh list</button>
+        <button id="mdrvDownloadZip" class="mdrv-button mdrv-primary">Download zip</button>
+        <button id="mdrvDeleteFolder" class="mdrv-button mdrv-danger">Delete selected</button>
+      </div>
+      <p id="mdrvFilesNotice" class="mdrv-help" role="status" aria-live="polite">Select a recording session or snapshot day folder. Each Manual Drive recording now includes <code>records.jsonl</code> for full trace data and <code>labels.jsonl</code> for AI training labels.</p>
+    </section>
+
+    <section class="mdrv-panel mdrv-log-panel" id="manualDriveLogPanel" data-panel-role="log" data-panel-h-weight="3" data-panel-v-weight="1" hidden>
+      <div class="mdrv-panel-head"><div><p class="mdrv-label">Log</p><h2>Action log</h2></div><span class="mdrv-code" data-code-for="log">PISD-OK-000</span></div>
+      <pre id="mdrvLog" class="mdrv-console" tabindex="0" aria-label="Manual Drive action log" data-space-stop-ignore="true">Manual Drive loaded. No command sent yet.</pre>
+    </section>
+  </main>

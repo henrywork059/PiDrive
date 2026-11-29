@@ -53,6 +53,7 @@
   let readinessOffline = false;
   function renderOperatingReadiness(status = lastReadinessStatus, offline = readinessOffline) {
     readinessOffline = offline;
+    lastReadinessStatus = status || lastReadinessStatus;
     window.PiSDV17CapturePlacement?.observeMotor(status, offline);
     window.PiSDV17AIDualGuide?.observe(status, offline);
     const readiness = window.PiSDOperatingReadiness.projectReadiness(status, {
@@ -80,6 +81,7 @@
       const text = readiness.isVerified ? value : 'Unverified';
       if (element && element.textContent !== text) element.textContent = text;
     }
+    updateV17AIControls(lastAIStatus);
   }
   async function pollOperatingReadiness() {
     // An active AI run already polls the full status every 250 ms.
@@ -101,7 +103,9 @@
   }
   let aiMotorEnableInitialised = false;
   let latestMotorSettings = { ...DEFAULT_MOTOR_SETTINGS };
-  let outputPanelMode = 'manual';
+  const correctionDestination = document.body.dataset.pisdV17 !== 'ai' && window.location.hash === '#aiCorrectionTab';
+  let correctionDestinationActive = correctionDestination;
+  let outputPanelMode = correctionDestination ? 'correction' : 'manual';
   let correctionPanelActive = outputPanelMode === 'correction';
   let correctionDragging = false;
   let correctionSteering = 0;
@@ -349,7 +353,14 @@
     setRange('aiThrottleSmooth', 'aiThrottleSmoothOut', config.throttle_smoothing ?? 0.25, 2, { force });
     setPercentRange('aiManualMix', 'aiManualMixOut', config.manual_mix_percent ?? 50, { force });
     if (!['manual', 'assist'].includes(outputPanelMode)) {
-      setOutputPanel(Boolean(config.manual_correction_enabled) ? 'correction' : 'limiter', false);
+      if (correctionDestinationActive) {
+        // Honor the explicit Settings deep link during refreshes, even when
+        // the saved correction preference is disabled. A user-selected tab
+        // clears this route override.
+        setOutputPanel('correction', false);
+      } else {
+        setOutputPanel(Boolean(config.manual_correction_enabled) ? 'correction' : 'limiter', false);
+      }
     }
   }
 
@@ -518,6 +529,7 @@
   function renderAI(ai = {}, options = {}) {
     lastAIStatus = ai || {};
     aiRunning = Boolean(ai.running);
+    updateV17AIControls(ai);
     const raw = ai.last_raw_prediction || {};
     const mixed = ai.last_corrected_command || ai.last_mixed_command || {};
     const safe = ai.last_safe_command || {};
@@ -1288,6 +1300,39 @@
         : mode === 'error'
           ? 'Camera preview unavailable. Check camera, then Start live again.'
           : 'Preview is idle. Start live first, then use AI preview to see the model-predicted safe path overlay before enabling AI drive.';
+    updateV17AIControls(lastAIStatus);
+  }
+
+  function updateV17AIControls(ai = lastAIStatus || {}) {
+    if (document.body.dataset.pisdV17 !== 'ai') return;
+    const idle = ai.running !== true;
+    const camera = lastReadinessStatus?.camera || {};
+    const safety = lastReadinessStatus?.safety || {};
+    const cameraReady = camera.running === true && Number(camera.frame_seq || 0) > 0 &&
+      els.aiPreviewFrame?.dataset.previewMode === 'live' && !document.hidden;
+    const readinessAllowsDrive = ai.model_ready === true && cameraReady &&
+      safety.latched !== true && ai.camera_frame_fault_latched !== true && !readinessOffline;
+    const safeToStart = idle && readinessAllowsDrive;
+    if (els.aiStartPreview) {
+      els.aiStartPreview.hidden = !safeToStart;
+      els.aiStartPreview.disabled = false;
+    }
+    const canDrive = safeToStart;
+    if (els.aiStartDrive) {
+      els.aiStartDrive.hidden = !canDrive;
+      els.aiStartDrive.disabled = !canDrive || !driveConfirmationEnabled();
+    }
+    if (els.aiStop) els.aiStop.hidden = idle;
+    if (els.aiSafetyRearm) els.aiSafetyRearm.hidden = ai.camera_frame_fault_latched !== true;
+    const consent = els.aiEnableMotor?.closest('.ai-shared-drive-controls');
+    // Keep explicit motor consent available during an active, unarmed AI
+    // preview so the operator can take manual control. AI drive, a safety
+    // latch, stale camera fault, or unavailable readiness never exposes the
+    // consent flow. The server authority fence still rejects the first
+    // takeover input while AI drive owns output.
+    const previewAllowsManualConsent = ai.running === true && ai.mode === 'preview' &&
+      ai.drive_output_enabled === false && readinessAllowsDrive;
+    if (consent) consent.hidden = !(canDrive || previewAllowsManualConsent);
   }
 
   async function saveConfig(options = {}) {
@@ -1609,10 +1654,10 @@
   }
 
   function bindCorrectionPad() {
-    if (els.aiLimiterTab) els.aiLimiterTab.addEventListener('click', () => setOutputPanel('limiter', true));
-    if (els.aiCorrectionTab) els.aiCorrectionTab.addEventListener('click', () => setOutputPanel('correction', true));
-    if (els.aiManualDriveTab) els.aiManualDriveTab.addEventListener('click', () => setOutputPanel('manual', true));
-    if (els.aiAssistTab) els.aiAssistTab.addEventListener('click', () => setOutputPanel('assist', true));
+    if (els.aiLimiterTab) els.aiLimiterTab.addEventListener('click', () => { correctionDestinationActive = false; setOutputPanel('limiter', true); });
+    if (els.aiCorrectionTab) els.aiCorrectionTab.addEventListener('click', () => { correctionDestinationActive = false; setOutputPanel('correction', true); });
+    if (els.aiManualDriveTab) els.aiManualDriveTab.addEventListener('click', () => { correctionDestinationActive = false; setOutputPanel('manual', true); });
+    if (els.aiAssistTab) els.aiAssistTab.addEventListener('click', () => { correctionDestinationActive = false; setOutputPanel('assist', true); });
     // R35: ARIA tablist uses arrow/Home/End navigation. Activation goes through
     // the same existing click handler; no new motor or authorization path.
     const outputTabs = [els.aiManualDriveTab, els.aiAssistTab, els.aiCorrectionTab, els.aiLimiterTab].filter(Boolean);
@@ -1968,6 +2013,7 @@
   wireRanges();
   bind();
   renderOperatingReadiness(initial, false);
+  if (correctionDestination) els.aiCorrectionTab?.focus();
   window.setInterval(pollOperatingReadiness, 1400);
   refreshModels().then(() => refreshStatus()).then(() => refreshAIRecordingFiles()).then(() => refreshLastErrors());
   pollOperatingReadiness();

@@ -1,0 +1,311 @@
+{
+  "revision": "708d8fd25e7c1ab0114c22167875dc688ae33efb",
+  "hardware_enabled": false,
+  "capture": "direct V17 browser pages after P2 source fix",
+  "cases": [
+    {
+      "mode": "manual",
+      "viewport": [
+        390,
+        844
+      ],
+      "image": "manual-390x844.png",
+      "sha256": "2e8f4dd30a2a7bfc68d5c596404653d07ddf82f67775b85020697c34765e6d1a",
+      "frame": {
+        "x": 8,
+        "y": 297.03125,
+        "width": 359,
+        "height": 203.125
+      },
+      "overlay": {
+        "x": 9,
+        "y": 298.03125,
+        "width": 357,
+        "height": 201.125
+      },
+      "natural": [
+        426,
+        240
+      ],
+      "fit": "contain",
+      "scroll": [
+        375,
+        844
+      ],
+      "errors": [],
+      "authorization": false,
+      "image_bounds": {
+        "x": 9,
+        "y": 298.03125,
+        "width": 357,
+        "height": 201.125
+      }
+    },
+    {
+      "mode": "ai",
+      "viewport": [
+        390,
+        844
+      ],
+      "image": "ai-390x844.png",
+      "sha256": "f1e2b63d6b0d01f74734815f4a828a35678faccf80151376cc843b093ed6f01d",
+      "frame": {
+        "x": 8,
+        "y": 297.03125,
+        "width": 359,
+        "height": 203.125
+      },
+      "overlay": {
+        "x": 9,
+        "y": 298.03125,
+        "width": 357,
+        "height": 201.125
+      },
+      "natural": [
+        426,
+        240
+      ],
+      "fit": "contain",
+      "scroll": [
+        375,
+        844
+      ],
+      "errors": [],
+      "authorization": false,
+      "image_bounds": {
+        "x": 9,
+        "y": 298.03125,
+        "width": 357,
+        "height": 201.125
+      }
+    },
+    {
+      "mode": "manual",
+      "viewport": [
+        844,
+        390
+      ],
+      "image": "manual-844x390.png",
+      "sha256": "02b049a68d2aff1b722f5681e8045da91fa7d395da376041940d73ed8bb9e882",
+      "frame": {
+        "x": 269.84375,
+        "y": 111,
+        "width": 289.3125,
+        "height": 163
+      },
+      "overlay": {
+        "x": 270.84375,
+        "y": 112,
+        "width": 287.3125,
+        "height": 161
+      },
+      "natural": [
+        426,
+        240
+      ],
+      "fit": "contain",
+      "scroll": [
+        829,
+        390
+      ],
+      "errors": [],
+      "authorization": false,
+      "image_bounds": {
+        "x": 270.84375,
+        "y": 112,
+        "width": 287.3125,
+        "height": 161
+      }
+    },
+    {
+      "mode": "ai",
+      "viewport": [
+        844,
+        390
+      ],
+      "image": "ai-844x390.png",
+      "sha256": "a95c67f3a574d014777e1b48f6addd7b46dfed9df054a6b6f630b3ecf9eb9c95",
+      "frame": {
+        "x": 269.84375,
+        "y": 111,
+        "width": 289.3125,
+        "height": 163
+      },
+      "overlay": {
+        "x": 270.84375,
+        "y": 112,
+        "width": 287.3125,
+        "height": 161
+      },
+      "natural": [
+        426,
+        240
+      ],
+      "fit": "contain",
+      "scroll": [
+        829,
+        390
+      ],
+      "errors": [],
+      "authorization": false,
+      "image_bounds": {
+        "x": 270.84375,
+        "y": 112,
+        "width": 287.3125,
+        "height": 161
+      }
+    },
+    {
+      "mode": "manual",
+      "viewport": [
+        1024,
+        768
+      ],
+      "image": "manual-1024x768.png",
+      "sha256": "9e9b0f9d21f99207f9587cdc425b38398e8c881d4439a96b84910dee9151b093",
+      "frame": {
+        "x": 91.8125,
+        "y": 112,
+        "width": 825.359375,
+        "height": 465
+      },
+      "overlay": {
+        "x": 92.8125,
+        "y": 113,
+        "width": 823.359375,
+        "height": 463
+      },
+      "natural": [
+        426,
+        240
+      ],
+      "fit": "contain",
+      "scroll": [
+        1009,
+        768
+      ],
+      "errors": [],
+      "authorization": false,
+      "image_bounds": {
+        "x": 92.8125,
+        "y": 113,
+        "width": 823.359375,
+        "height": 463
+      }
+    },
+    {
+      "mode": "ai",
+      "viewport": [
+        1024,
+        768
+      ],
+      "image": "ai-1024x768.png",
+      "sha256": "c026ee409a295d39744c4067697d35505f7ea9e60f7b1d3b4f63b9d86b1d04ac",
+      "frame": {
+        "x": 91.8125,
+        "y": 112,
+        "width": 825.359375,
+        "height": 465
+      },
+      "overlay": {
+        "x": 92.8125,
+        "y": 113,
+        "width": 823.359375,
+        "height": 463
+      },
+      "natural": [
+        426,
+        240
+      ],
+      "fit": "contain",
+      "scroll": [
+        1009,
+        768
+      ],
+      "errors": [],
+      "authorization": false,
+      "image_bounds": {
+        "x": 92.8125,
+        "y": 113,
+        "width": 823.359375,
+        "height": 463
+      }
+    },
+    {
+      "mode": "manual",
+      "viewport": [
+        1440,
+        900
+      ],
+      "image": "manual-1440x900.png",
+      "sha256": "1232da80e8cf9b3f3b6aaebeb348e48e5ecf1b45d25f1c84c83f23966284548e",
+      "frame": {
+        "x": 182.65625,
+        "y": 112,
+        "width": 1059.671875,
+        "height": 597
+      },
+      "overlay": {
+        "x": 183.65625,
+        "y": 113,
+        "width": 1057.671875,
+        "height": 595
+      },
+      "natural": [
+        426,
+        240
+      ],
+      "fit": "contain",
+      "scroll": [
+        1425,
+        900
+      ],
+      "errors": [],
+      "authorization": false,
+      "image_bounds": {
+        "x": 183.65625,
+        "y": 113,
+        "width": 1057.671875,
+        "height": 595
+      }
+    },
+    {
+      "mode": "ai",
+      "viewport": [
+        1440,
+        900
+      ],
+      "image": "ai-1440x900.png",
+      "sha256": "94472c8187f943ab558994af33ed1b5549fee0a2733489a7d4993da3bb22e338",
+      "frame": {
+        "x": 182.65625,
+        "y": 112,
+        "width": 1059.671875,
+        "height": 597
+      },
+      "overlay": {
+        "x": 183.65625,
+        "y": 113,
+        "width": 1057.671875,
+        "height": 595
+      },
+      "natural": [
+        426,
+        240
+      ],
+      "fit": "contain",
+      "scroll": [
+        1425,
+        900
+      ],
+      "errors": [],
+      "authorization": false,
+      "image_bounds": {
+        "x": 183.65625,
+        "y": 113,
+        "width": 1057.671875,
+        "height": 595
+      }
+    }
+  ]
+}

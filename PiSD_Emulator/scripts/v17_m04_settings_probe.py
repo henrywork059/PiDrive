@@ -137,6 +137,58 @@ def capture_v17_settings(browser,runtime,origin,output,revision):
         page.locator("#v17Reload").click();expect(page.locator("#v17SettingsStatus")).to_contain_text("Saved settings loaded")
         expect(speed).to_have_value(str(rival))
         report["checks"].append({"case":"concurrent_client_conflict_reload"})
+        select("Driving")
+        correction_link=page.locator("a[data-v17-stop-transition='classic']").filter(has_text="Advanced correction")
+        expect(correction_link).to_be_visible()
+        # A second real V17 context creates virtual manual output so this
+        # Classic handoff exercises the settings page's STOP guard while
+        # output is active, not only in the neutral case.
+        active_page=ctx.new_page()
+        active_page.goto(origin+"/drive?mode=manual",wait_until="domcontentloaded")
+        expect(active_page.locator("body")).to_have_attribute("data-pisd-v17-ready","true")
+        active_arm=active_page.locator("#mdrvArm")
+        active_arm.click()
+        expect(active_arm).to_be_checked(timeout=10000)
+        active_page.locator("#mdrvDragPad").focus()
+        with active_page.expect_response(lambda r:r.request.method=="POST" and r.url.endswith("/api/control/manual"),timeout=10000) as manual_command:
+            active_page.keyboard.press("ArrowUp")
+        assert manual_command.value.ok,manual_command.value.status
+        active_motor=runtime.status()["engine"]["motor"]
+        assert any(abs(active_motor[k])>.001 for k in ("left_intended","right_intended")),active_motor
+        classic_stop={"events":[]}
+        def capture_classic_stop(route):
+            event={"url_before_navigation":page.url}
+            response=route.fetch()
+            event["status"]=int(response.status)
+            try:event["payload"]=response.json()
+            except Exception as exc:event["json_error"]=str(exc)
+            classic_stop["events"].append(event)
+            route.fulfill(response=response)
+        page.route("**/api/control/stop",capture_classic_stop)
+        try:
+            correction_link.click()
+            page.wait_for_url(origin+"/ai-mode#aiCorrectionTab",timeout=15000)
+        finally:
+            page.unroute("**/api/control/stop",capture_classic_stop)
+        events=[event for event in classic_stop["events"] if "/settings?layout=v17" in event.get("url_before_navigation","")]
+        assert events,classic_stop
+        stop_result=events[0].get("payload",{})
+        assert events[0].get("status")==200 and stop_result.get("ok") is True,events[0]
+        assert stop_result["motor"]["manual_lease_active"] is False,stop_result["motor"]
+        assert all(abs(float(stop_result["motor"].get(k,1)))<=1e-6 for k in ("last_intended_left","last_intended_right","last_left","last_right")),stop_result["motor"]
+        assert stop_result["ai"]["running"] is False and stop_result["ai"]["drive_output_enabled"] is False,stop_result["ai"]
+        expect(active_arm).not_to_be_checked(timeout=10000)
+        expect(page.locator("#aiCorrectionTab")).to_be_visible()
+        expect(page.locator("#aiCorrectionTab")).to_have_attribute("aria-selected","true")
+        expect(page.locator("#aiCorrectionTab")).to_be_focused()
+        expect(page.locator("#aiCorrectionPane")).to_be_visible()
+        expect(page.locator("#aiCorrectionPad")).to_be_visible()
+        expect(page.locator("#aiEnableMotor")).not_to_be_checked()
+        neutral()
+        report["checks"].append({"case":"advanced_correction_classic_destination","stop_acknowledged":True,
+            "active_virtual_output_stopped":True,"correction_tab_selected":True,
+            "correction_controls_visible":True,"motor_authority":False})
+        active_page.close()
         neutral();assert not errors,errors
     finally:
         if api.get(origin+"/api/recording/status").json()["recording"].get("active_session"):

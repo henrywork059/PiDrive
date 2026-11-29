@@ -6,6 +6,7 @@
   const fields=Object.fromEntries(inputs.map(e=>[e.dataset.field,e]));
   const get=(obj,path)=>path.split(".").reduce((v,k)=>v?.[k],obj);
   let confirmed=null, defaults=null, category="AI Model", busy=false, uncertain=false, lastResponse=null;
+  let allowStopNavigation=false;
   // A loaded legacy value can be represented differently in a DOM control
   // (missing/null, string boolean, numeric text). Never submit such a value
   // merely because the control rendered it. Keep raw confirmed JSON for CAS.
@@ -158,13 +159,39 @@
   $("v17CameraStart").onclick=()=>action(()=>api("/api/camera/start","POST",{}),true);
   $("v17CameraStop").onclick=()=>action(()=>api("/api/camera/stop","POST",{}),true);
   $("v17ExportDiagnostics").onclick=()=>{if(!lastResponse)return;const url=URL.createObjectURL(new Blob([JSON.stringify(lastResponse,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="pisd-settings-response.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),500);};
-  document.querySelectorAll("a[href]").forEach(a=>a.addEventListener("click",e=>{
+  const classicNavigationSelector="a[data-v17-stop-transition='classic']";
+  const classicNavigationMessage="Use a normal click to confirm STOP before opening this Classic page.";
+  const isUnmodifiedPrimaryClick=e=>e.type==="click"&&e.button===0&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.altKey;
+  function blockAlternativeClassicNavigation(e){
+    if(isUnmodifiedPrimaryClick(e))return false;
+    e.preventDefault();status(classicNavigationMessage);return true;
+  }
+  document.querySelectorAll(classicNavigationSelector).forEach(a=>{
+    for(const type of ["auxclick","contextmenu","dragstart"])a.addEventListener(type,blockAlternativeClassicNavigation);
+  });
+  document.querySelectorAll("a[href]").forEach(a=>a.addEventListener("click",async e=>{
+    if(a.matches(classicNavigationSelector)&&blockAlternativeClassicNavigation(e))return;
     if(busy){e.preventDefault();status("Wait for the current settings response.");return;}
-    if(Object.keys(changes()).length){
+    const draft=Object.keys(changes()).length>0;
+    if(draft){
       if(!window.confirm("Discard unsaved settings and leave?"))e.preventDefault();
-      else inputs.forEach(el=>fill(el,get(confirmed,el.dataset.field)));
+      else {inputs.forEach(el=>fill(el,get(confirmed,el.dataset.field)));render();}
     }
+    if(e.defaultPrevented||!a.matches("[data-v17-stop-transition='classic']"))return;
+    e.preventDefault();
+    busy=true;render();status("Waiting for backend STOP acknowledgement before opening Classic.");
+    try{
+      const stopped=await api("/api/control/stop","POST",{});
+      if(!window.PiSDV17TransitionFactory.neutralAck(stopped))throw Error("Backend did not confirm neutral output and idle AI.");
+      allowStopNavigation=true;
+      status("Neutral output confirmed; opening Classic.");
+      window.location.assign(a.href);
+    }catch(error){
+      allowStopNavigation=false;
+      status("Classic transition blocked: "+error.message);
+    }finally{busy=false;render();}
   }));
-  window.addEventListener("beforeunload",e=>{if(busy||Object.keys(changes()).length){e.preventDefault();e.returnValue="";}});
+  window.addEventListener("beforeunload",e=>{if(!allowStopNavigation&&(busy||Object.keys(changes()).length)){e.preventDefault();e.returnValue="";}});
+  window.addEventListener("pageshow",()=>{allowStopNavigation=false;});
   render();load();
 })();
