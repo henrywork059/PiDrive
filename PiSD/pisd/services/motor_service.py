@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import atexit
+from functools import wraps
 import secrets
 import threading
 import time
@@ -220,6 +221,21 @@ class StaleOutputGeneration(RuntimeError):
     """A superseded operation may not touch motor output."""
 
 
+def _track_qualification_timed_operation(method):
+    @wraps(method)
+    def tracked(self, *args, **kwargs):
+        if self._qualification_session is None:
+            return method(self, *args, **kwargs)
+        with self._lock:
+            self._qualification_timed_operations += 1
+        try:
+            return method(self, *args, **kwargs)
+        finally:
+            with self._lock:
+                self._qualification_timed_operations -= 1
+    return tracked
+
+
 class MotorService:
     """Differential-drive motor service with real GPIO and simulation paths.
 
@@ -232,7 +248,10 @@ class MotorService:
         config: dict[str, Any] | None = None,
         hardware_enabled: bool = False,
         output_sink: Callable[[dict[str, Any]], None] | None = None,
+        *, qualify_actuator_recovery: bool = False,
     ):
+        if type(qualify_actuator_recovery) is not bool or (qualify_actuator_recovery and hardware_enabled):
+            raise ValueError("Actuator recovery qualification is hardware-disabled only.")
         self.config = MotorConfig()
         self.config.apply(config or {})
         self.requested_hardware = bool(hardware_enabled)
@@ -267,6 +286,11 @@ class MotorService:
         self._output_confirmed = True
         self._fault_generation = 0
         self._output_generation = 0
+        self._qualification_session = secrets.token_hex(16) if qualify_actuator_recovery else None
+        self._qualification_claim = None
+        self._qualification_ai_generation = None
+        self._qualification_request = threading.local()
+        self._qualification_timed_operations = 0
         self._last_sim_log_at = 0.0
         if hardware_enabled and not GPIO_AVAILABLE:
             self._record(
@@ -352,6 +376,9 @@ class MotorService:
                     "last_error_code": str(self.last_error_code),
                 }
             )
+            if self._qualification_session is not None:
+                data["actuator_recovery_session"] = self._qualification_session
+                data["qualification_timed_operations"] = self._qualification_timed_operations
             data.update(self.errors.status_fields(limit=5))
             return data
 
@@ -369,27 +396,76 @@ class MotorService:
                 return None
             return self._stop_locked()
 
+    def _qualification_grant(self, token):
+        with self._lock:
+            if (self._qualification_session is None or self.output_inhibited()
+                    or self._qualification_timed_operations or not self._output_confirmed
+                    or self._manual_lease_deadline is not None
+                    or any(v != 0.0 for v in (self.last_left, self.last_right,
+                                              self.last_intended_left, self.last_intended_right))):
+                return False
+            self._qualification_claim = token
+            self._qualification_ai_generation = None
+            return True
+
+    def _qualification_revoke(self):
+        with self._lock:
+            self._qualification_claim = None
+            self._qualification_ai_generation = None
+            self._clear_manual_lease_locked()
+
+    def _qualification_enter(self, token):
+        self._qualification_request.token = token
+
+    def _qualification_leave(self):
+        self._qualification_request.token = None
+
+    def _qualification_begin_ai(self):
+        with self._lock:
+            if (self._qualification_claim is None
+                    or getattr(self._qualification_request, "token", None) != self._qualification_claim
+                    or self.output_inhibited()):
+                raise StaleOutputGeneration("Fresh scoped AI start authority required.")
+            self._qualification_ai_generation = self._output_generation
+            return self._output_generation
+
     def commit_ai_generation(self, generation: int, *, steering: float, throttle: float):
         """Check ownership and commit under the same motor lock."""
         with self._lock:
             if generation != self._output_generation:
                 raise StaleOutputGeneration("AI output generation superseded.")
-            left, right = self.update(steering=steering, throttle=throttle, control_source="ai")
-            return left, right, self._output_generation, self.status()
+            qualified = self._qualification_session is not None
+            if qualified and (self._qualification_claim is None or self._qualification_ai_generation != generation):
+                raise StaleOutputGeneration("AI generation has no scoped driving authority.")
+            if qualified:
+                self._qualification_request.ai_commit = True
+            try:
+                left, right = self.update(steering=steering, throttle=throttle, control_source="ai")
+                if qualified:
+                    self._qualification_ai_generation = self._output_generation
+                return left, right, self._output_generation, self.status()
+            finally:
+                if qualified:
+                    self._qualification_request.ai_commit = False
 
     def output_inhibited(self) -> bool:
         with self._lock:
             return self._actuator_fault_latched or self._neutral_unconfirmed or self._lease_closed
 
-    def _recover_simulated_motion_fault(self, *, fault_generation, output_generation):
+    def _recover_simulated_motion_fault(self, *, fault_generation, output_generation, recovery_session=None):
         """Internal D01 qualification entry; caller holds authority and AI guards.
 
         Never enable hardware, repair a lifecycle failure, or authorize motion.
         A checked prior neutral and a new successful STOP are both mandatory.
         """
         with self._lock:
-            if self.requested_hardware or self.hardware_enabled or self._lease_closed:
-                return False, "Recovery qualification requires an open hardware-disabled adapter."
+            if (self.requested_hardware or self.hardware_enabled or self._lease_closed
+                    or self._qualification_session is None):
+                return False, "Recovery qualification requires an open hardware-disabled opt-in adapter."
+            if recovery_session != self._qualification_session:
+                return False, "Recovery request belongs to a different qualification session."
+            if self._qualification_claim is not None or self._qualification_timed_operations:
+                return False, "Release authority and finish timed operations before recovery."
             if self._actuator_lifecycle_fault:
                 return False, "Driver lifecycle fault requires separate resolution."
             if not self._actuator_fault_latched:
@@ -408,6 +484,7 @@ class MotorService:
             self._fault_generation += 1
             return True, "Actuator fault cleared at neutral; fresh driving authority required."
 
+    @_track_qualification_timed_operation
     def run_timed_drive(
         self,
         *,
@@ -477,6 +554,7 @@ class MotorService:
             "motor": status,
         }
 
+    @_track_qualification_timed_operation
     def test_motor_channel(
         self,
         side: str,
@@ -670,8 +748,9 @@ class MotorService:
         with self._lock:
             if self._lease_closed:
                 raise RuntimeError("Motor service is closed.")
-            self._clear_manual_lease_locked()
-            self._manual_command_timed_out = False
+            if self._qualification_session is None:
+                self._clear_manual_lease_locked()
+                self._manual_command_timed_out = False
             steering = clamp_float(steering, -1.0, 1.0, 0.0)
             throttle = clamp_float(throttle, -1.0, 1.0, 0.0)
             mix = self.config.steer_mix if steer_mix is None else clamp_float(steer_mix, 0.0, 1.0, self.config.steer_mix)
@@ -680,6 +759,9 @@ class MotorService:
             output_right = right
 
             self._require_output_permission_locked(output_left, output_right)
+            if self._qualification_session is not None:
+                self._clear_manual_lease_locked()
+                self._manual_command_timed_out = False
             self._output_generation += 1
             if self._neutral_unconfirmed and output_left == 0.0 and output_right == 0.0:
                 if not self._stop_locked():
@@ -732,6 +814,8 @@ class MotorService:
     def stop(self) -> bool:
         """Return the current adapter stop result, independent of error history."""
         with self._lock:
+            if self._qualification_session is not None:
+                self._qualification_claim = None
             return self._stop_locked()
 
     def close(self) -> None:
@@ -826,8 +910,18 @@ class MotorService:
         return clamp_float(value, -1.0, 1.0, 0.0)
 
     def _require_output_permission_locked(self, left, right):
-        if (left != 0.0 or right != 0.0) and (self._actuator_fault_latched or self._neutral_unconfirmed or self._lease_closed):
+        if left == 0.0 and right == 0.0:
+            return
+        if self._actuator_fault_latched or self._neutral_unconfirmed or self._lease_closed:
             raise RuntimeError("Actuator output inhibited; explicit qualified recovery required.")
+        if self._qualification_session is not None:
+            scoped = (self._qualification_claim is not None and
+                      getattr(self._qualification_request, "token", None) == self._qualification_claim)
+            ai_scoped = (self._qualification_claim is not None and
+                         getattr(self._qualification_request, "ai_commit", False) and
+                         self._qualification_ai_generation == self._output_generation)
+            if not (scoped or ai_scoped):
+                raise StaleOutputGeneration("Nonzero output requires fresh scoped qualification authority.")
 
     def _adapter_call_locked(self, driver, method, *args):
         try:
@@ -838,6 +932,7 @@ class MotorService:
 
     def _motion_fault_locked(self, message, context):
         self._actuator_fault_latched = True
+        self._qualification_claim = None
         self._output_confirmed = False
         self._fault_generation += 1
         self._clear_manual_lease_locked()
@@ -847,6 +942,7 @@ class MotorService:
         raise RuntimeError(message + " Both channel STOPs attempted; actuator inhibited.")
 
     def _stop_locked(self) -> bool:
+        self._qualification_ai_generation = None
         self._output_generation += 1
         self._clear_manual_lease_locked()
         previous_left, previous_right = self.last_left, self.last_right
@@ -939,6 +1035,7 @@ class MotorService:
     def _lifecycle_fault_locked(self, message):
         self._actuator_fault_latched = True
         self._actuator_lifecycle_fault = True
+        self._qualification_claim = None
         self._fault_generation += 1
         self._stop_locked()
         # A successful subsequent STOP does not prove failed setup/close

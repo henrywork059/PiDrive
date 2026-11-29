@@ -1,5 +1,7 @@
 """C02 provisional fault containment: fake adapters and hardware-disabled HTTP."""
 import tempfile
+import subprocess
+import sys
 import threading
 import unittest
 from unittest.mock import Mock, patch
@@ -363,7 +365,8 @@ class CoreActuatorTests(unittest.TestCase):
             def request_data():
                 status = motor.status()
                 return {"confirm":True, "fault_generation":status["actuator_fault_generation"],
-                        "output_generation":status["output_generation"]}
+                        "output_generation":status["output_generation"],
+                        "recovery_session":status["actuator_recovery_session"]}
             recover = "/api/safety/actuator-recover"
             try:
                 token = client.post("/api/v17/authority/claim", json=ack).get_json()["authority_token"]
@@ -377,6 +380,7 @@ class CoreActuatorTests(unittest.TestCase):
                 self.assertTrue(motor.stop())
                 self.assertEqual(client.post(recover, json=old).status_code,409)
                 self.assertEqual(client.post(recover,json=dict(request_data(),confirm="true")).status_code,403)
+                self.assertEqual(client.post(recover,json=dict(request_data(),recovery_session="foreign")).status_code,409)
                 self.assertEqual(client.post(recover,json=request_data(),headers=headers(token,2)).status_code,409)
                 with fence.lock:
                     fence.busy += 1
@@ -415,10 +419,17 @@ class CoreActuatorTests(unittest.TestCase):
                 self.assertEqual(client.post("/api/control/manual",json=dict(ack,throttle=.3),
                                              headers=headers(token,3)).status_code,409)
                 self.assertEqual(events,[])
+                with self.assertRaises(StaleOutputGeneration):
+                    motor.update(0.,.4,control_source="manual")
+                self.assertEqual(events,[])
                 fresh = client.post("/api/v17/authority/claim",json=ack)
                 self.assertEqual(fresh.status_code,200)
                 new_token = fresh.get_json()["authority_token"]
                 self.assertNotEqual(new_token,token)
+                with self.assertRaises(StaleOutputGeneration):
+                    motor.update(0.,.4,control_source="manual")
+                with self.assertRaises(StaleOutputGeneration):
+                    motor.commit_ai_generation(motor.output_generation(),steering=0.,throttle=.4)
                 self.assertTrue(client.post("/api/control/manual",json=dict(ack,throttle=.2),
                                             headers=headers(new_token,1)).get_json()["ok"])
                 self.assertEqual((motor.left.speed,motor.right.speed),(.2,.2))
@@ -429,7 +440,7 @@ class CoreActuatorTests(unittest.TestCase):
                 services["camera"].stop()
 
     def test_d01_lifecycle_failure_cannot_be_cleared_by_stop_or_recover(self):
-        motor = MotorService(hardware_enabled=False)
+        motor = MotorService(hardware_enabled=False,qualify_actuator_recovery=True)
         inject(motor)
         try:
             with patch.object(motor.left,"close",side_effect=RuntimeError("close failure")):
@@ -439,7 +450,8 @@ class CoreActuatorTests(unittest.TestCase):
             status = motor.status()
             self.assertTrue(status["actuator_lifecycle_fault"])
             ok, _ = motor._recover_simulated_motion_fault(
-                fault_generation=status["actuator_fault_generation"],output_generation=status["output_generation"])
+                fault_generation=status["actuator_fault_generation"],output_generation=status["output_generation"],
+                recovery_session=status["actuator_recovery_session"])
             self.assertFalse(ok)
             self.assertTrue(motor.output_inhibited())
         finally:
@@ -458,6 +470,98 @@ class CoreActuatorTests(unittest.TestCase):
             finally:
                 services["ai_drive"].close()
                 services["motor"].close()
+                services["camera"].stop()
+
+    def test_d01_crash_restart_same_workspace_fails_closed(self):
+        with tempfile.TemporaryDirectory() as root:
+            child = """
+import os, sys
+from pisd.app import create_app
+app = create_app(hardware_enabled=False, runtime_root=sys.argv[1], qualify_actuator_recovery=True)
+motor = app.config["pisd_services"]["motor"]
+client = app.test_client()
+ack = {"safety_ack":True,"enable_motor_output":True}
+token = client.post("/api/v17/authority/claim",json=ack).get_json()["authority_token"]
+motor.output_sink = lambda payload: False
+result = client.post("/api/control/manual",json=dict(ack,throttle=.3),
+    headers={"X-PiSD-V17":"1","X-PiSD-Authority":token,"X-PiSD-Sequence":"1"})
+assert not result.get_json()["ok"] and motor.status()["actuator_fault_latched"]
+os._exit(0)
+"""
+            subprocess.run([sys.executable,"-c",child,root],check=True,timeout=30)
+            for opt_in in (False,True):
+                with self.assertRaisesRegex(RuntimeError,"restart recovery is not qualified"):
+                    create_app(hardware_enabled=False,runtime_root=root,qualify_actuator_recovery=opt_in)
+
+    def test_d01_concurrent_direct_motion_and_duplicate_recovery(self):
+        with tempfile.TemporaryDirectory() as root:
+            app = create_app(hardware_enabled=False,runtime_root=root,qualify_actuator_recovery=True)
+            services = app.config["pisd_services"]
+            motor = services["motor"]
+            events = inject(motor)
+            client = app.test_client()
+            ack = {"safety_ack":True,"enable_motor_output":True}
+            errors, results = [], []
+            entered, release, direct_started = threading.Event(), threading.Event(), threading.Event()
+            workers = []
+            try:
+                token = client.post("/api/v17/authority/claim",json=ack).get_json()["authority_token"]
+                motor.right.fail_write = "false"
+                reply = client.post("/api/control/manual",json=dict(ack,throttle=.3),
+                                    headers={"X-PiSD-V17":"1","X-PiSD-Authority":token,"X-PiSD-Sequence":"1"})
+                self.assertFalse(reply.get_json()["ok"])
+                motor.right.fail_write = None
+                self.assertTrue(motor.stop())
+                status = motor.status()
+                payload = {"confirm":True,"fault_generation":status["actuator_fault_generation"],
+                           "output_generation":status["output_generation"],
+                           "recovery_session":status["actuator_recovery_session"]}
+                old_stop = motor.left.stop
+                def held_stop():
+                    entered.set()
+                    if not release.wait(5):
+                        raise RuntimeError("recovery barrier timeout")
+                    return old_stop()
+                def recover():
+                    try:
+                        results.append(app.test_client().post("/api/safety/actuator-recover",json=payload).status_code)
+                    except Exception as exc:
+                        errors.append(repr(exc))
+                def direct():
+                    direct_started.set()
+                    try:
+                        motor.update(0.,.9,control_source="manual")
+                    except StaleOutputGeneration:
+                        results.append("direct_rejected")
+                    except Exception as exc:
+                        errors.append(repr(exc))
+                    else:
+                        errors.append("direct motion accepted")
+                events.clear()
+                with patch.object(motor.left,"stop",side_effect=held_stop):
+                    workers = [threading.Thread(target=recover),threading.Thread(target=direct),
+                               threading.Thread(target=recover)]
+                    workers[0].start()
+                    self.assertTrue(entered.wait(5))
+                    workers[1].start()
+                    self.assertTrue(direct_started.wait(5))
+                    workers[2].start()
+                    release.set()
+                    for worker in workers:
+                        worker.join(5)
+                        self.assertFalse(worker.is_alive())
+                self.assertEqual(errors,[])
+                self.assertCountEqual(results,[200,409,"direct_rejected"])
+                self.assertEqual(events,[("left","stop",0.),("right","stop",0.)])
+                self.assertEqual(motor.status()["adapter_accepted_output"],{"left":0.,"right":0.})
+            finally:
+                release.set()
+                for worker in workers:
+                    if worker.ident is not None:
+                        worker.join(5)
+                client.post("/api/control/stop",json={})
+                services["ai_drive"].close()
+                motor.close()
                 services["camera"].stop()
 
 
