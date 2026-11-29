@@ -137,6 +137,7 @@
   function renderOperatingReadiness(status = lastReadinessStatus, offline = readinessOffline) {
     readinessOffline = offline;
     window.PiSDV17CapturePlacement?.observeMotor(status, offline);
+    window.PiSDV17ManualPrediction?.observe(status, offline);
     const readiness = window.PiSDOperatingReadiness.projectReadiness(status, {
       screen: 'manual', confirmed: Boolean(arm?.checked), offline
     });

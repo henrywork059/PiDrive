@@ -158,6 +158,36 @@ class AIBrowserScenario(unittest.TestCase):
                         # new V17 gate using its already qualified real model.
                         exercise_v17_ai(page,runtime,controller,url,origin,evidence,
                                         os.environ.get("GITHUB_SHA"))
+                        # M07: real Manual prediction, isolated from the shared
+                        # AI state and from actual motor/recording labels.
+                        page.goto(url+"/drive?mode=manual",wait_until="domcontentloaded")
+                        expect(page.locator("body")).to_have_attribute("data-pisd-v17-ready","true")
+                        page.locator("#mdrvLiveCamera").click()
+                        expect(page.locator("#mdrvPreviewFrame")).to_have_attribute("data-preview-mode","live")
+                        wait(lambda:camera.get_jpeg_frame_info()[1]>0)
+                        page.wait_for_timeout(1100)
+                        before_ai=ai.status()
+                        tracked=("last_raw_prediction","last_safe_command","last_corrected_command","last_motor_output","last_prediction_at_utc","last_frame_seq","manual_correction")
+                        before_motor=motor.status()["last_command"]
+                        button=page.get_by_role("button",name="Toggle AI prediction snapshot")
+                        with page.expect_response(lambda r:r.url.endswith("/api/ai/predict-once") and r.request.method=="POST",timeout=15000) as predicted:
+                            button.click()
+                        data=predicted.value.json()
+                        self.assertTrue(data["ok"],data)
+                        self.assertTrue(data["visual_only"])
+                        self.assertAlmostEqual(data["raw_prediction"]["steering"],.05,places=5)
+                        self.assertAlmostEqual(data["raw_prediction"]["throttle"],.8,places=5)
+                        expect(button).to_have_attribute("data-v17-manual-prediction","shown")
+                        guide=page.locator(".v17-manual-prediction-guide")
+                        expect(guide).to_be_visible()
+                        self.assertTrue(all(guide.locator("path").evaluate_all("els=>els.map(e=>e.getAttribute('d'))")))
+                        self.assertEqual({k:ai.status()[k] for k in tracked},{k:before_ai[k] for k in tracked})
+                        self.assertEqual(motor.status()["last_command"],before_motor)
+                        self.assertTrue(zero(runtime));self.assertFalse(ai.status()["drive_output_enabled"])
+                        shot(page,"v17-m07-manual-prediction")
+                        expect(button).to_have_attribute("data-v17-manual-prediction","off",timeout=5000)
+                        expect(guide).to_be_hidden()
+                        (evidence/"v17-m07-manual-prediction.json").write_text(json.dumps({"revision":os.environ.get("GITHUB_SHA"),"hardware_enabled":False,"raw":data["raw_prediction"],"source_frame_seq":data["source_frame_seq"],"isolated_ai_history":True,"unchanged_motor_command":True,"neutral":zero(runtime),"expiry":True,"screenshot_sha256":screenshots["v17-m07-manual-prediction"]},indent=2))
                         # M04: real generated Keras model via the new workspace.
                         page.goto(url+"/settings?layout=v17&return=ai",wait_until="domcontentloaded")
                         expect(page.locator("#v17SettingsStatus")).to_contain_text("Saved settings loaded",timeout=15000)

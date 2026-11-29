@@ -63,6 +63,11 @@ def capture_v17_shell(browser, runtime, origin, output, revision, outer_page):
                     scripts=page.locator("script[src]").evaluate_all("(els)=>els.map(e=>new URL(e.src).pathname)")
                     assert sum(s.endswith("/manual_drive.js") or s.endswith("/ai_mode.js") for s in scripts)==1, scripts
                     assert sum(s.endswith("/global_space_stop.js") for s in scripts)==1, scripts
+                    if mode=="manual":
+                        prediction=page.get_by_role("button",name="Toggle AI prediction snapshot")
+                        expect(prediction).to_have_count(1)
+                        expect(prediction).to_have_attribute("aria-pressed","false")
+                        assert page.locator(".v17-manual-prediction-guide").count()==1
                     neutral()
                     # Decoded synthetic frames exercise the real rendering
                     # geometry independently of the emulator camera's aspect.

@@ -239,3 +239,9 @@ body[data-pisd-v17] [data-v17-capture-placement="rail"] + .v17-capture-dock .v17
   body[data-pisd-v17] .v17-capture-dock .v17-capture-button { width:auto !important; padding:4px !important; flex-basis:auto; height:auto !important; font-size:.8rem !important; }
   body[data-pisd-v17] .v17-capture-readout, body[data-pisd-v17] .v17-capture-indicator { color:CanvasText !important; background:Canvas !important; border:1px solid CanvasText; }
 }
+
+/* M07 independent Manual AI snapshot: existing actual command guide unchanged. */
+body[data-pisd-v17="manual"] .v17-manual-prediction-guide {position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:hidden}
+body[data-pisd-v17="manual"] .v17-manual-prediction-guide[hidden] {display:none!important}
+body[data-pisd-v17="manual"] .v17-manual-prediction-guide path {fill:none;stroke:#FFBD57;stroke-width:.7;stroke-dasharray:3 2;opacity:.95}
+body[data-pisd-v17="manual"] .v17-manual-prediction-status {max-width:12rem;padding:4px 6px;background:#14171c;color:#fff;font-size:.75rem;overflow-wrap:anywhere}

@@ -968,7 +968,10 @@ def create_app(
     @app.post("/api/ai/predict-once")
     def api_ai_predict_once():
         try:
-            result = ai_drive_service.predict_once(camera_service, motor_service, drive=False)
+            if request.headers.get("X-PiSD-Manual-Visual-Prediction") == "1":
+                result = ai_drive_service.manual_visual_prediction(camera_service)
+            else:
+                result = ai_drive_service.predict_once(camera_service, motor_service, drive=False)
             return jsonify(result), 200 if result.get("ok") else 409
         except Exception as exc:
             report = APP_ERRORS.report(PiSDErrorCodes.API_SERVICE_EXCEPTION, f"AI predict API failed: {exc}", exc=exc)
