@@ -1051,7 +1051,7 @@ def create_app(
             return jsonify(result), status_code
         except Exception as exc:
             report = APP_ERRORS.report(PiSDErrorCodes.API_SERVICE_EXCEPTION, f"Motor channel test API failed: {exc}", exc=exc)
-            return jsonify(report_payload(False, report)), 500
+            return jsonify(report_payload(False, report, motor=motor_service.status())), 500
 
     @app.post("/api/motor/tune-run")
     def api_motor_tune_run():
@@ -1081,7 +1081,8 @@ def create_app(
                 label=data.get("label", "motor_tuning_drive"),
             )
             report = motor_service.errors.latest() if motor_service.last_error else None
-            return jsonify(report_payload(True, report, result.get("message", "Timed tuning drive completed."), tuning=result, motor=motor_service.status()))
+            succeeded = result.get("ok") is True
+            return jsonify(report_payload(succeeded, report, result.get("message", "Timed tuning drive completed."), tuning=result, motor=motor_service.status())), 200 if succeeded else 503
         except Exception as exc:
             motor_service.stop()
             report = APP_ERRORS.report(PiSDErrorCodes.API_SERVICE_EXCEPTION, f"Motor tuning run API failed: {exc}", exc=exc)
@@ -1145,7 +1146,7 @@ def create_app(
             ))
         except Exception as exc:
             report = APP_ERRORS.report(PiSDErrorCodes.API_SERVICE_EXCEPTION, f"Manual control API failed: {exc}", exc=exc)
-            return jsonify(report_payload(False, report)), 500
+            return jsonify(report_payload(False, report, motor=motor_service.status())), 500
 
     @app.post("/api/control/heartbeat")
     def api_control_heartbeat():
