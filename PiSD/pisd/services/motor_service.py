@@ -216,6 +216,10 @@ class _MotorDriver:
         return confirmed
 
 
+class StaleOutputGeneration(RuntimeError):
+    """A superseded operation may not touch motor output."""
+
+
 class MotorService:
     """Differential-drive motor service with real GPIO and simulation paths.
 
@@ -360,6 +364,14 @@ class MotorService:
             if generation != self._output_generation:
                 return None
             return self._stop_locked()
+
+    def commit_ai_generation(self, generation: int, *, steering: float, throttle: float):
+        """Check ownership and commit under the same motor lock."""
+        with self._lock:
+            if generation != self._output_generation:
+                raise StaleOutputGeneration("AI output generation superseded.")
+            left, right = self.update(steering=steering, throttle=throttle, control_source="ai")
+            return left, right, self._output_generation, self.status()
 
     def output_inhibited(self) -> bool:
         with self._lock:
