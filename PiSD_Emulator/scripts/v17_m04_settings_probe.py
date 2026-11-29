@@ -3,6 +3,8 @@ import json, hashlib, io, zipfile
 from PIL import Image
 from pathlib import Path
 from playwright.sync_api import expect
+from unittest.mock import patch
+from copy import deepcopy
 
 def capture_v17_settings(browser,runtime,origin,output,revision):
     output=Path(output);ctx=browser.new_context(viewport={"width":1440,"height":900},accept_downloads=True)
@@ -21,6 +23,8 @@ def capture_v17_settings(browser,runtime,origin,output,revision):
         page.get_by_role("link",name="Settings",exact=True).click()
         expect(page.locator("#v17SettingsStatus")).to_contain_text("Saved settings loaded.",timeout=15000)
         neutral()
+        expect(page.locator("#v17DraftCount")).to_have_text("0 unsaved changes")
+        expect(page.locator("#v17Apply")).to_be_disabled()
         for name in ("AI Model","Camera","Overlays","Driving","Recording","Saved Data","Diagnostics"):
             select(name);expect(page.locator("[data-settings-category='"+name+"']")).to_be_visible()
         select("Driving");speed=page.locator('[data-field="manual_drive.speed"]')
@@ -32,25 +36,63 @@ def capture_v17_settings(browser,runtime,origin,output,revision):
         speed.fill(str(new));page.locator("#v17Reset").click()
         defaults=api.get(origin+"/api/settings?layout=v17").json()["defaults"]
         expect(speed).to_have_value(str(defaults["manual_drive"]["speed"]))
-        if float(defaults["manual_drive"]["speed"])!=original:
+        # Other fields may also differ from defaults. Never assume a
+        # category is default merely because speed is default.
+        if page.locator("#v17Discard").is_enabled():
             page.locator("#v17Discard").click()
-        else:
-            expect(page.locator("#v17Discard")).to_be_disabled()
+        expect(page.locator("#v17DraftCount")).to_have_text("0 unsaved changes")
         expect(speed).to_have_value(str(original))
         assert not [r for r in requests[mark:] if r[0]=="POST"]
-        speed.fill(str(new));page.locator("#v17Apply").click()
+        speed.fill("2");page.locator("#v17Apply").click()
+        expect(page.locator("#v17SettingsStatus")).to_contain_text("Invalid value: manual_drive.speed")
+        assert not [r for r in requests[mark:] if r[0]=="POST"]
+        speed.fill(str(new))
+        with page.expect_request(lambda r:r.method=="POST" and r.url.endswith("/api/settings/apply")) as sent:
+            page.locator("#v17Apply").click()
+        assert sent.value.post_data_json["changes"]=={"manual_drive.speed":new},sent.value.post_data_json
         expect(page.locator("#v17SettingsStatus")).to_contain_text("Applied and read back",timeout=15000)
         writes=[r for r in requests[mark:] if r[0]=="POST"]
         assert len(writes)==1 and writes[0][1].endswith("/api/settings/apply"),writes
-        assert api.get(origin+"/api/settings").json()["settings"]["manual_drive"]["speed"]==new
+        expected=deepcopy(before);expected["manual_drive"]["speed"]=new
+        assert api.get(origin+"/api/settings").json()["settings"]==expected
         page.reload(wait_until="domcontentloaded");expect(page.locator("#v17SettingsStatus")).to_contain_text("Saved settings loaded")
-        select("Driving");expect(speed).to_have_value(str(new));neutral()
+        select("Driving");expect(speed).to_have_value(str(new))
+        expect(page.locator("#v17DraftCount")).to_have_text("0 unsaved changes");neutral()
         report["checks"].append({"case":"draft_discard_reset_apply_reload","posts":writes})
         for w,h in ((1440,900),(390,844)):
             page.set_viewport_size({"width":w,"height":h})
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1")
             p=output/f"v17-m04-settings-{w}.png";page.screenshot(path=str(p))
             report["checks"].append({"case":"viewport","size":[w,h],"file":p.name,"sha256":hashlib.sha256(p.read_bytes()).hexdigest()})
+        # Exercise real service failure/rollback/retry from the browser.
+        page.set_viewport_size({"width":1440,"height":900})
+        select("Camera")
+        fps=page.locator('[data-field="camera.live_preview_fps"]')
+        camera=runtime._app.config["pisd_services"]["camera"]
+        old_fps=expected["camera"]["live_preview_fps"];next_fps=17 if old_fps!=17 else 18
+        prior=camera.config.as_dict();original_apply=camera.apply_settings
+        def fail_once(data,restart=True):
+            if data.get("live_preview_fps")==next_fps:
+                original_apply(data,restart)
+                return False,"M04 injected failure after mutation",camera.get_config()
+            return original_apply(data,restart)
+        fps.fill(str(next_fps))
+        with patch.object(camera,"apply_settings",side_effect=fail_once):
+            with page.expect_response(lambda r:r.request.method=="POST" and r.url.endswith("/api/settings/apply")) as failure:
+                page.locator("#v17Apply").click()
+            assert failure.value.status==500 and failure.value.json()["rollback_confirmed"] is True
+            expect(page.locator("#v17SettingsStatus")).to_contain_text("Draft retained.")
+            expect(page.locator("#v17Apply")).to_be_enabled()
+        assert camera.config.as_dict()==prior
+        assert api.get(origin+"/api/settings").json()["settings"]==expected
+        expect(fps).to_have_value(str(next_fps))
+        page.locator("#v17Apply").click()
+        expect(page.locator("#v17SettingsStatus")).to_contain_text("Applied and read back",timeout=15000)
+        assert camera.config.as_dict()["live_preview_fps"]==next_fps
+        fps.fill(str(old_fps));page.locator("#v17Apply").click()
+        expect(page.locator("#v17SettingsStatus")).to_contain_text("Applied and read back",timeout=15000)
+        assert camera.config.as_dict()==prior and api.get(origin+"/api/settings").json()["settings"]==expected
+        neutral();report["checks"].append({"case":"real_service_failure_rollback_retry","rollback_confirmed":True,"restored_original_camera_config":True})
         # Create an isolated recording; never delete preexisting library data.
         assert api.post(origin+"/api/recording/start",data={"label":"v17_m04_browser","fps":5,"command_source":"v17_actual_command"}).json()["ok"]
         page.wait_for_timeout(1100)
@@ -81,7 +123,9 @@ def capture_v17_settings(browser,runtime,origin,output,revision):
         assert any(x["id"]==item["id"] for x in api.get(origin+"/api/recording/items").json()["collections"]["recordings"])
         page.locator("#v17DeleteFolder").click();confirm.get_by_role("button",name="Delete permanently").click()
         expect(page.locator("#v17FileSelect option[value='"+item["id"]+"']")).to_have_count(0)
-        report["checks"].append({"case":"saved_data_library","file":target.name,"sha256":hashlib.sha256(target.read_bytes()).hexdigest(),"frames":labels["frame_count"]})
+        report["checks"].append({"case":"saved_data_library","file":target.name,"sha256":hashlib.sha256(target.read_bytes()).hexdigest(),"frames":labels["frame_count"],"api_member_parity":True,"cancel_confirm_delete":True})
+        p=output/"v17-m04-saved-data.png";page.screenshot(path=str(p))
+        report["checks"].append({"case":"saved_data_screenshot","file":p.name,"sha256":hashlib.sha256(p.read_bytes()).hexdigest()})
         # Conflict from a second real API client, then explicit reload.
         select("Driving");speed.fill(str(.37 if new!=.37 else .38))
         current=api.get(origin+"/api/settings").json()["settings"]
@@ -99,9 +143,13 @@ def capture_v17_settings(browser,runtime,origin,output,revision):
             api.post(origin+"/api/recording/stop",data={})
         api.post(origin+"/api/control/stop",data={})
         current=api.get(origin+"/api/settings").json()["settings"]
-        if current["manual_drive"]["speed"]!=before["manual_drive"]["speed"]:
-            r=api.post(origin+"/api/settings/apply",headers={"X-PiSD-Settings-Transaction":"1"},data={"expected":current,"changes":{"manual_drive.speed":before["manual_drive"]["speed"]}})
+        changes={}
+        for group,key in (("manual_drive","speed"),("camera","live_preview_fps")):
+            if current[group][key]!=before[group][key]:changes[group+"."+key]=before[group][key]
+        if changes:
+            r=api.post(origin+"/api/settings/apply",headers={"X-PiSD-Settings-Transaction":"1"},data={"expected":current,"changes":changes})
             assert r.ok,r.text()
+        assert api.get(origin+"/api/settings").json()["settings"]==before
         ctx.close()
         report["page_errors"]=errors
         (output/"v17-m04-settings.json").write_text(json.dumps(report,indent=2))

@@ -102,6 +102,41 @@ s['recording'].close();s['ai_drive'].close();s['motor'].close();s['camera'].stop
         self.assertEqual(result["motor"]["last_intended_left"],0)
         self.assertEqual(result["motor"]["last_intended_right"],0)
 
+    def test_sequential_process_restart_roundtrip(self):
+        # Separate workspace: writer exits completely before reader starts.
+        # Reopen real service config and settings from the identical disk file.
+        code = """
+import json,sys,os
+from pisd.app import create_app
+app=create_app(hardware_enabled=False,runtime_root=sys.argv[1])
+s=app.config['pisd_services'];c=app.test_client()
+before=c.get('/api/settings').get_json()['settings']
+if sys.argv[2]=='write':
+    result=c.post('/api/settings/apply',headers={'X-PiSD-Settings-Transaction':'1'},
+        json={'expected':before,'changes':{'manual_drive.speed':.42,'motor.left_bias':.04,
+              'ai_mode.max_throttle':.18,'camera.live_preview_fps':16}})
+    assert result.status_code==200,result.get_json()
+out={'pid':os.getpid(),'settings':s['settings'].get(),'camera':s['camera'].config.as_dict(),
+     'motor':s['motor'].config.as_dict(),'ai':s['ai_drive'].status()['settings'],
+     'neutral':s['motor'].status()['last_intended_left']==s['motor'].status()['last_intended_right']==0}
+print('RESTART='+json.dumps(out))
+s['recording'].close();s['ai_drive'].close();s['motor'].close();s['camera'].stop()
+"""
+        with tempfile.TemporaryDirectory() as workspace:
+            outputs=[]
+            for mode in ('write','read'):
+                proc=subprocess.run([sys.executable,'-c',code,workspace,mode],
+                    cwd=Path(__file__).resolve().parents[1],capture_output=True,text=True,timeout=35,check=True)
+                outputs.append(json.loads(next(line[8:] for line in proc.stdout.splitlines() if line.startswith('RESTART='))))
+            self.assertNotEqual(outputs[0].pop('pid'),outputs[1].pop('pid'))
+            self.assertEqual(outputs[0],outputs[1])
+            self.assertEqual(outputs[1]['settings']['manual_drive']['speed'],.42)
+            self.assertEqual(outputs[1]['motor']['left_bias'],.04)
+            self.assertEqual(outputs[1]['ai']['max_throttle'],.18)
+            self.assertEqual(outputs[1]['camera']['live_preview_fps'],16)
+            self.assertFalse(outputs[1]['ai']['motor_output_enabled'])
+            self.assertTrue(outputs[1]['neutral'])
+
     def test_active_owner_blocked_and_classic_unchanged(self):
         before=self.read()
         claim=self.c.post("/api/v17/authority/claim",json={"safety_ack":True,"enable_motor_output":True})

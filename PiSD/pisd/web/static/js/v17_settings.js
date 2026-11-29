@@ -6,6 +6,10 @@
   const fields=Object.fromEntries(inputs.map(e=>[e.dataset.field,e]));
   const get=(obj,path)=>path.split(".").reduce((v,k)=>v?.[k],obj);
   let confirmed=null, defaults=null, category="AI Model", busy=false, uncertain=false, lastResponse=null;
+  // A loaded legacy value can be represented differently in a DOM control
+  // (missing/null, string boolean, numeric text). Never submit such a value
+  // merely because the control rendered it. Keep raw confirmed JSON for CAS.
+  const renderedBaseline=new Map();
   const status=message=>{$("v17SettingsStatus").textContent=message;};
   function read(el) {
     if(el.dataset.kind==="bool")return el.checked;
@@ -14,7 +18,7 @@
     return el.value===""?undefined:Number(el.value);
   }
   function fill(el,value){
-    if(el.dataset.kind==="bool")el.checked=value===true;
+    if(el.dataset.kind==="bool")el.checked=value===true||["true","1","yes","on"].includes(String(value).toLowerCase());
     else if(el.dataset.kind==="crop")el.value=JSON.stringify(value??null);
     else if(el.dataset.kind==="choice"){
       const json=JSON.stringify(value);
@@ -26,7 +30,7 @@
   }
   function changes(){
     if(!confirmed)return {};
-    return Object.fromEntries(inputs.filter(e=>JSON.stringify(read(e))!==JSON.stringify(get(confirmed,e.dataset.field))).map(e=>[e.dataset.field,read(e)]));
+    return Object.fromEntries(inputs.filter(e=>JSON.stringify(read(e))!==renderedBaseline.get(e.dataset.field)).map(e=>[e.dataset.field,read(e)]));
   }
   function render(){
     const count=Object.keys(changes()).length;
@@ -55,7 +59,11 @@
   function adopt(data){
     if(!data.settings||typeof data.settings!=="object")throw Error("Settings readback missing");
     confirmed=data.settings;defaults=data.defaults||defaults;uncertain=false;
-    for(const e of inputs)fill(e,get(confirmed,e.dataset.field));
+    renderedBaseline.clear();
+    for(const e of inputs){
+      fill(e,get(confirmed,e.dataset.field));
+      renderedBaseline.set(e.dataset.field,JSON.stringify(read(e)));
+    }
     window.PiSDPanelPresentation?.apply(confirmed.panel_presentation);
   }
   async function load(){
@@ -71,7 +79,9 @@
     const draft=changes();
     for(const [path,value] of Object.entries(draft)){
       const el=fields[path];
-      if(value===undefined||!el.checkValidity()||(typeof value==="number"&&!Number.isFinite(value))||
+      const validCrop=el.dataset.kind!=="crop"||value===null||
+        (Array.isArray(value)&&value.length===4&&value.every(v=>Number.isSafeInteger(v)&&v>=0)&&value[2]>0&&value[3]>0);
+      if(value===undefined||!el.checkValidity()||!validCrop||(typeof value==="number"&&!Number.isFinite(value))||
           (el.dataset.kind==="integer"&&!Number.isInteger(value))){
         status("Invalid value: "+path);el.closest("[data-settings-category]")&&selectCategory(el.closest("[data-settings-category]").dataset.settingsCategory);el.focus();return;
       }
@@ -111,7 +121,10 @@
       const result=await task();
       if(reload)adopt(await api("/api/settings?layout=v17"));
       if(result?.saved===false)throw Error("Service action succeeded but selection persistence failed.");
-      if(!mutation || reload) $("v17ResponseDetails").open=true;
+      // The settings reload must not hide the service acknowledgement
+      // (model provenance/manifest validation or prediction output).
+      if(result)show(result);
+      $("v17ResponseDetails").open=true;
       status(result?.message||"Backend response received.");
     }catch(e){if(mutation){uncertain=true;}status("Action not confirmed: "+e.message+(mutation?" Reload before another action.":""));}
     finally{busy=false;render();}
