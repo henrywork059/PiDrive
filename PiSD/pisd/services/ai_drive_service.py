@@ -19,6 +19,7 @@ from typing import Any
 
 from pisd.core.errors import ErrorReport, ErrorReporter, PiSDErrorCodes, ok_payload, report_payload
 from pisd.core.value_utils import clamp_float
+from pisd.services.motor_service import StaleOutputGeneration
 
 
 MODEL_EXTENSIONS = {".tflite", ".keras", ".h5", ".onnx", ".pt"}
@@ -67,6 +68,8 @@ class AIDriveService:
         self._running = False
         self._mode = "idle"  # idle | preview | drive
         self._drive_output_enabled = False
+        self._drive_motor_generation = None
+        self._last_actuator_fault = None
         self._last_frame_seq = 0
         self._last_fresh_frame_seq = 0
         self._last_fresh_frame_monotonic: float | None = None
@@ -248,6 +251,7 @@ class AIDriveService:
                 "last_safe_command": dict(self._last_safe),
                 "manual_correction": self._manual_correction_status_locked(),
                 "last_motor_output": dict(self._last_motor),
+                "last_actuator_fault": dict(self._last_actuator_fault) if self._last_actuator_fault else None,
                 "last_prediction_at_utc": self._last_prediction_at,
                 "last_inference_ms": float(self._last_inference_ms),
                 "loop_hz": float(self._last_loop_hz),
@@ -616,6 +620,7 @@ class AIDriveService:
                 self._stop_event.clear()
                 self._mode = requested_mode
                 self._drive_output_enabled = bool(requested_mode == "drive")
+                self._drive_motor_generation = self._motor_generation(motor_service) if requested_mode == "drive" else None
                 self._loop_consecutive_failures = 0
                 self._last_fresh_frame_seq = 0
                 self._last_fresh_frame_monotonic = None
@@ -777,7 +782,40 @@ class AIDriveService:
                 self._visual_prediction_active = False
             self._inference_lock.release()
 
+    @staticmethod
+    def _motor_generation(motor_service):
+        value = getattr(motor_service, "output_generation", lambda: None)()
+        return value if type(value) is int else None
+
+    @staticmethod
+    def _stop_owned_output(motor_service, generation):
+        if generation is not None:
+            return motor_service.stop_if_generation(generation)
+        if AIDriveService._motor_generation(motor_service) is not None:
+            return None  # no acquired generation, no authority to stop a newer owner
+        return motor_service.stop()  # compatible isolated legacy test doubles
+
+    def _remember_actuator_fault(self, motor_service):
+        status = motor_service.status()
+        if status.get("actuator_fault_latched") is True or status.get("neutral_unconfirmed") is True:
+            with self._lock:
+                self._last_actuator_fault = {
+                    key: status.get(key) for key in (
+                        "actuator_fault_latched", "neutral_unconfirmed",
+                        "adapter_output_confirmed", "adapter_accepted_output",
+                        "physical_readback", "actuator_fault_generation",
+                        "output_generation", "last_error", "last_error_code")
+                }
+        return status
+
     def predict_once(self, camera_service: Any, motor_service: Any | None = None, *, drive: bool = False) -> dict[str, Any]:
+        expected_generation = None
+        committed_generation = None
+        if drive and motor_service is not None:
+            with self._lock:
+                expected_generation = self._drive_motor_generation
+                if expected_generation is None:
+                    expected_generation = self._motor_generation(motor_service)
         load_result = self._ensure_model_ready_for_run()
         if load_result is not None:
             return load_result
@@ -820,9 +858,15 @@ class AIDriveService:
                     )
                     if drive_allowed:
                         motor_started = self.performance.start()
-                        left, right = motor_service.update(steering=safe["steering"], throttle=safe["throttle"], control_source="ai")
+                        if expected_generation is not None:
+                            left, right, committed_generation, motor_status = motor_service.commit_ai_generation(
+                                expected_generation, steering=safe["steering"], throttle=safe["throttle"])
+                            self._drive_motor_generation = committed_generation
+                            expected_generation = committed_generation
+                        else:
+                            left, right = motor_service.update(steering=safe["steering"], throttle=safe["throttle"], control_source="ai")
+                            motor_status = motor_service.status()
                         self.performance.observe_elapsed("motor_apply", motor_started)
-                        motor_status = motor_service.status()
                         left_intended = float(motor_status.get("last_intended_left", left) or 0.0)
                         right_intended = float(motor_status.get("last_intended_right", right) or 0.0)
             with self._lock:
@@ -842,21 +886,23 @@ class AIDriveService:
                 self._last_error = ""
                 self._last_error_code = PiSDErrorCodes.OK
             message = "AI prediction reused latest result." if prediction_reused else "AI prediction completed."
-            return ok_payload(message, raw_prediction=self._last_raw, corrected_command=self._last_mixed, mixed_command=self._last_mixed, safe_command=self._last_safe, motor_output=self._last_motor, prediction_reused=prediction_reused, ai=self.status())
+            return ok_payload(message, raw_prediction=self._last_raw, corrected_command=self._last_mixed, mixed_command=self._last_mixed, safe_command=self._last_safe, motor_output=self._last_motor, prediction_reused=prediction_reused, motor_generation=committed_generation, ai=self.status())
         except Exception as exc:
             self.performance.count("inference_failures")
             if self._camera_frame_fault_latched:
                 self.performance.count("stale_frames")
             report = self._record_error(PiSDErrorCodes.AI_INFERENCE_FAILED, f"AI prediction failed: {exc}", exc=exc)
             if drive and motor_service is not None:
-                try:
-                    motor_service.stop()
-                except Exception:
-                    pass
-            if drive and motor_service is not None and getattr(motor_service, "output_inhibited", lambda: False)() is True:
-                with self._lock:
-                    self._drive_output_enabled = False
-                    self._stop_event.set()
+                if not isinstance(exc, StaleOutputGeneration):
+                    try:
+                        self._stop_owned_output(motor_service, expected_generation)
+                    except Exception:
+                        pass
+                self._remember_actuator_fault(motor_service)
+                if isinstance(exc, StaleOutputGeneration) or getattr(motor_service, "output_inhibited", lambda: False)() is True:
+                    with self._lock:
+                        self._drive_output_enabled = False
+                        self._stop_event.set()
             # A failed or stale camera sample must never remain available as
             # the "latest" AI command to manual-assist or recording consumers.
             with self._lock:
@@ -1302,6 +1348,7 @@ class AIDriveService:
         last_tick = time.perf_counter()
         max_failures = 5
         drove_motors = False
+        owned_generation = None
         try:
             while not self._stop_event.is_set():
                 started = time.perf_counter()
@@ -1309,7 +1356,12 @@ class AIDriveService:
                     drive_now = bool(self._running and self._mode == "drive" and self._drive_output_enabled)
                 if drive_now:
                     drove_motors = True
+                    with self._lock:
+                        if owned_generation is None:
+                            owned_generation = self._drive_motor_generation
                 result = self.predict_once(camera_service, motor_service, drive=drive_now)
+                if type(result.get("motor_generation")) is int:
+                    owned_generation = result["motor_generation"]
                 elapsed = time.perf_counter() - started
                 self.performance.observe_ms("controller_loop", elapsed * 1000.0)
                 interval = 1.0 / max(1.0, float(self._settings.get("update_hz", 20.0)))
@@ -1331,7 +1383,8 @@ class AIDriveService:
         finally:
             if drove_motors:
                 try:
-                    motor_service.stop()
+                    self._stop_owned_output(motor_service, owned_generation)
+                    self._remember_actuator_fault(motor_service)
                 except Exception:
                     pass
             with self._lock:
