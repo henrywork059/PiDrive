@@ -22,13 +22,18 @@ def capture_v17_calibration(browser,runtime,origin,output,revision):
         for id,v in (("v17CalSteering",s),("v17CalThrottle",t)):
             page.locator("#"+id).fill(str(v))
     def compare(s,t,profile,settings,motor):
+        # The caller repeatedly mutates its draft dictionary. Capture the
+        # exact measured inputs once, not references to later draft states.
+        settings=deepcopy(settings)
+        motor=deepcopy(motor)
+        measured_defaults=deepcopy(defaults["manual_drive"]["overlay"] if profile=="manual" else settings)
         actual=page.evaluate("""({s,t,profile,settings,defaults,motor})=>{
             const expected=PiSDOverlayGeometry.roadGuideGeometry({steering:s,throttle:t,settings,defaults,motorSettings:motor});
             const groups=[...document.querySelectorAll('#v17Calibration [data-cal-profile='+profile+']')];
             return {expected,groups:groups.map(g=>({visible:getComputedStyle(g).display!=='none',
                 paths:Object.fromEntries([...g.querySelectorAll('[data-part]')].map(p=>[p.dataset.part,p.getAttribute('d')])),
                 points:Object.fromEntries([...g.querySelectorAll('[data-point]')].map(p=>[p.dataset.point,[Number(p.getAttribute('cx')),Number(p.getAttribute('cy'))]]))}))};
-        }""",{"s":s,"t":t,"profile":profile,"settings":settings,"defaults":defaults["manual_drive"]["overlay"] if profile=="manual" else settings,"motor":motor})
+        }""",{"s":s,"t":t,"profile":profile,"settings":settings,"defaults":measured_defaults,"motor":motor})
         g=actual["expected"]
         for group in actual["groups"]:
             assert group["paths"]=={k:g[k] for k in ("surfacePath","leftPath","rightPath","centerPath")}
@@ -36,7 +41,7 @@ def capture_v17_calibration(browser,runtime,origin,output,revision):
                 assert all(abs(x-y)<=.0051 for x,y in zip(group["points"][k],[g[k]["x"],g[k]["y"]]))
             assert group["visible"] is (not g["movingReverse"])
         report["checks"].append({"case":"helper_parity","profile":profile,"steering":s,"throttle":t,"end":g["end"],"reverse":g["movingReverse"],"path_sha256":hashlib.sha256(g["centerPath"].encode()).hexdigest(),
-                                 "motor":motor,"settings":settings,"defaults":defaults["manual_drive"]["overlay"] if profile=="manual" else settings,
+                                 "motor":motor,"settings":settings,"defaults":measured_defaults,
                                  "actual_groups":actual["groups"],"steering_mode":g["steeringMode"]})
         return g
     def stop_target():
@@ -77,6 +82,7 @@ def capture_v17_calibration(browser,runtime,origin,output,revision):
             if key=="opacity":
                 alpha=page.locator('#v17CalGuide [data-cal-profile="manual"] [data-part="leftPath"]').evaluate("p=>Number(p.style.opacity)")
                 assert abs(alpha-value)<1e-9
+            report["checks"].append({"case":"slider_numeric_pair","key":key,"numeric_value":float(field(key).input_value()),"slider_value":float(slider.input_value()),**({"rendered_opacity":alpha} if key=="opacity" else {})})
             field(key).fill(str(original));overlay[key]=original
             compare(.55,.4,"manual",overlay,motor)
         old=float(overlay["turn_rate_visual_scale"]);new=8.25 if old!=8.25 else 8.5
@@ -202,6 +208,24 @@ def capture_v17_calibration(browser,runtime,origin,output,revision):
                 g=compare(steering,t,profile,settings,current["motor"])
                 assert g["steeringMode"]==fallback
         report["checks"].append({"case":"real_saved_motor_mode_fallback","mode":fallback})
+        # Replay the serialized measurements against the production helper
+        # after all draft edits. This catches stale/mutable evidence inputs
+        # even when each original in-browser comparison passed.
+        serialized=json.loads(json.dumps([c for c in report["checks"] if c["case"]=="helper_parity"],allow_nan=False))
+        replay=page.evaluate("""cases=>cases.map(c=>{
+            const g=PiSDOverlayGeometry.roadGuideGeometry({steering:c.steering,throttle:c.throttle,settings:c.settings,defaults:c.defaults,motorSettings:c.motor});
+            return {center:g.centerPath,end:g.end,mode:g.steeringMode,reverse:g.movingReverse,
+                groups:c.actual_groups.map(a=>({
+                    paths:['leftPath','rightPath','centerPath','surfacePath'].every(k=>a.paths[k]===g[k]),
+                    points:['start','end'].every(k=>Math.abs(a.points[k][0]-g[k].x)<=.0051&&Math.abs(a.points[k][1]-g[k].y)<=.0051),
+                    visibility:a.visible===!g.movingReverse}))};
+        })""",serialized)
+        assert len(serialized)==len(replay)==41
+        for c,r in zip(serialized,replay):
+            assert hashlib.sha256(r["center"].encode()).hexdigest()==c["path_sha256"],c
+            assert r["end"]==c["end"] and r["mode"]==c["steering_mode"] and r["reverse"]==c["reverse"],c
+            assert len(r["groups"])==2 and all(all(g.values()) for g in r["groups"]),c
+        report["checks"].append({"case":"serialized_geometry_replay","cases":len(replay),"passed":len(replay)})
         neutral();assert not errors,errors
     finally:
         if api.get(origin+"/api/recording/status").json()["recording"].get("active_session"):
@@ -213,7 +237,11 @@ def capture_v17_calibration(browser,runtime,origin,output,revision):
         if changes:
             r=api.post(origin+"/api/settings/apply",headers={"X-PiSD-Settings-Transaction":"1"},data={"expected":current,"changes":changes})
             assert r.ok,r.text()
-        assert api.get(origin+"/api/settings").json()["settings"]==before
+        restored=api.get(origin+"/api/settings").json()["settings"]
+        assert restored==before
+        def config_digest(value):
+            return hashlib.sha256(json.dumps(value,sort_keys=True,separators=(",",":"),allow_nan=False).encode()).hexdigest()
+        report["configuration_roundtrip"]={"before_sha256":config_digest(before),"restored_sha256":config_digest(restored)}
         neutral();ctx.close()
         report["original_settings_restored"]=True;report["page_errors"]=errors
         (output/"v17-m05-calibration.json").write_text(json.dumps(report,indent=2))
