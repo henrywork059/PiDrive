@@ -61,7 +61,8 @@ class AuthorityFence:
     def _expire_if_needed(self):
         if self.token and (time.monotonic() >= self.deadline or self.ai.safety_status()["latched"] or
                            (self.manual_used and self.motor.status()["manual_command_timed_out"]) or
-                           (self.ai_used and not self.ai.safety_status()["state"] == "running")):
+                           (self.ai_used and not self.ai.safety_status()["state"] == "running") or
+                           (self.ai_used and getattr(self.ai, "manual_throttle_expired", lambda: False)())):
             self._invalidate()
             self._neutral()
             return True
@@ -156,7 +157,7 @@ def install_authority_fence(app, motor, ai):
     app.config["pisd_authority_fence"] = fence
     protected = {"/api/control/manual", "/api/control/heartbeat", "/api/ai/start", "/api/ai/manual-correction",
                  "/api/motor/test-channel", "/api/motor/tune-run", "/api/motor/apply",
-                 "/api/settings/apply", "/api/settings/reset", "/api/camera/apply",
+                 "/api/settings/apply", "/api/settings/reset", "/api/camera/apply", "/api/ai/config", "/api/ai/manual-throttle",
                  "/api/ai/load-model", "/api/ai/delete-model", "/api/safety/rearm"}
     long_legacy = {"/api/motor/test-channel", "/api/motor/tune-run"}
     stop_paths = {"/api/control/stop", "/api/ai/stop", "/api/camera/stop", "/logout"}
@@ -236,6 +237,14 @@ def install_authority_fence(app, motor, ai):
                 return denied("Driving authority expired or revoked.")
             if not marked and fence.token is not None:
                 return denied("V17 owner required for manual lease renewal.")
+            return None
+        if path == "/api/ai/manual-throttle":
+            if not marked or not fence.authorize(token, request.headers.get("X-PiSD-Sequence")):
+                return denied("Current V17 authority and fresh input required.", 403)
+            if data.get("safety_ack") is not True or data.get("enable_motor_output") is not True:
+                return denied("Explicit motor acknowledgement required.",403)
+            if not fence.ai_used or not ai.status()["drive_output_enabled"]:
+                return denied("Start AI drive explicitly before manual throttle.",409)
             return None
         if marked:
             if token is None and fence.token is None and (preview or zero_correction):

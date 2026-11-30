@@ -55,6 +55,7 @@
   function renderOperatingReadiness(status = lastReadinessStatus, offline = readinessOffline) {
     readinessOffline = offline;
     lastReadinessStatus = status || lastReadinessStatus;
+    window.PiSDV17ManualThrottle?.observe(status, offline);
     window.PiSDV17CapturePlacement?.observeMotor(status, offline);
     window.PiSDV17AIDualGuide?.observe(status, offline);
     const readiness = window.PiSDOperatingReadiness.projectReadiness(status, {
@@ -1335,7 +1336,9 @@
       els.aiPreviewFrame?.dataset.previewMode === 'live' && !document.hidden;
     const readinessAllowsDrive = ai.model_ready === true && cameraReady &&
       safety.latched !== true && ai.camera_frame_fault_latched !== true && !readinessOffline;
-    const safeToStart = idle && readinessAllowsDrive;
+    const manualThrottleMode=ai.settings?.output_mode==="steering_manual_throttle";
+    const emulatorOnlyBlocked=manualThrottleMode && (lastReadinessStatus?.runtime_mode!=="emulator" || lastReadinessStatus?.hardware_requested!==false);
+    const safeToStart = idle && readinessAllowsDrive && !emulatorOnlyBlocked;
     const authorized = driveConfirmationEnabled();
     const canRequest = Boolean(window.PiSDV17DriveAuthority?.canRequest(lastReadinessStatus, readinessOffline));
     const action = idle ? 'drive' : 'stop';
@@ -1361,8 +1364,8 @@
     // Keep their nodes for controller compatibility, but do not present a
     // second set of Start/Stop controls in the V17 cockpit.
     if (els.aiStartPreview) {
-      els.aiStartPreview.hidden = !safeToStart;
-      els.aiStartPreview.disabled = !safeToStart || transitionBlocksStart || Boolean(v17AIActionPending);
+      els.aiStartPreview.hidden = !(idle && readinessAllowsDrive);
+      els.aiStartPreview.disabled = !(idle && readinessAllowsDrive) || transitionBlocksStart || Boolean(v17AIActionPending);
     }
     if (els.aiStartDrive) { els.aiStartDrive.hidden = true; els.aiStartDrive.disabled = !safeToStart || !authorized; }
     if (els.aiStop) els.aiStop.hidden = true;
@@ -1824,6 +1827,7 @@
         closeWorkflowSettingsPopup();
         return;
       }
+      if (document.body.dataset.v17ManualThrottleSelected==="true" && ["ArrowUp","ArrowDown","ArrowLeft","ArrowRight"].includes(key)) return;
       if (shortcutBlocked()) return;
       const shortcut = String(key || '').toLowerCase();
       const isRecordOrSnapshot = shortcut === 'r' || shortcut === 's';

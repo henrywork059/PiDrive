@@ -922,6 +922,12 @@ def create_app(
             # separately and checks it before drive mode starts.
             persisted_ai = dict(data)
             persisted_ai.pop("motor_output_enabled", None)
+            current_ai = ai_drive_service.status()
+            if current_ai.get("running") and (
+                current_ai["settings"].get("output_mode") == "steering_manual_throttle"
+                or persisted_ai.get("output_mode") == "steering_manual_throttle"
+            ):
+                return jsonify(ok=False, message="Stop AI before changing manual-throttle settings."), 409
             ok, settings, report = settings_manager.save({"ai_mode": persisted_ai})
             if not ok:
                 return jsonify(report_payload(False, report, "AI settings were not saved.", settings=settings)), 400
@@ -930,6 +936,21 @@ def create_app(
         except Exception as exc:
             report = APP_ERRORS.report(PiSDErrorCodes.API_SERVICE_EXCEPTION, f"AI config API failed: {exc}", exc=exc)
             return jsonify(report_payload(False, report)), 500
+
+    @app.post("/api/ai/manual-throttle")
+    def api_ai_manual_throttle():
+        data, json_error = get_json_payload()
+        if json_error is not None:
+            return jsonify(report_payload(False, json_error)), 400
+        state = motor_service.status()
+        if (app.config.get("pisd_runtime_mode") != "emulator" or app.config.get("pisd_emulator") is None
+                or state.get("adapter") != "emulator" or state.get("hardware_enabled") is not False
+                or state.get("hardware_requested") is not False):
+            return jsonify(ok=False, message="Manual throttle driving is emulator-only until qualified."), 403
+        result = ai_drive_service.set_manual_throttle(data.get("throttle"), motor_service)
+        if not result.get("ok") and result.get("neutral_unconfirmed"):
+            authority_fence.revoke()
+        return jsonify(result), 200 if result.get("ok") else 409
 
     @app.post("/api/ai/manual-correction")
     def api_ai_manual_correction():
@@ -983,6 +1004,16 @@ def create_app(
         if json_error is not None:
             return jsonify(report_payload(False, json_error)), 400
         try:
+            # Manual throttle is a new isolated-emulator candidate. Do not
+            # activate physical output or an unfenced Classic drive.
+            manual_throttle_allowed = (
+                app.config.get("pisd_runtime_mode") == "emulator"
+                and app.config.get("pisd_emulator") is not None
+                and motor_service.status().get("adapter") == "emulator"
+                and motor_service.status().get("hardware_enabled") is False
+                and motor_service.status().get("hardware_requested") is False
+                and g.pisd_start_ticket[2] is not None
+            )
             result = ai_drive_service.start(
                 camera_service,
                 motor_service,
@@ -990,6 +1021,7 @@ def create_app(
                 safety_ack=data.get("safety_ack", False),
                 enable_motor_output=data.get("enable_motor_output", False),
                 commit_guard=lambda: authority_fence.start_guard(g.pisd_start_ticket),
+                allow_manual_throttle=manual_throttle_allowed,
             )
             return jsonify(result), 200 if result.get("ok") else 409
         except Exception as exc:

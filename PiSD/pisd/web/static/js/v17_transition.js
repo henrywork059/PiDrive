@@ -5,7 +5,7 @@
  */
 (function(root) {
   "use strict";
-  const motion = new Set(["/api/control/manual", "/api/ai/start", "/api/ai/manual-correction"]);
+  const motion = new Set(["/api/control/manual", "/api/ai/start", "/api/ai/manual-correction", "/api/ai/manual-throttle"]);
   const STOP_ACK_TIMEOUT_MS = 5000;
   const MOTION_DRAIN_TIMEOUT_MS = 1000;
   function withStopTimeout(promise, label) {

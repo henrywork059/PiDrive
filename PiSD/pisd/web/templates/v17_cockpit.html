@@ -37,19 +37,37 @@
     <div id="v17AuthorityControls" class="v17-authority-controls">
       {% if v17_mode == 'ai' %}<button id="v17AIPrimaryAction" class="mdrv-button mdrv-primary v17-ai-primary-action" type="button" hidden>Start AI preview</button>{% endif %}
     </div>
-    <div id="v17JoystickDock" class="v17-joystick-dock"></div>
+    <div id="v17JoystickDock" class="v17-joystick-dock">
+      {% if v17_mode == 'ai' %}
+      <div id="v17ManualThrottlePad" class="v17-manual-throttle-pad" role="application" aria-label="Manual throttle. Drag up or down; release for neutral. AI controls steering." tabindex="0" hidden aria-disabled="true">
+        <span aria-hidden="true">↑</span><div class="v17-throttle-track"><div id="v17ManualThrottleKnob"></div></div><span aria-hidden="true">↓</span>
+        <output id="v17ManualThrottleValue">0.00</output>
+      </div>
+      {% endif %}
+    </div>
   </main>
   {% if v17_mode == 'ai' %}
   <section id="v17AIOutputPanel" class="v17-ai-output-panel" aria-labelledby="v17AIOutputTitle" hidden>
     <div class="v17-ai-output-head"><h2 id="v17AIOutputTitle">AI output</h2><button id="v17AIOutputClose" class="mdrv-button" type="button">Close</button></div>
     <p class="v17-ai-output-note">Driving paused. Changes apply only after Save.</p>
-    <div class="v17-ai-output-fields">
-      <label for="v17OutputMode">Output mode</label><select id="v17OutputMode" data-output-field="output_mode"><option value="steering_and_throttle">Steering + throttle</option><option value="steering_only">Steering + fixed throttle</option></select>
-      {% for key,label,min,max in [('max_throttle','Throttle limit',0,1),('max_steering','Steering limit',0,1),('fixed_throttle','Fixed throttle',0,1),('steering_smoothing','Steering smoothing',0,1),('throttle_smoothing','Throttle smoothing',0,1),('command_timeout_s','Command timeout (s)',0.2,3)] %}
-      <label for="v17Output_{{ key }}">{{ label }}</label><input id="v17Output_{{ key }}" type="number" data-output-field="{{ key }}" min="{{ min }}" max="{{ max }}" step="any" required>
-      {% endfor %}
-      <label for="v17OutputPreview">Preview only by default</label><input id="v17OutputPreview" type="checkbox" data-output-field="preview_only_by_default">
+    <div class="v17-output-mode-group" role="group" aria-label="AI driving mode">
+      <select id="v17OutputMode" data-output-field="output_mode" hidden aria-label="AI driving mode"><option value="steering_and_throttle">AI steering + AI throttle</option><option value="steering_manual_throttle">AI steering + manual throttle</option><option value="steering_only">AI steering + fixed throttle</option></select>
+      <button type="button" data-output-mode="steering_and_throttle" aria-pressed="false"><strong>Steering + throttle</strong><small>AI controls both steering and speed.</small></button>
+      <button type="button" data-output-mode="steering_manual_throttle" aria-pressed="false"><strong>Steering + manual throttle</strong><small>AI steers. You hold the throttle; release for neutral. Emulator candidate.</small></button>
+      <button type="button" data-output-mode="steering_only" aria-pressed="false"><strong>Steering + fixed throttle</strong><small>AI steers at the configured throttle.</small></button>
     </div>
+    <div class="v17-output-group"><h3>Driving limits</h3><div class="v17-ai-output-fields">
+      {% for key,label in [('max_steering','Steering limit'),('max_throttle','Throttle limit'),('fixed_throttle','Fixed throttle')] %}
+      <div class="v17-output-row" {% if key=='fixed_throttle' %}data-mode-only="steering_only"{% endif %}><label for="v17Output_{{ key }}">{{ label }}</label><input type="range" data-output-slider="{{ key }}" min="0" max="1" step=".01" aria-label="{{ label }} slider"><input id="v17Output_{{ key }}" type="number" data-output-field="{{ key }}" min="0" max="1" step="any" required></div>
+      {% endfor %}
+    </div></div>
+    <details class="v17-output-group"><summary>Advanced</summary><div class="v17-ai-output-fields">
+      {% for key,label in [('steering_smoothing','Steering smoothing'),('throttle_smoothing','Throttle smoothing')] %}
+      <div class="v17-output-row" {% if key=='throttle_smoothing' %}data-mode-exclude="steering_manual_throttle"{% endif %}><label for="v17Output_{{ key }}">{{ label }}</label><input type="range" data-output-slider="{{ key }}" min="0" max="1" step=".01" aria-label="{{ label }} slider"><input id="v17Output_{{ key }}" type="number" data-output-field="{{ key }}" min="0" max="1" step="any" required></div>
+      {% endfor %}
+      <div class="v17-output-row v17-output-simple"><label for="v17Output_command_timeout_s">Command timeout (s)</label><input id="v17Output_command_timeout_s" type="number" data-output-field="command_timeout_s" min=".2" max="3" step="any" required></div>
+      <div class="v17-output-row v17-output-simple"><label for="v17OutputPreview">Classic preview preference</label><input id="v17OutputPreview" type="checkbox" data-output-field="preview_only_by_default"></div>
+    </div></details>
     <div class="v17-ai-output-actions"><button id="v17AIOutputReload" class="mdrv-button" type="button">Reload</button><button id="v17AIOutputSave" class="mdrv-button mdrv-primary" type="button" disabled>Save settings</button></div>
     <p id="v17AIOutputStatus" role="status" aria-live="polite">Not loaded.</p>
   </section>

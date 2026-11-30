@@ -13,6 +13,17 @@
   function render(){
     const locked=busy||uncertain||!confirmed;
     fields.forEach(el=>el.disabled=locked);
+    const mode=$("v17OutputMode").value;
+    for(const button of panel.querySelectorAll("[data-output-mode]")){
+      button.disabled=locked;button.setAttribute("aria-pressed",String(button.dataset.outputMode===mode));
+    }
+    for(const row of panel.querySelectorAll(".v17-output-row")){
+      row.hidden=Boolean(row.dataset.modeOnly&&row.dataset.modeOnly!==mode||row.dataset.modeExclude===mode);
+      const el=row.querySelector("[data-output-field]");
+      row.dataset.changed=String(JSON.stringify(read(el))!==baseline.get(el.dataset.outputField));
+      const slider=row.querySelector("[data-output-slider]");
+      if(slider){slider.disabled=locked;if(el.value!=="")slider.value=el.value;}
+    }
     save.disabled=locked||!Object.keys(draft()).length;
     reload.disabled=busy;close.disabled=busy||uncertain;
     open.disabled=opening||busy;
@@ -78,7 +89,9 @@
     const changes=draft();
     for(const el of fields){
       if(Object.prototype.hasOwnProperty.call(changes,"ai_mode."+el.dataset.outputField)&&(!el.checkValidity()||read(el)===undefined)){
-        message("Invalid value: "+el.labels[0].textContent,"error");el.focus();return;
+        if(el.closest("details"))el.closest("details").open=true;
+        if(el.closest(".v17-output-row")?.hidden){message("Invalid hidden setting; select its mode or reload the draft.","error");return;}
+        message("Invalid value: "+(el.labels?.[0]?.textContent||el.dataset.outputField),"error");el.focus();return;
       }
     }
     if(!Object.keys(changes).length)return;
@@ -94,7 +107,15 @@
     }finally{busy=false;render();}
   }
   open.onclick=showPanel;close.onclick=closePanel;reload.onclick=()=>load(true);save.onclick=apply;
-  fields.forEach(el=>el.addEventListener("input",()=>{message("Unsaved changes");render();}));
+  fields.forEach(el=>el.addEventListener("input",()=>{message(Object.keys(draft()).length+" unsaved changes");render();}));
+  for(const button of panel.querySelectorAll("[data-output-mode]"))button.onclick=()=>{
+    $("v17OutputMode").value=button.dataset.outputMode;
+    $("v17OutputMode").dispatchEvent(new Event("input",{bubbles:true}));
+  };
+  for(const slider of panel.querySelectorAll("[data-output-slider]"))slider.oninput=()=>{
+    const el=fields.find(e=>e.dataset.outputField===slider.dataset.outputSlider);
+    el.value=slider.value;el.dispatchEvent(new Event("input",{bubbles:true}));
+  };
   panel.addEventListener("keydown",e=>{if(e.key==="Escape"){e.preventDefault();closePanel();}});
   document.addEventListener("click",e=>{
     if(panel.hidden&&!opening)return;
@@ -102,4 +123,71 @@
   },true);
   window.addEventListener("beforeunload",e=>{if(!panel.hidden&&(busy||uncertain||confirmed&&Object.keys(draft()).length)){e.preventDefault();e.returnValue="";}});
   render();
+})();
+
+/* Manual-throttle candidate: held input only, one sequential request at a time,
+   no automatic resume after release, authority loss, timeout or STOP. */
+(()=>{
+  "use strict";
+  const pad=document.getElementById("v17ManualThrottlePad");if(!pad)return;
+  const knob=document.getElementById("v17ManualThrottleKnob"),out=document.getElementById("v17ManualThrottleValue");
+  const old=document.getElementById("aiManualDrivePad");
+  let eligible=false,selected=false,pointer=null,key=null,desired=0,sent=0,timer=null,inFlight=false,epoch=0;
+  function paint(v){knob.style.top=(50-v*46)+"%";out.textContent=v.toFixed(2);}
+  function reset(){epoch++;clearTimeout(timer);timer=null;pointer=key=null;desired=sent=0;paint(0);}
+  function emergency(){reset();eligible=false;pad.setAttribute("aria-disabled","true");void window.PiSDV17Transition?.spaceStop();}
+  async function send(){
+    clearTimeout(timer);timer=null;
+    if(inFlight||!eligible)return;
+    const stamp=epoch,value=desired;
+    if(value===0&&sent===0)return;
+    inFlight=true;
+    const abort=new AbortController(),watch=setTimeout(()=>abort.abort(),700);
+    try{
+      const res=await window.PiSDV17Transition.request("/api/ai/manual-throttle",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({throttle:value,safety_ack:true,enable_motor_output:true}),signal:abort.signal});
+      const data=await res.json();
+      if(stamp!==epoch)return;
+      if(!res.ok||data.ok!==true)throw Error("Manual throttle refused");
+      sent=value;
+    }catch(e){if(stamp===epoch)emergency();}
+    finally{
+      clearTimeout(watch);inFlight=false;
+      if(eligible&&stamp===epoch){
+        if(desired!==sent)void send();
+        else if(desired!==0&&pointer!==null||desired!==0&&key!==null)timer=setTimeout(send,80);
+      }else if(eligible&&desired!==0&&(pointer!==null||key!==null))void send();
+    }
+  }
+  function update(v){desired=Math.max(-1,Math.min(1,v));paint(desired);void send();}
+  function release(){
+    pointer=key=null;desired=0;paint(0);clearTimeout(timer);timer=null;
+    // Always queue a zero behind any in-flight nonzero request.
+    if(eligible){if(!inFlight&&sent===0)return;void send();}
+  }
+  function value(e){const rect=pad.getBoundingClientRect();return 1-2*(e.clientY-rect.top)/Math.max(1,rect.height);}
+  pad.addEventListener("pointerdown",e=>{
+    if(!e.isTrusted||!eligible||pointer!==null||key!==null||e.button!==0)return;
+    e.preventDefault();pointer=e.pointerId;pad.setPointerCapture(pointer);update(value(e));
+  });
+  pad.addEventListener("pointermove",e=>{if(e.pointerId===pointer)update(value(e));});
+  for(const event of ["pointerup","pointercancel","lostpointercapture"])pad.addEventListener(event,e=>{if(e.pointerId===pointer)release();});
+  document.addEventListener("keydown",e=>{
+    if(!eligible||!e.isTrusted||!["ArrowUp","ArrowDown"].includes(e.key)||e.repeat||pointer!==null||key!==null)return;
+    if(document.activeElement!==pad&&document.activeElement!==document.body)return;
+    e.preventDefault();key=e.key;update(e.key==="ArrowUp"?1:-1);
+  },true);
+  document.addEventListener("keyup",e=>{if(e.key===key){e.preventDefault();release();}},true);
+  for(const event of ["pisd:v17-reset-input","pisd:space-stop","pagehide","blur"])window.addEventListener(event,()=>{eligible=false;reset();pad.setAttribute("aria-disabled","true");});
+  document.addEventListener("visibilitychange",()=>{if(document.hidden){eligible=false;reset();}});
+  window.PiSDV17ManualThrottle={observe(status,offline){
+    const ai=status?.ai_mode||status?.ai||{};
+    const next=ai.settings?.output_mode==="steering_manual_throttle";
+    const ready=Boolean(next&&!offline&&!document.hidden&&document.body.dataset.v17AIOutputOpen!=="true"&&status?.runtime_mode==="emulator"&&status.hardware_requested===false&&status.motor?.adapter==="emulator"&&status.motor.hardware_enabled===false&&status.motor.hardware_requested===false&&status.safety?.latched===false&&ai.running===true&&ai.drive_output_enabled===true&&document.getElementById("aiEnableMotor")?.checked);
+    if(!ready&&eligible&&(desired!==0||sent!==0)){emergency();}
+    if(!ready)reset();
+    eligible=ready;selected=next;
+    document.body.dataset.v17ManualThrottleSelected=String(selected);
+    pad.hidden=!selected;pad.setAttribute("aria-disabled",String(!eligible));
+    if(old)old.hidden=selected;
+  }};
 })();

@@ -81,6 +81,8 @@ class AIDriveService:
         self._last_motor = {"left": 0.0, "right": 0.0}
         self._manual_correction = {"steering": 0.0, "throttle": 0.0, "source": "idle", "updated_at_utc": ""}
         self._manual_correction_at = 0.0
+        self._manual_throttle = 0.0
+        self._manual_throttle_deadline = 0.0
         self._last_prediction_at = ""
         self._last_inference_ms = 0.0
         self.performance = RollingLatency(('decode', 'resize', 'inference', 'postprocess', 'motor_apply', 'controller_loop'))
@@ -107,6 +109,10 @@ class AIDriveService:
     def apply_settings(self, settings: dict[str, Any] | None) -> dict[str, Any]:
         data = dict(settings or {})
         with self._lock:
+            prior_mode = self._settings.get("output_mode")
+            next_mode = data.get("output_mode", prior_mode)
+            if self._drive_output_enabled and prior_mode != next_mode and "steering_manual_throttle" in (prior_mode, next_mode):
+                raise ValueError("STOP before changing manual-throttle mode.")
             self._settings = {
                 "model_id": str(data.get("model_id", self._settings.get("model_id", "")) or "").strip().replace("\\", "/"),
                 "max_throttle": clamp_float(data.get("max_throttle", self._settings.get("max_throttle", 0.22)), 0.0, 1.0, 0.22),
@@ -124,8 +130,10 @@ class AIDriveService:
                 # PiSD_0_5_12: motor output enable is passed to start() as a live safety acknowledgement, not persisted in settings.
                 "motor_output_enabled": False,
             }
-            if self._settings["output_mode"] not in {"steering_only", "steering_and_throttle"}:
+            if self._settings["output_mode"] not in {"steering_only", "steering_and_throttle", "steering_manual_throttle"}:
                 self._settings["output_mode"] = "steering_and_throttle"
+            if prior_mode != self._settings["output_mode"]:
+                self._manual_throttle = self._manual_throttle_deadline = 0.0
             if not self._settings.get("manual_correction_enabled"):
                 self._manual_correction = {"steering": 0.0, "throttle": 0.0, "source": "disabled", "updated_at_utc": ""}
                 self._manual_correction_at = 0.0
@@ -247,6 +255,8 @@ class AIDriveService:
                 "last_corrected_command": dict(self._last_mixed),
                 "last_safe_command": dict(self._last_safe),
                 "manual_correction": self._manual_correction_status_locked(),
+                "manual_throttle": {"value": self._manual_throttle_value_locked(),
+                                    "expired": self.manual_throttle_expired()},
                 "last_motor_output": dict(self._last_motor),
                 "last_prediction_at_utc": self._last_prediction_at,
                 "last_inference_ms": float(self._last_inference_ms),
@@ -515,11 +525,49 @@ class AIDriveService:
         )
         return report_payload(False, report, ai=self.status())
 
+    def _manual_throttle_value_locked(self):
+        if self._manual_throttle_deadline <= time.monotonic():
+            return 0.0
+        return self._manual_throttle
+
+    def manual_throttle_expired(self):
+        """Called by the existing independent authority watchdog, not inference."""
+        with self._lock:
+            return bool(self._drive_output_enabled and
+                        self._settings.get("output_mode") == "steering_manual_throttle" and
+                        self._manual_throttle != 0 and
+                        time.monotonic() >= self._manual_throttle_deadline)
+
+    def set_manual_throttle(self, value, motor_service):
+        """Only admitted by the fenced emulator route. Input is a signed fraction."""
+        if type(value) not in (int, float) or not math.isfinite(value) or not -1 <= value <= 1:
+            return {"ok": False, "message": "Invalid manual throttle input."}
+        with self._lock:
+            if (not self._running or not self._drive_output_enabled or self._mode != "drive"
+                    or self._stop_event.is_set() or self._camera_frame_fault_latched
+                    or self._settings.get("output_mode") != "steering_manual_throttle"
+                    or self.manual_throttle_expired()):
+                return {"ok": False, "message": "Fresh AI drive session required."}
+            self._manual_throttle = float(value) * self._settings["max_throttle"]
+            # Bound by both existing watchdog configuration values.
+            self._manual_throttle_deadline = time.monotonic() + min(
+                float(self._settings["command_timeout_s"]), float(motor_service.manual_command_timeout_s))
+            if self._manual_throttle == 0:
+                self._manual_throttle_deadline = 0.0
+                if motor_service.stop() is not True:
+                    self._drive_output_enabled = False
+                    self._stop_event.set()
+                    return {"ok": False, "message": "Neutral output unconfirmed; STOP required.", "neutral_unconfirmed": True}
+                self._last_motor = {"left": 0.0, "right": 0.0}
+                self._last_safe = {"steering": 0.0, "throttle": 0.0}
+            return {"ok": True, "manual_throttle": self._manual_throttle}
+
     def clear_manual_correction(self) -> None:
         """Discard transient input without modifying persisted AI settings."""
         with self._lock:
             self._manual_correction = {"steering": 0.0, "throttle": 0.0, "source": "idle", "updated_at_utc": ""}
             self._manual_correction_at = 0.0
+            self._manual_throttle = self._manual_throttle_deadline = 0.0
 
     def set_manual_correction(self, steering: Any = 0.0, throttle: Any = 0.0, *, source: Any = "ai-correction") -> dict[str, Any]:
         """Update the live manual-correction vector used by AI Mode.
@@ -548,6 +596,10 @@ class AIDriveService:
             settings = dict(self._settings)
             manual = self._manual_correction_status_locked()
         model_s = clamp_float(model_steering, -1.0, 1.0, 0.0)
+        if settings.get("output_mode") == "steering_manual_throttle":
+            with self._lock:
+                manual_value = self._manual_throttle_value_locked()
+            return {"steering": model_s, "throttle": manual_value, "manual_weight": 0.0, "correction_gain": 0.0, "manual_active": manual_value != 0}
         model_t = clamp_float(model_throttle, -1.0, 1.0, 0.0)
         correction_gain = clamp_float(settings.get("manual_mix_percent", 50.0), 0.0, 100.0, 50.0) / 100.0 if manual.get("active") else 0.0
         manual_s = clamp_float(manual.get("steering", 0.0), -1.0, 1.0, 0.0)
@@ -564,7 +616,7 @@ class AIDriveService:
             "manual_active": bool(manual.get("active")),
         }
 
-    def start(self, camera_service: Any, motor_service: Any, *, mode: Any = "preview", safety_ack: Any = False, enable_motor_output: Any = False, commit_guard=None) -> dict[str, Any]:
+    def start(self, camera_service: Any, motor_service: Any, *, mode: Any = "preview", safety_ack: Any = False, enable_motor_output: Any = False, commit_guard=None, allow_manual_throttle=False) -> dict[str, Any]:
         with self._lock:
             if self._camera_frame_fault_latched:
                 report = self._record_error(PiSDErrorCodes.AI_UNARMED, "AI camera fault is latched; stop and explicitly rearm before starting.", severity="warning")
@@ -590,6 +642,8 @@ class AIDriveService:
                     report = self._record_error(PiSDErrorCodes.AI_RUNTIME_FAILED, "AI mode is already running.", severity="warning")
                     return report_payload(False, report, ai=self.status())
                 if requested_mode == "drive":
+                    if self._settings.get("output_mode") == "steering_manual_throttle" and not allow_manual_throttle:
+                        return {"ok": False, "message": "Manual throttle drive requires the qualified V17 emulator path.", "ai": self.status()}
                     if not bool(safety_ack):
                         report = self._record_error(PiSDErrorCodes.AI_UNARMED, "AI drive refused because the safety acknowledgement was not checked.", severity="warning")
                         return report_payload(False, report, ai=self.status())
@@ -601,6 +655,7 @@ class AIDriveService:
                 except Exception:
                     pass
                 self._stop_event.clear()
+                self._manual_throttle = self._manual_throttle_deadline = 0.0
                 self._mode = requested_mode
                 self._drive_output_enabled = bool(requested_mode == "drive")
                 self._loop_consecutive_failures = 0
@@ -637,6 +692,7 @@ class AIDriveService:
             if was_drive or clean_reason in {"control_stop", "v17_authority_revoke"}:
                 self._visual_prediction_epoch += 1
             if was_drive or self._drive_output_enabled:
+                self._manual_throttle = self._manual_throttle_deadline = 0.0
                 self._mode = "preview"
                 self._drive_output_enabled = False
             if clean_reason == "v17_authority_revoke":
@@ -657,6 +713,7 @@ class AIDriveService:
         with self._lock:
             self._visual_prediction_epoch += 1
             thread = self._thread
+            self._manual_throttle = self._manual_throttle_deadline = 0.0
             self._stop_event.set()
         if thread is not None and thread is not threading.current_thread():
             thread.join(timeout=2.0)
@@ -805,6 +862,19 @@ class AIDriveService:
                         self._running and self._mode == "drive" and self._drive_output_enabled
                         and not self._stop_event.is_set() and not self._camera_frame_fault_latched
                     )
+                    if drive_allowed and self._settings.get("output_mode") == "steering_manual_throttle":
+                        # Re-evaluate after inference, inside the actuator commit
+                        # lock: a release or timeout cannot be replayed by a late sample.
+                        if self.manual_throttle_expired():
+                            self._drive_output_enabled = False
+                            self._stop_event.set()
+                            if motor_service.stop() is not True:
+                                raise RuntimeError("Manual throttle expiry neutral unconfirmed.")
+                            drive_allowed = False
+                        mixed = self._mix_manual_correction(raw_steering, raw_throttle)
+                        safe = self.apply_safety(raw_steering, raw_throttle)
+                        if safe["throttle"] == 0:
+                            drive_allowed = False  # no zero-throttle pivot
                     if drive_allowed:
                         motor_started = self.performance.start()
                         left, right = motor_service.update(steering=safe["steering"], throttle=safe["throttle"], control_source="ai")
@@ -857,11 +927,17 @@ class AIDriveService:
         with self._lock:
             settings = dict(self._settings)
             previous = dict(self._last_safe)
+            manual_throttle = self._manual_throttle_value_locked()
         steering = clamp_float(raw_steering, -1.0, 1.0, 0.0)
         throttle = clamp_float(raw_throttle, -1.0, 1.0, 0.0)
         max_steering = clamp_float(settings.get("max_steering", 0.70), 0.0, 1.0, 0.70)
         max_throttle = clamp_float(settings.get("max_throttle", 0.22), 0.0, 1.0, 0.22)
         fixed_throttle = clamp_float(settings.get("fixed_throttle", 0.16), 0.0, 1.0, 0.16)
+        manual_mode = settings.get("output_mode") == "steering_manual_throttle"
+        if manual_mode:
+            throttle = manual_throttle
+            if throttle == 0:
+                return {"steering": 0.0, "throttle": 0.0}
         if settings.get("output_mode") == "steering_only":
             # Fixed-throttle mode should keep moving straight; do not stop just because steering is near zero.
             throttle = fixed_throttle
@@ -872,7 +948,8 @@ class AIDriveService:
         steer_alpha = clamp_float(settings.get("steering_smoothing", 0.35), 0.0, 1.0, 0.35)
         throttle_alpha = clamp_float(settings.get("throttle_smoothing", 0.25), 0.0, 1.0, 0.25)
         steering = previous.get("steering", 0.0) + (steering - previous.get("steering", 0.0)) * (1.0 - steer_alpha)
-        throttle = previous.get("throttle", 0.0) + (throttle - previous.get("throttle", 0.0)) * (1.0 - throttle_alpha)
+        if not manual_mode:
+            throttle = previous.get("throttle", 0.0) + (throttle - previous.get("throttle", 0.0)) * (1.0 - throttle_alpha)
         return {"steering": float(max(-max_steering, min(max_steering, steering))), "throttle": float(max(-max_throttle, min(max_throttle, throttle)))}
 
     def close(self) -> None:
@@ -1321,6 +1398,7 @@ class AIDriveService:
                 self._running = False
                 self._mode = "idle"
                 self._drive_output_enabled = False
+                self._manual_throttle = self._manual_throttle_deadline = 0.0
                 self._thread = None
                 if drove_motors:
                     self._last_motor = {"left": 0.0, "right": 0.0}

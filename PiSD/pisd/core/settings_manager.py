@@ -457,7 +457,7 @@ class SettingsManager:
                 ai[key] = max(lower, min(upper, float(ai.get(key, default))))
             except Exception:
                 ai[key] = default
-        if ai.get("output_mode") not in {"steering_only", "steering_and_throttle"}:
+        if ai.get("output_mode") not in {"steering_only", "steering_and_throttle", "steering_manual_throttle"}:
             ai["output_mode"] = ai_defaults.get("output_mode", "steering_and_throttle")
         ai["manual_correction_enabled"] = str(ai.get("manual_correction_enabled", ai_defaults.get("manual_correction_enabled", False))).lower() in {"true", "1", "yes", "on"}
         ai["preview_only_by_default"] = str(ai.get("preview_only_by_default", ai_defaults.get("preview_only_by_default", True))).lower() not in {"false", "0", "no", "off"}

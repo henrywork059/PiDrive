@@ -864,3 +864,24 @@ body.v17-cockpit-page #v17AIOutputStatus[data-tone="warning"] {color:var(--pisd-
 body.v17-cockpit-page #v17AIOutputStatus[data-tone="good"] {color:var(--pisd-status-text-good,#57ffed)}
 body.v17-cockpit-page[data-v17-ai-output-open="true"] #v17CameraStage {opacity:.65;pointer-events:none}
 @media(max-width:520px){body.v17-cockpit-page #v17AIOutputOpen{padding-inline:7px!important;font-size:.75rem!important}body.v17-cockpit-page .v17-ai-output-panel{padding:10px}}
+
+/* Readable mode selection and mode-specific calibration rows. */
+body.v17-cockpit-page .v17-output-mode-group {display:grid;gap:6px;margin:10px 0}
+body.v17-cockpit-page .v17-output-mode-group button {display:grid;gap:3px;text-align:left;min-height:52px;padding:10px;border-radius:9px;border:1px solid var(--vd-line,#414b55);background:var(--vd-soft,#292f39);color:var(--v17-shell-text)}
+body.v17-cockpit-page .v17-output-mode-group button strong {font-size:.84rem}
+body.v17-cockpit-page .v17-output-mode-group button small {font-size:.72rem;line-height:1.35;color:var(--v17-shell-muted)}
+body.v17-cockpit-page .v17-output-mode-group button[aria-pressed="true"] {border-color:var(--v17-shell-teal);background:color-mix(in srgb,var(--v17-shell-teal) 12%,var(--v17-shell-bg))}
+body.v17-cockpit-page .v17-output-group {border-top:1px solid var(--vd-line,#414b55);padding:8px 0}
+body.v17-cockpit-page .v17-output-group h3,body.v17-cockpit-page .v17-output-group summary {font-size:.85rem;margin:0;font-weight:700}
+body.v17-cockpit-page .v17-output-group summary {cursor:pointer;min-height:36px;padding:8px 0}
+body.v17-cockpit-page .v17-output-group .v17-ai-output-fields {display:grid;grid-template-columns:1fr;gap:4px}
+body.v17-cockpit-page .v17-output-row {display:grid;grid-template-columns:minmax(85px,1.2fr) minmax(45px,1fr) 66px;gap:8px;align-items:center;padding:3px 5px;border-radius:6px}
+body.v17-cockpit-page .v17-output-row[hidden],body.v17-cockpit-page #v17OutputMode[hidden],body.v17-cockpit-page #v17ManualThrottlePad[hidden],body.v17-cockpit-page #aiManualDrivePad[hidden] {display:none!important}
+body.v17-cockpit-page .v17-output-row[data-changed="true"] {box-shadow:inset 2px 0 0 var(--v17-shell-teal)}
+body.v17-cockpit-page .v17-output-row input[type="range"] {min-width:0;width:100%;padding:0;min-height:32px;accent-color:var(--v17-shell-teal)}
+body.v17-cockpit-page .v17-output-simple {grid-template-columns:minmax(0,1fr) 86px}
+body.v17-cockpit-page .v17-manual-throttle-pad {position:absolute;inset:0;display:grid;grid-template-rows:26px minmax(0,1fr) 26px 20px;justify-items:center;align-items:center;touch-action:none;user-select:none;border:1px solid var(--v17-shell-teal);border-radius:14px;background:var(--v17-shell-bg);color:var(--v17-shell-text);padding:5px;cursor:ns-resize}
+body.v17-cockpit-page .v17-manual-throttle-pad[aria-disabled="true"] {opacity:.6;cursor:not-allowed}
+body.v17-cockpit-page .v17-throttle-track {position:relative;width:4px;height:100%;background:var(--vd-line,#59626d);border-radius:3px}
+body.v17-cockpit-page #v17ManualThrottleKnob {position:absolute;width:24px;height:24px;left:50%;top:50%;transform:translate(-50%,-50%);border-radius:50%;background:var(--v17-shell-teal)}
+body.v17-cockpit-page #v17ManualThrottleValue {font-size:.75rem;font-variant-numeric:tabular-nums}
