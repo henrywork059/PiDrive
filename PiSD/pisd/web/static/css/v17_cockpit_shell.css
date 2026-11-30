@@ -929,3 +929,8 @@ body.v17-cockpit-page[data-v17-unified="true"] #v17CorridorControls .v17-manual-
 /* Middle icons are activation toggles, not saved-preference indicators. */
 body.v17-cockpit-page #v17DrivingModeStatus[data-tone="good"]{color:var(--v17-shell-teal,#57ffed)}
 body.v17-cockpit-page .v17-driving-mode-dock[aria-busy="true"] .v17-driving-mode-button{cursor:progress}
+
+/* Unified legacy guide: neutral is a reference, not absent motion. Keep
+   configured opacity instead of the Classic stopped-state override. */
+body.v17-cockpit-page[data-v17-unified="true"] #aiPreviewFrame[data-overlay-motion="stopped"][data-v17-guide-visible="true"] :is(.mdrv-overlay-path-surface,.mdrv-overlay-path,.mdrv-overlay-path-guide,.mdrv-overlay-path-wide) {opacity:var(--v17-guide-opacity,.2)!important;}
+body.v17-cockpit-page[data-v17-unified="true"] #aiPreviewFrame[data-v17-guide-visible="false"] #aiOverlayPathSvg {visibility:hidden!important}

@@ -150,7 +150,7 @@
     }};
     async function sample(stamp){
       if(!active||stamp!==generation)return;
-      if(!ready||!online||document.hidden||frame.dataset.previewMode!=="live"){clear("Prediction unavailable; enable again explicitly.");return;}
+      if(!ready||!online||document.hidden||frame.dataset.previewMode!=="live"||cameraNotice.dataset.state==="error"){clear("Prediction unavailable; enable again explicitly.");return;}
       controller=new AbortController();
       requestTimer=setTimeout(()=>clear("Prediction timed out; enable again explicitly."),1500);
       try{
@@ -186,6 +186,7 @@
     for(const event of ["pagehide","blur","pisd:space-stop","pisd:v17-reset-input"])window.addEventListener(event,()=>clear());
     document.addEventListener("visibilitychange",()=>{if(document.hidden)clear();});
     byId(manual?"mdrvStopTop":"aiStopAll")?.addEventListener("click",()=>clear());
+    image.addEventListener("error",()=>clear("Camera preview unavailable; enable prediction again after recovery."));
     const observer=new MutationObserver(()=>{if(frame.dataset.previewMode!=="live")clear();});
     observer.observe(frame,{attributes:true,attributeFilter:["data-preview-mode"]});
     window.addEventListener("pagehide",()=>observer.disconnect());
@@ -230,7 +231,20 @@
     const actual=byId("aiOverlayPathSvg")||overlay.querySelector("svg");
     const paths={surfacePath:byId("aiOverlaySurface"),leftPath:byId("aiOverlayPathWide"),rightPath:byId("aiOverlayPathGuide"),centerPath:byId("aiOverlayPath")};
     const fixed={path_length_scale:1,curve_strength:3.35,opacity:.94,path_width_scale:.34,turn_rate_visual_scale:2.2};
-    let last=null,offline=true,showRaw=!unified,stopBarrier=false;
+    let last=null,offline=true,showRaw=!unified,stopBarrier=false,previewFailed=false;
+    function confirmedNeutral(status){
+      const motor=status?.motor,ai=status?.ai_mode||status?.ai;
+      return motor?.manual_lease_active===false&&ai?.drive_output_enabled===false&&
+        ["last_left","last_right","last_intended_left","last_intended_right"].every(k=>
+          typeof motor[k]==="number"&&Number.isFinite(motor[k])&&Math.abs(motor[k])<=1e-6);
+    }
+    function guideCommand(status){
+      const command=status?.motor?.last_command;
+      if(valid(command))return command;
+      // No command on a fresh runtime is not proof of motion. Only a
+      // positively observed neutral state permits a stationary reference.
+      return unified&&confirmedNeutral(status)?{steering:0,throttle:0}:null;
+    }
     function renderRawToggle(){
       const state=showRaw?"On":"Off";
       rawToggle.textContent="AI guide: "+state;
@@ -240,19 +254,33 @@
     function valid(c){return [c?.steering,c?.throttle].every(x=>typeof x==="number"&&Number.isFinite(x)&&Math.abs(x)<=1);}
     const curveLabel=byId("aiOverlayCurveLabel"),modeLabel=byId("aiOverlayMode");
     function label(text,mode){if(curveLabel&&curveLabel.textContent!==text)curveLabel.textContent=text;if(modeLabel&&modeLabel.textContent!==mode)modeLabel.textContent=mode;}
-    function hide(){rawGuide.setAttribute("hidden","");actual?.setAttribute("visibility","hidden");label("Command unavailable","—");}
+    function hide(){rawGuide.setAttribute("hidden","");actual?.setAttribute("visibility","hidden");frame.dataset.v17GuideVisible="false";label("Command unavailable","—");}
     function render(){
-      const ai=last?.ai_mode||last?.ai||{},command=last?.motor?.last_command,raw=ai.last_raw_prediction;
-      if(offline||document.hidden||frame.dataset.previewMode!=="live"){hide();return;}
-      frame.dataset.overlayMotion=valid(command)&&command.throttle>=.02?"forward":valid(command)&&command.throttle<-.02?"reverse":"stopped";
-      label(!valid(command)?"Command unavailable":command.throttle<-.02?"Actual reverse guide hidden":command.throttle>=.02?"Confirmed command, not measured motion":"Actual command neutral",
-        !valid(command)?"—":command.throttle<-.02?"REV":command.throttle>=.02?"FWD":"STOPPED");
-      if(valid(command)&&command.throttle>=.02&&window.PiSDOverlayGeometry){
-        const g=window.PiSDOverlayGeometry.roadGuideGeometry({...command,settings:fixed,defaults:fixed,motorSettings:last.motor});
-        for(const [k,p] of Object.entries(paths))if(p){p.setAttribute("d",g[k]);p.style.opacity=k==="surfacePath"?".25":".94";p.style.strokeDasharray="none";}
-        for(const [id,point] of [["aiOverlayStartPoint",g.start],["aiOverlayEndpoint",g.end]]){const e=byId(id);if(e){e.setAttribute("cx",point.x);e.setAttribute("cy",point.y);}}
+      const ai=last?.ai_mode||last?.ai||{},command=guideCommand(last),raw=ai.last_raw_prediction;
+      if(offline||previewFailed||document.hidden||frame.dataset.previewMode!=="live"||last?.camera?.running!==true){hide();return;}
+      const validCommand=valid(command),reverse=validCommand&&command.throttle<-.02,forward=validCommand&&command.throttle>=.02;
+      frame.dataset.overlayMotion=forward?"forward":reverse?"reverse":"stopped";
+      label(!validCommand?"Command unavailable":reverse?"Actual reverse guide hidden":forward?"Confirmed command, not measured motion":"Stationary reference, not measured motion",
+        !validCommand?"—":reverse?"REV":forward?"FWD":"STOPPED");
+      const saved=unified?last?.settings?.manual_drive?.overlay:null;
+      const calibration=saved&&typeof saved==="object"?saved:fixed;
+      const opacity=typeof calibration.opacity==="number"&&Number.isFinite(calibration.opacity)?Math.min(1,Math.max(0,calibration.opacity)):fixed.opacity;
+      if(validCommand&&!reverse&&(unified||forward)&&opacity>0&&window.PiSDOverlayGeometry){
+        const g=window.PiSDOverlayGeometry.roadGuideGeometry({...command,settings:calibration,defaults:fixed,motorSettings:last.motor});
+        const neutral=!forward;
+        for(const [k,p] of Object.entries(paths))if(p){
+          p.setAttribute("d",g[k]);
+          const alpha=String(opacity*(k==="surfacePath"?(neutral ? .12 : .25):neutral ? .65 : 1));
+          p.style.opacity=alpha;p.style.setProperty("--v17-guide-opacity",alpha);
+          p.style.strokeDasharray=neutral&&k==="centerPath"?"6 8":"none";
+        }
+        for(const [id,point] of [["aiOverlayStartPoint",g.start],["aiOverlayEndpoint",g.end]]){const e=byId(id);if(e){e.setAttribute("cx",point.x);e.setAttribute("cy",point.y);e.style.opacity=String(opacity*(neutral?.65:1));}}
         actual?.removeAttribute("visibility");
-      }else actual?.setAttribute("visibility","hidden");
+        frame.dataset.v17GuideVisible="true";
+      }else {
+        actual?.setAttribute("visibility","hidden");
+        frame.dataset.v17GuideVisible="false";
+      }
       const fresh=ai.running===true&&ai.model_ready===true&&Boolean(ai.last_prediction_at_utc)&&typeof ai.camera_frame_age_s==="number"&&ai.camera_frame_age_s<=ai.camera_frame_timeout_s&&!ai.camera_frame_fault_latched;
       if(!showRaw||!fresh||!valid(raw)||raw.throttle<-.02){rawGuide.setAttribute("hidden","");return;}
       const g=window.PiSDOverlayGeometry.roadGuideGeometry({...raw,settings:fixed,defaults:fixed,motorSettings:last.motor});
@@ -260,9 +288,9 @@
       rawGuide.removeAttribute("hidden");
     }
     window.PiSDV17AIDualGuide={observe(status,lost){
-      const ai=status?.ai_mode||status?.ai||{},cmd=status?.motor?.last_command;
+      const ai=status?.ai_mode||status?.ai||{},cmd=guideCommand(status);
       if(stopBarrier){
-        if(lost||ai.running!==false||!valid(cmd)||Math.abs(cmd.steering)>.001||Math.abs(cmd.throttle)>.001){hide();return;}
+        if(lost||ai.running!==false||!valid(cmd)||Math.abs(cmd.steering)>.001||Math.abs(cmd.throttle)>.001||!confirmedNeutral(status)){hide();return;}
         stopBarrier=false;
       }
       last=status;offline=lost;render();
@@ -272,6 +300,10 @@
     document.addEventListener("visibilitychange",()=>{if(document.hidden){offline=true;hide();}});
     byId("aiStopAll")?.addEventListener("click",()=>{stopBarrier=true;offline=true;hide();});
     window.addEventListener("pisd:space-stop",()=>{stopBarrier=true;hide();});
+    image.addEventListener("error",()=>{previewFailed=true;hide();});
+    image.addEventListener("load",()=>{
+      if(frame.dataset.previewMode==="live"&&image.naturalWidth>0&&new URL(image.currentSrc||image.src,location.href).pathname==="/video_feed"){previewFailed=false;render();}
+    });
     const observer=new MutationObserver(render);observer.observe(frame,{attributes:true,attributeFilter:["data-preview-mode"]});
     window.addEventListener("pagehide",()=>observer.disconnect());
   }

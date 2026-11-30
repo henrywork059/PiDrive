@@ -2242,7 +2242,7 @@
 
   enforceFullScaleThrottleRanges();
   setPreview('idle', '');
-  setOverlayEnabled(true);
+  setOverlayEnabled(unified?initial.settings?.manual_drive?.overlay?.enabled!==false:true);
   updateOverlayMotorSettings(initial.motor || {});
   renderGlobalSettings(initial.settings || {}, { force: true });
   renderCameraWorkflowSettings(initial.camera || (initial.settings || {}).camera || {}, { force: true });

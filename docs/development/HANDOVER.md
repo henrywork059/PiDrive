@@ -166,3 +166,5 @@ Continue PiDrive [workstream] from exact HEAD [SHA] on [branch/PR]. Verify live 
 - Follow-up: retained original manual snapshot label/rate fallback, mode-confirmation gate and visible prediction errors. JavaScript syntax only; original safety/physical restrictions unchanged.
 
 - Owner replaced separate Activate AI with direct bottom-centre toggles. Confirmed active-state highlight, same mode stops, different mode uses neutral/CAS/fresh authority and readback; STOP/focus cancellation and stale poll guard. Existing safety and emulator-only manual throttle retained. JS syntax only; no runtime qualification or merge/version change.
+
+- Owner reported missing overlay after cockpit consolidation. Corrected forward-only legacy visibility gate, restored stationary reference and saved legacy calibration/initial visibility, retained reverse/unknown/camera-error suppression and prediction isolation. JS syntax and extracted guide checks only; no browser/physical qualification or merge/version change.
