@@ -5,6 +5,8 @@
   if(!panel||!open)return;
   const stage=$("v17CameraStage"),close=$("v17AIOutputClose"),save=$("v17AIOutputSave"),reload=$("v17AIOutputReload"),status=$("v17AIOutputStatus");
   const fields=[...panel.querySelectorAll("[data-output-field]")];
+  const backdrop=$("v17AIOutputBackdrop"),modelSelect=$("v17PopupModelSelect"),modelLoad=$("v17PopupModelLoad"),modelState=$("v17PopupModelState");
+  let modelListKnown=false,modelIds=new Set();
   let confirmed=null,busy=false,uncertain=false,opening=false,neutralConfirmed=false;
   const safetyNote=$("v17AIOutputSafetyNote");
   const baseline=new Map();
@@ -14,12 +16,10 @@
   function render(){
     const locked=busy||uncertain||!confirmed||!neutralConfirmed;
     fields.forEach(el=>el.disabled=locked);
-    const mode=$("v17OutputMode").value;
-    for(const button of panel.querySelectorAll("[data-output-mode]")){
-      button.disabled=locked;button.setAttribute("aria-pressed",String(button.dataset.outputMode===mode));
-    }
+    modelSelect.disabled=locked||!modelListKnown||!modelIds.size;
+    modelLoad.disabled=locked||!modelListKnown||!modelIds.has(modelSelect.value)||Object.keys(draft()).length>0;
+    modelLoad.title=Object.keys(draft()).length?"Save or discard the limit changes before loading a model.":"Load the selected model without starting AI.";
     for(const row of panel.querySelectorAll(".v17-output-row")){
-      row.hidden=Boolean(row.dataset.modeOnly&&row.dataset.modeOnly!==mode||row.dataset.modeExclude===mode);
       const el=row.querySelector("[data-output-field]");
       row.dataset.changed=String(JSON.stringify(read(el))!==baseline.get(el.dataset.outputField));
       const slider=row.querySelector("[data-output-slider]");
@@ -31,13 +31,13 @@
     open.disabled=opening||busy;
     safetyNote.textContent=neutralConfirmed?"Driving paused. Changes apply only after Save.":"STOP acknowledgement required before editing.";
   }
-  async function api(path,body){
+  async function api(path,body,timeout=10000){
     const headers=body===undefined?{}:{"Content-Type":"application/json","X-PiSD-Settings-Transaction":"1"};
-    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);
     try{
       const res=await fetch(path,{method:body===undefined?"GET":"POST",headers,body:body===undefined?undefined:JSON.stringify(body),cache:"no-store",signal:controller.signal});
       const data=await res.json();
-      if(!res.ok||data.ok===false)throw Object.assign(new Error(data.message||"Backend rejected request"),{payload:data,httpStatus:res.status});
+      if(!res.ok||data.ok!==true)throw Object.assign(new Error(data.message||"Backend rejected request"),{payload:data,httpStatus:res.status});
       return data;
     }finally{clearTimeout(timer);}
   }
@@ -59,11 +59,55 @@
       baseline.set(el.dataset.outputField,JSON.stringify(read(el)));
     }
   }
+  function showModelState(ai){
+    modelState.textContent=ai?.model_ready===true&&ai.model_id?"Ready: "+ai.model_id:ai?.model_loaded===true?"Loaded but not ready: "+(ai.model_id||"unknown"):"No ready model";
+  }
+  async function refreshModelList(){
+    modelListKnown=false;modelIds.clear();
+    modelSelect.replaceChildren(new Option("Checking models…",""));
+    modelState.textContent="Model status unverified.";
+    try{
+      const [list,current]=await Promise.all([api("/api/ai/models"),api("/api/ai/status")]);
+      if(!Array.isArray(list.models)||!current.ai)throw Error("Model readback missing");
+      modelIds=new Set(list.models.filter(item=>typeof item.id==="string"&&item.id).map(item=>item.id));
+      modelSelect.replaceChildren(new Option(modelIds.size?"Select a model":"No models available",""));
+      for(const id of modelIds)modelSelect.append(new Option(id,id));
+      if(modelIds.has(current.ai.model_id))modelSelect.value=current.ai.model_id;
+      modelListKnown=true;showModelState(current.ai);
+    }catch(error){
+      modelSelect.replaceChildren(new Option("Model list unavailable",""));
+      modelState.textContent="Model list unavailable: "+String(error.message||error);
+    }
+  }
+  async function loadSelectedModel(event){
+    if(!event.isTrusted||busy||opening||uncertain||!neutralConfirmed||!confirmed||!modelListKnown||!modelIds.has(modelSelect.value)||Object.keys(draft()).length)return;
+    const id=modelSelect.value;
+    busy=true;render();message("Checking neutral output…");
+    try{
+      const current=await api("/api/ai/status");
+      if(!window.PiSDV17TransitionFactory.neutralAck(current))throw Error("Neutral output not confirmed; use STOP.");
+      const latest=await api("/api/settings?layout=v17");
+      if(JSON.stringify(latest.settings)!==JSON.stringify(confirmed))throw Error("Saved settings changed; reload before loading.");
+      message("Loading model…");
+      const result=await api("/api/ai/load-model",{model_id:id},60000);
+      const verified=await api("/api/ai/status"),saved=await api("/api/settings?layout=v17");
+      if(result.saved!==true||verified.ai?.model_id!==id||verified.ai.model_ready!==true||saved.settings?.ai_mode?.model_id!==id||
+         !window.PiSDV17TransitionFactory.neutralAck(verified))throw Error("Model load or saved selection not confirmed.");
+      adopt(saved);showModelState(verified.ai);
+      message("Model loaded and selection saved.","good");
+    }catch(error){
+      // A timeout or ambiguous result may still have changed the active
+      // model. Require readback before restoring editable controls.
+      uncertain=true;modelListKnown=false;
+      modelState.textContent="Model outcome unverified; reload to check.";
+      message("Load not confirmed: "+String(error.message||error),"error");
+    }finally{busy=false;render();}
+  }
   async function load(confirmDiscard=false){
     if(busy||!neutralConfirmed)return;
     if(confirmDiscard&&confirmed&&Object.keys(draft()).length&&!window.confirm("Discard AI output draft and reload saved settings?"))return;
     busy=true;render();message("Loading saved settings…");
-    try{adopt(await api("/api/settings?layout=v17"));message("Saved settings loaded.");}
+    try{adopt(await api("/api/settings?layout=v17"));await refreshModelList();message("Saved settings loaded.");}
     catch(e){uncertain=true;message("Readback unavailable: "+e.message,"error");}
     finally{busy=false;render();}
   }
@@ -86,7 +130,7 @@
     if(opening||busy||!panel.hidden)return;
     document.body.dataset.v17AIOutputOpen="true";
     stage.inert=true;
-    panel.hidden=false;open.setAttribute("aria-expanded","true");
+    panel.hidden=false;backdrop.hidden=false;open.setAttribute("aria-expanded","true");
     confirmed=null;baseline.clear();uncertain=false;neutralConfirmed=false;
     render();
     await confirmNeutral();
@@ -94,7 +138,7 @@
   function closePanel(){
     if(busy||opening||(neutralConfirmed&&uncertain))return;
     if(confirmed&&Object.keys(draft()).length&&!window.confirm("Discard unsaved AI output changes?"))return;
-    panel.hidden=true;stage.inert=false;delete document.body.dataset.v17AIOutputOpen;
+    panel.hidden=true;backdrop.hidden=true;stage.inert=false;delete document.body.dataset.v17AIOutputOpen;
     open.setAttribute("aria-expanded","false");open.focus();
   }
   async function apply(){
@@ -119,17 +163,16 @@
       message("Save not confirmed: "+e.message+(uncertain?" Reload before closing or retrying.":" Draft retained."),"error");
     }finally{busy=false;render();}
   }
-  open.onclick=showPanel;close.onclick=closePanel;reload.onclick=()=>neutralConfirmed?load(true):confirmNeutral();save.onclick=apply;
+  open.onclick=()=>panel.hidden?showPanel():closePanel();close.onclick=closePanel;
+  backdrop.onclick=closePanel;
+  reload.onclick=()=>neutralConfirmed?load(true):confirmNeutral();save.onclick=apply;
+  modelSelect.onchange=render;modelLoad.onclick=loadSelectedModel;
   fields.forEach(el=>el.addEventListener("input",()=>{message(Object.keys(draft()).length+" unsaved changes");render();}));
-  for(const button of panel.querySelectorAll("[data-output-mode]"))button.onclick=()=>{
-    $("v17OutputMode").value=button.dataset.outputMode;
-    $("v17OutputMode").dispatchEvent(new Event("input",{bubbles:true}));
-  };
   for(const slider of panel.querySelectorAll("[data-output-slider]"))slider.oninput=()=>{
     const el=fields.find(e=>e.dataset.outputField===slider.dataset.outputSlider);
     el.value=slider.value;el.dispatchEvent(new Event("input",{bubbles:true}));
   };
-  panel.addEventListener("keydown",e=>{if(e.key==="Escape"){e.preventDefault();closePanel();}});
+  document.addEventListener("keydown",e=>{if(!panel.hidden&&e.key==="Escape"){e.preventDefault();closePanel();}},true);
   document.addEventListener("click",e=>{
     if(panel.hidden&&!opening)return;
     if(e.target.closest("a[href]")){e.preventDefault();e.stopImmediatePropagation();message("Close AI output before switching pages.","warning");}

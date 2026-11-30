@@ -590,15 +590,26 @@ class RecordingService:
             settings = self.settings_provider() or {}
             manual = settings.get("manual_drive") if isinstance(settings, dict) else {}
             overlay = manual.get("overlay") if isinstance(manual, dict) else {}
-            return self._json_safe_overlay_settings(overlay)
+            physical = manual.get("physical_overlay") if isinstance(manual, dict) else None
+            snapshot = dict(overlay) if isinstance(overlay, dict) else {}
+            # The server owns the saved physical calibration; preserve its
+            # configured engine (not a claim that the renderer was active).
+            snapshot["physical_overlay"] = physical
+            return self._json_safe_overlay_settings(snapshot)
         except Exception:
             return {}
 
     def _current_overlay_settings(self, explicit: Any | None = None, *, session: dict[str, Any] | None = None) -> dict[str, Any]:
         explicit_overlay = self._json_safe_overlay_settings(explicit)
-        if explicit_overlay:
-            return explicit_overlay
         provider_overlay = self._settings_provider_overlay()
+        if explicit_overlay:
+            # Classic clients may still submit the legacy visual controls.
+            # Never replace the server's physical calibration with a draft.
+            if self.settings_provider:
+                explicit_overlay.pop("physical_overlay", None)
+                if "physical_overlay" in provider_overlay:
+                    explicit_overlay["physical_overlay"] = provider_overlay["physical_overlay"]
+            return explicit_overlay
         if provider_overlay:
             return provider_overlay
         session_overlay = self._json_safe_overlay_settings((session or {}).get("overlay_settings"))

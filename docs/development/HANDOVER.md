@@ -225,3 +225,7 @@ Exact 1b0348a integration: four failed workflows (see component patch notes), na
 ### 2026-12-01 — V17 activation STOP race repair
 
 Base f640060a; explicit emergency STOP failure could be replaced by activation's automatic cleanup STOP after held CAS. Reproduced in actual extracted controller; repaired by separate STOP generation, preserving other cleanup; 15 focused isolated assertions PASS. No motor/safety latch bypass. Observer and native Qt previous head PASS; frame and AI probes FAIL on retired split UI assumptions. Exact successor CI/visual/release remain unverified. PR #140 remains open; main unchanged.
+
+### 2026-12-01 — Owner cockpit and capture refinements
+
+Base 81685cda; main 1925cf43; PR #140. D03/D04/D06/D07/D09/D10: proportional stage controls (7%, 44px floor), compact neutral-gated model/limit popup with outside/Escape dismissal, saved physical calibration extension in existing per-frame overlay metadata plus relocated trainer-import check. Source implementation PARTIAL; JS syntax PASS, full software/visual/owner/release gates UNVERIFIED. Owner decisions: keep min 44px; use 7% smaller stage dimension; explicit Load; preserve saved model/limits and separate full Settings; nested metadata rather than schema/label changes. Existing mandatory browser/AI probe migration remains incomplete; do not promote or merge on partial evidence.

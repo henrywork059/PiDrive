@@ -59,27 +59,20 @@
     </div>
   </main>
   {% if v17_mode == 'ai' %}
-  <section id="v17AIOutputPanel" class="v17-ai-output-panel" aria-labelledby="v17AIOutputTitle" hidden>
+  <div id="v17AIOutputBackdrop" aria-hidden="true" hidden></div>
+  <section id="v17AIOutputPanel" class="v17-ai-output-panel" role="dialog" aria-labelledby="v17AIOutputTitle" hidden>
     <div class="v17-ai-output-head"><h2 id="v17AIOutputTitle">AI driving settings</h2><button id="v17AIOutputClose" class="mdrv-button" type="button">Close</button></div>
     <p id="v17AIOutputSafetyNote" class="v17-ai-output-note">STOP acknowledgement required before editing.</p>
-    <div class="v17-output-mode-group" role="group" aria-label="AI driving mode">
-      <select id="v17OutputMode" data-output-field="output_mode" hidden aria-label="AI driving mode"><option value="steering_and_throttle">AI steering + AI throttle</option><option value="steering_manual_throttle">AI steering + manual throttle</option><option value="steering_only">AI steering + fixed throttle</option></select>
-      <button type="button" data-output-mode="steering_and_throttle" aria-pressed="false"><strong>Steering + throttle</strong><small>AI controls both steering and speed.</small></button>
-      <button type="button" data-output-mode="steering_manual_throttle" aria-pressed="false"><strong>Steering + manual throttle</strong><small>AI steers. You hold the throttle; release for neutral. Emulator candidate.</small></button>
-      <button type="button" data-output-mode="steering_only" aria-pressed="false"><strong>Steering + fixed throttle</strong><small>AI steers at the configured throttle.</small></button>
+    <div class="v17-output-group v17-popup-model"><h3>AI model</h3>
+      <label for="v17PopupModelSelect" class="v17-popup-model-label">Select model</label>
+      <div class="v17-popup-model-row"><select id="v17PopupModelSelect" disabled><option value="">Checking models…</option></select><button id="v17PopupModelLoad" class="mdrv-button" type="button" disabled>Load</button></div>
+      <p id="v17PopupModelState" role="status" aria-live="polite">Model status unverified.</p>
     </div>
     <div class="v17-output-group"><h3>Driving limits</h3><div class="v17-ai-output-fields">
       {% for key,label in [('max_steering','Steering limit'),('max_throttle','Throttle limit'),('fixed_throttle','Fixed throttle')] %}
-      <div class="v17-output-row" {% if key=='fixed_throttle' %}data-mode-only="steering_only"{% endif %}><label for="v17Output_{{ key }}">{{ label }}</label><input type="range" data-output-slider="{{ key }}" min="0" max="1" step=".01" aria-label="{{ label }} slider"><input id="v17Output_{{ key }}" type="number" data-output-field="{{ key }}" min="0" max="1" step="any" required></div>
+      <div class="v17-output-row"><label for="v17Output_{{ key }}">{{ label }}</label><input type="range" data-output-slider="{{ key }}" min="0" max="1" step=".01" aria-label="{{ label }} slider"><input id="v17Output_{{ key }}" type="number" data-output-field="{{ key }}" min="0" max="1" step="any" required></div>
       {% endfor %}
     </div></div>
-    <details class="v17-output-group"><summary>Advanced</summary><div class="v17-ai-output-fields">
-      {% for key,label in [('steering_smoothing','Steering smoothing'),('throttle_smoothing','Throttle smoothing')] %}
-      <div class="v17-output-row" {% if key=='throttle_smoothing' %}data-mode-exclude="steering_manual_throttle"{% endif %}><label for="v17Output_{{ key }}">{{ label }}</label><input type="range" data-output-slider="{{ key }}" min="0" max="1" step=".01" aria-label="{{ label }} slider"><input id="v17Output_{{ key }}" type="number" data-output-field="{{ key }}" min="0" max="1" step="any" required></div>
-      {% endfor %}
-      <div class="v17-output-row v17-output-simple"><label for="v17Output_command_timeout_s">Command timeout (s)</label><input id="v17Output_command_timeout_s" type="number" data-output-field="command_timeout_s" min=".2" max="3" step="any" required></div>
-      <div class="v17-output-row v17-output-simple"><label for="v17OutputPreview">Classic preview preference</label><input id="v17OutputPreview" type="checkbox" data-output-field="preview_only_by_default"></div>
-    </div></details>
     <div class="v17-ai-output-actions"><button id="v17AIOutputReload" class="mdrv-button" type="button">Reload</button><button id="v17AIOutputSave" class="mdrv-button mdrv-primary" type="button" disabled>Save settings</button></div>
     <p id="v17AIOutputStatus" role="status" aria-live="polite">Not loaded.</p>
   </section>

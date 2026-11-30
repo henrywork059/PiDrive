@@ -671,6 +671,10 @@
       // Measure real control boxes rather than infer them from viewport width.
       // No motor or camera operations occur here.
       const w=stage.clientWidth,h=stage.clientHeight;
+      const iconSize=Math.max(44,Math.round(Math.min(w,h)*.07));
+      const gap=Math.max(5,Math.round(iconSize*.18));
+      stage.style.setProperty("--v17-icon-size",iconSize+"px");
+      stage.style.setProperty("--v17-icon-gap",gap+"px");
       const compact=w<660;
       stage.dataset.v17ControlLayout=compact?"stacked":"aligned";
       const size=Math.max(88,Math.min(208,Math.floor(h*(compact ? .34 : .39)),Math.floor(w*(compact ? .38 : .24))));

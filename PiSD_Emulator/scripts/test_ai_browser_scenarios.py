@@ -115,6 +115,10 @@ class AIBrowserScenario(unittest.TestCase):
                         self.assertEqual(len(names),1,names)
                         frame = load_records_dataframe(imported,names)
                         self.assertEqual(len(frame),len(labels))
+                        saved_physical = page.request.get(url+"/api/settings").json()["settings"]["manual_drive"]["physical_overlay"]
+                        for label, imported_overlay in zip(labels, frame["overlay_settings"]):
+                            self.assertEqual(label["overlay_settings"]["physical_overlay"], saved_physical)
+                            self.assertEqual(imported_overlay["physical_overlay"], saved_physical)
                         np.testing.assert_allclose(frame["steering"],[l["steering"] for l in labels],atol=1e-6,rtol=0)
                         np.testing.assert_allclose(frame["throttle"],[l["throttle"] for l in labels],atol=1e-6,rtol=0)
                         self.assertEqual(frame["source_frame_seq"].tolist(),[l["source_frame_seq"] for l in labels])

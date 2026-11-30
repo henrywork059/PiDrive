@@ -1123,3 +1123,39 @@ body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17CorridorContr
     animation:none!important;border-color:CanvasText;border-style:dashed;box-shadow:none;opacity:1;
   }
 }
+
+/* Responsive cockpit controls: scale with the actual iframe/stage rectangle,
+   not the host window. Preserve minimum touch size and measured dock offsets. */
+body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage {
+  --v17-icon-size:44px;--v17-icon-gap:8px;
+  --v17-camera-top:calc(var(--v17-icon-size) + 12px);
+}
+body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17CorridorControls > button,
+body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17UnifiedCaptureDock :is(.v17-capture-button,.v17-corridor-toggle),
+body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17DrivingModeDock > button {
+  box-sizing:border-box!important;width:var(--v17-icon-size)!important;height:var(--v17-icon-size)!important;
+  min-width:var(--v17-icon-size)!important;min-height:var(--v17-icon-size)!important;
+  max-width:none!important;max-height:none!important;flex:0 0 auto!important;
+}
+body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17DrivingModeDock {
+  grid-template-columns:repeat(3,var(--v17-icon-size));column-gap:var(--v17-icon-gap);
+}
+body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17DrivingModeDock > button {
+  padding:calc(var(--v17-icon-size) * .11);border-radius:calc(var(--v17-icon-size) * .32);
+}
+body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17CorridorControls {gap:var(--v17-icon-gap)}
+body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17UnifiedCaptureDock .v17-capture-actions {gap:var(--v17-icon-gap)}
+body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage :is(.v17-capture-button,.v17-corridor-toggle)::before {
+  width:calc(var(--v17-icon-size) * .5);height:calc(var(--v17-icon-size) * .5);
+}
+body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17CameraActions {
+  max-width:calc(100% - 3 * var(--v17-icon-size) - 2 * var(--v17-icon-gap) - 2 * var(--v17-edge));
+}
+body.v17-cockpit-page #v17AIOutputBackdrop:not([hidden]) {
+  position:fixed;inset:var(--v17-header-height,64px) 0 0;z-index:24;background:transparent;
+}
+body.v17-cockpit-page #v17AIOutputBackdrop[hidden] {display:none!important}
+body.v17-cockpit-page .v17-popup-model-label {display:block;font-size:.8rem;margin:8px 0 4px}
+body.v17-cockpit-page .v17-popup-model-row {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+body.v17-cockpit-page .v17-popup-model-row select {min-width:0;min-height:44px;width:100%;border-radius:7px;padding:6px;background:var(--vd-soft,#292f39);color:var(--v17-shell-text,#edf1f7);border:1px solid var(--vd-line,#414b55)}
+body.v17-cockpit-page #v17PopupModelState {font-size:.8rem;overflow-wrap:anywhere;margin:6px 0 0}
