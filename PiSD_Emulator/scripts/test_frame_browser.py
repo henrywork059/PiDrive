@@ -28,6 +28,7 @@ from v17_m03_capture_probe import capture_v17_capture
 from v17_m04_settings_probe import capture_v17_settings
 from v17_m05_calibration_probe import capture_v17_calibration
 from v17_m06_physical_probe import capture_v17_physical
+from v17_dc5_evidence_index import write_evidence_index
 
 
 def free_port():
@@ -371,6 +372,11 @@ class FrameTest(unittest.TestCase):
                                                 os.environ.get("PISD_EMULATOR_EVIDENCE_REVISION"))
                         capture_v17_physical(browser, runtime, pisd, evidence_dir,
                                              os.environ.get("PISD_EMULATOR_EVIDENCE_REVISION"))
+                        write_evidence_index(
+                            evidence_dir,
+                            os.environ.get("PISD_EMULATOR_EVIDENCE_REVISION"),
+                            hardware_enabled=runtime.status()["hardware_enabled"],
+                        )
                 finally:
                     browser.close()
             runtime.close()
