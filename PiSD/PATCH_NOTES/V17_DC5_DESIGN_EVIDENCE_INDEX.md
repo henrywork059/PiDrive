@@ -1,6 +1,6 @@
 # V17 DC5 design evidence index — implementation checkpoint
 
-Date: 2026-11-30. **DC5 evidence-index implementation candidate only; not integrated with DC4 and not acceptance-qualified.**
+Date: 2026-11-30. **DC5 evidence-index implementation candidate; not acceptance-qualified.**
 
 ## Request and scope
 
@@ -8,9 +8,9 @@ Implement a repeatable, source-bound index for the real browser evidence produce
 
 ## Starting state
 
-- Base: live `main` at `0ee62c0241051477c48f197f5ad1bd95c559457f` (post-DC3 documentation merge).
+- Base: live `main` at `10354e7c6ae5ec14826fe5394727e4aa5a247c6e` (DC4 merged).
 - Branch: `feature/v17-dc5-acceptance`.
-- DC4 has a separate coding branch and owns Settings/calibration implementation. DC5 did not edit its files.
+- DC5 is based on the integrated DC4 source. It did not edit the Settings/calibration files changed by DC4.
 - Open CI1/core proposal PRs #120–124 are on older bases and were not integrated. No live DC5 PR existed when work began.
 
 ## Changes
@@ -30,8 +30,8 @@ Implement a repeatable, source-bound index for the real browser evidence produce
 
 ## Status and limits
 
-- Code stage: implementation present on this branch; not merged, not exact-head qualified, and not combined with DC4.
+- Code stage: implementation present on this branch; not merged and not exact-head qualified. CI must qualify this exact DC5 head, which includes DC4 in its base.
 - D01–D10 design status: OPEN/UNVERIFIED pending matched screenshot and workflow review plus explicit owner walkthrough. The index can confirm artifact integrity and organize evidence; it cannot decide whether pixels satisfy the approved design.
 - D05 remains requirement-level PARTIAL. The M02 HTTP authority report is not evidence for corridor semantics, and the AI/replay artifacts listed above are separate from this index. Do not infer reverse/stale suppression, source correctness, geometry parity, or AI-origin recording labels from this index.
-- DC5 depends on DC4. Run the full registered browser/native/regression and unchanged strict performance/resource gates against the combined source before describing DC5 software qualification. Branch-guarded or skipped runs remain SKIPPED.
+- Run the full registered browser/native/regression and unchanged strict performance/resource gates against this combined source before describing DC5 software qualification. Branch-guarded or skipped runs remain SKIPPED.
 - No physical vehicle/camera/motor, production cutover, stable promotion, release, deployment, or owner acceptance was tested or authorized.
