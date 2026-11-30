@@ -58,3 +58,7 @@ Correct the overly specific base control token reset by moving defaults to the s
 ### Owner refinement: remove prediction status textbox
 
 Visually hide the separate Manual visual-prediction notice, including model/camera readiness messages, while retaining its accessible status and linking the current explanation to the prediction button tooltip. Existing readiness checks, inference cancellation, overlays, capture errors and motor safety are unchanged. Source-only; no browser tests executed.
+
+### Owner refinement: Physical V1 overlay settings and icon sidebar
+
+Remove the legacy selector/editor from V17 Overlays, preserve saved legacy keys and the qualified driving renderer. Physical V1 remains an experimental settings preview, with real neutral-checked camera lifecycle and physical controls. Move the existing Save settings action beside overlay controls when active; same changed-key CAS apply/readback transaction. Add a 56px icon rail with seven category icons, mouse hover expansion, click pin/collapse, touch support, outside-click/Escape dismissal, accessible labels and reduced-motion support. Expanded menu floats above content; STOP header retains higher z-index. Source-only, no browser or persistence tests run. Older tests expecting the legacy selector/editor require updated coverage. Physical driving cutover remains unqualified and unchanged.

@@ -11,7 +11,10 @@
   // (missing/null, string boolean, numeric text). Never submit such a value
   // merely because the control rendered it. Keep raw confirmed JSON for CAS.
   const renderedBaseline=new Map();
-  const status=message=>{$("v17SettingsStatus").textContent=message;};
+  const status=message=>{
+    $("v17SettingsStatus").textContent=message;
+    if($("v17OverlaySaveStatus"))$("v17OverlaySaveStatus").textContent=message;
+  };
   function read(el) {
     if(el.dataset.kind==="bool")return el.checked;
     if(el.dataset.kind==="crop"){try{return JSON.parse(el.value);}catch{return undefined;}}
@@ -89,36 +92,59 @@
       }
     }
     if(!Object.keys(draft).length)return;
-    busy=true;render();status("Applying explicit changes…");
+    busy=true;render();status("Saving explicit changes…");
     try{
       const result=await api("/api/settings/apply","POST",{expected:confirmed,changes:draft});
       if(result.ok!==true)throw Error("Apply acknowledgement missing");
       const verified=await api("/api/settings?layout=v17");
       if(JSON.stringify(result.settings)!==JSON.stringify(verified.settings))throw Error("Saved readback differs");
       adopt(verified);window.PiSDPanelPresentation?.save(confirmed.panel_presentation);
-      status("Applied and read back from backend.");
+      status("Saved and verified from backend.");
     }catch(e){
       // A confirmed rollback retains draft for retry. Ambiguous outcomes require reload.
       uncertain=e.payload?.rollback_confirmed!==true && e.httpStatus!==400;
-      status("Apply not confirmed: "+e.message+(uncertain?" Reload saved settings before retrying.":" Draft retained."));
+      status("Save not confirmed: "+e.message+(uncertain?" Reload saved settings before retrying.":" Draft retained."));
     }finally{busy=false;render();}
   }
   function selectCategory(name){
     category=name;
+    const saveHome=name==="Overlays"?$("v17OverlaySaveHome"):$("v17SaveHome");
+    if(saveHome)saveHome.append($("v17Apply"));
     document.querySelectorAll("[data-category]").forEach(e=>e.setAttribute("aria-pressed",String(e.dataset.category===name)));
     document.querySelectorAll("[data-settings-category]").forEach(e=>e.hidden=e.dataset.settingsCategory!==name);
     render();
   }
-  document.querySelectorAll("[data-category]").forEach(e=>e.addEventListener("click",()=>selectCategory(e.dataset.category)));
+  const sidebar=$("v17SettingsSidebar"), sidebarToggle=$("v17SidebarToggle");
+  let pinned=false, hovered=false, suppressHover=false;
+  const showSidebar=()=>{
+    const expanded=pinned||(hovered&&!suppressHover);
+    sidebar.dataset.expanded=String(expanded);
+    sidebarToggle.setAttribute("aria-expanded",String(expanded));
+    const label=expanded?"Collapse settings menu":"Expand settings menu";
+    sidebarToggle.setAttribute("aria-label",label);sidebarToggle.title=label;
+  };
+  sidebar.addEventListener("pointerenter",e=>{if(e.pointerType==="mouse"){hovered=true;showSidebar();}});
+  sidebar.addEventListener("pointerleave",()=>{hovered=false;suppressHover=false;showSidebar();});
+  sidebarToggle.addEventListener("click",()=>{
+    if(sidebar.dataset.expanded==="true"){pinned=false;suppressHover=true;}
+    else{pinned=true;suppressHover=false;}
+    showSidebar();
+  });
+  sidebar.addEventListener("keydown",e=>{if(e.key==="Escape"){pinned=false;suppressHover=true;showSidebar();sidebarToggle.focus();}});
+  document.addEventListener("pointerdown",e=>{if(!sidebar.contains(e.target)){pinned=false;hovered=false;showSidebar();}});
+  document.querySelectorAll("[data-category]").forEach(e=>e.addEventListener("click",()=>{
+    selectCategory(e.dataset.category);
+    if(!hovered){pinned=false;showSidebar();}
+  }));
   inputs.forEach(e=>e.addEventListener("input",render));
   $("v17Apply").onclick=apply;$("v17Reload").onclick=load;
   $("v17Discard").onclick=()=>{if(confirmed){inputs.forEach(e=>fill(e,get(confirmed,e.dataset.field)));render();status("Draft discarded; no settings written.");}};
   $("v17Reset").onclick=()=>{if(defaults){document.querySelectorAll("[data-settings-category]").forEach(section=>{
     if(section.dataset.settingsCategory===category)section.querySelectorAll("[data-field]").forEach(e=>fill(e,get(defaults,e.dataset.field)));
-  });render();status("Category defaults drafted only. Apply to save.");}};
+  });render();status("Category defaults drafted only. Save settings to persist.");}};
   async function action(task,mutation=false,reload=false){
     if(busy||uncertain||!confirmed)return;
-    if(mutation&&Object.keys(changes()).length){status("Apply or discard the settings draft before service actions.");return;}
+    if(mutation&&Object.keys(changes()).length){status("Save or discard the settings draft before service actions.");return;}
     busy=true;render();
     try{
       const result=await task();

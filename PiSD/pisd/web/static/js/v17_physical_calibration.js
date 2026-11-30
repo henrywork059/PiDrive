@@ -1,12 +1,12 @@
-/* M06 opt-in settings preview only. The existing driving renderer remains legacy. */
+/* Physical V1 is the sole settings preview. The driving renderer remains unchanged. */
 (()=>{
   "use strict";
   const $=id=>document.getElementById(id),root=$("v17Calibration");
   if(!root)return;
-  const G=window.PiSDPhysicalGeometry,engine=$("v17CalEngine"),guide=$("v17PhysicalGuide"),diagram=$("v17PhysicalDiagram"),tabs=$("v17PhysicalTabs");
+  const G=window.PiSDPhysicalGeometry,guide=$("v17PhysicalGuide"),diagram=$("v17PhysicalDiagram"),tabs=$("v17PhysicalTabs");
   const field=k=>root.querySelector('[data-field="manual_drive.physical_overlay.'+k+'"]');
   const keys=Object.keys(G.limits),ns="http://www.w3.org/2000/svg";
-  let last=null,tab="side",focused="camera_height",wasPhysical=false;
+  let last=null,tab="side",focused="camera_height";
   const help={camera_height:"Camera height above flat ground (metres)",pitch:"Downward camera pitch (degrees)",horizontal_fov:"Effective horizontal field of view (degrees)",forward_offset:"Camera forward offset from axle (metres)",optical_y:"Optical centre as fraction of image height",wheel_track:"Distance between wheel centres (metres)",corridor_width:"Constant projected corridor width (metres)",turn_correction:"Experimental angular-rate scale",maximum_speed:"Estimated speed at unit logical wheel command (metres per second)",lookahead:"Prediction duration (seconds)",opacity:"Guide opacity (fraction)"};
   function element(tag,attrs,text){
     const e=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));if(text)e.textContent=text;diagram.append(e);return e;
@@ -64,19 +64,10 @@
   }
   function render(state){
     last=state;
-    const active=engine.value===JSON.stringify("physical_v1");
-    const note=$("v17CalNote"),notice=$("v17PhysicalProjectionNotice");
-    note.textContent=active?"Experimental physical preview only. Illustrative camera and wheel-speed calibration; never commands motors. Driving pages retain legacy geometry.":"Visual-only legacy guide. Manual values are editable; AI uses its existing fixed profile. Synthetic test inputs never command the vehicle.";
-    notice.hidden=!active;
-    for(const el of root.querySelectorAll("[data-cal-engine]"))el.hidden=el.dataset.calEngine!==(active?"physical_v1":"legacy");
-    guide.toggleAttribute("hidden",!active);diagram.toggleAttribute("hidden",!active);tabs.hidden=!active;
-    $("v17CalDiagram").toggleAttribute("hidden",active);
-    $("v17CalView").closest("label").hidden=active;
-    root.querySelector(".v17-calibration-legend").hidden=active;
-    if(!active){if(wasPhysical){$("v17CalDiagramTitle").textContent="Image geometry";$("v17CalFocus").textContent="Focus a calibration control to inspect its image-space effect.";}wasPhysical=false;return false;}
-    wasPhysical=true;
-    root.querySelectorAll("[data-cal-profile]").forEach(e=>e.style.display="none");
-    $("v17CalHighlight").setAttribute("hidden","");
+    const notice=$("v17PhysicalProjectionNotice");
+    notice.hidden=false;
+    for(const el of root.querySelectorAll('[data-cal-engine="physical_v1"]'))el.hidden=false;
+    diagram.removeAttribute("hidden");tabs.hidden=false;
     const p={schema_version:state.confirmed.manual_drive.physical_overlay.schema_version};
     for(const key of keys){const el=field(key);p[key]=el.value===""?NaN:Number(el.value);
       const slider=root.querySelector('[data-physical-slider="'+el.dataset.field+'"]');slider.disabled=state.locked;if(Number.isFinite(p[key]))slider.value=String(p[key]);}

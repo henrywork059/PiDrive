@@ -134,3 +134,5 @@ Continue PiDrive [workstream] from exact HEAD [SHA] on [branch/PR]. Verify live 
 - Owner capture feedback: fix CSS token specificity, neutral idle record / red confirmed recording, actual saved snapshot triggers 500ms teal checkmark pop and ring in both modes. No optimistic success, Classic unchanged. Source-only; browser and recording qualification outstanding. No merge/version change.
 
 - Owner requested removal of the separate prediction readiness textbox. Prediction notice visually hidden, explanation retained in tooltip and accessible status; no readiness or inference policy change. Browser verification outstanding.
+
+- Owner requested Physical V1-only calibration settings, explicit Save, and collapsible icon settings sidebar. Implemented settings UI with existing transaction/camera lifecycle; saved legacy keys and runtime driving renderer retained. Source-only; responsive, keyboard, persistence and regression gates unverified. No merge/version change or physical cutover.
