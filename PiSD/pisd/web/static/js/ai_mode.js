@@ -84,6 +84,7 @@
       if (element && element.textContent !== text) element.textContent = text;
     }
     updateV17AIControls(lastAIStatus);
+    window.PiSDV17DriveAuthority?.observe(status, offline);
   }
   async function pollOperatingReadiness() {
     // An active AI run already polls the full status every 250 ms.
@@ -1036,7 +1037,8 @@
     }
   }
 
-  async function stopFullManualDrive(reason = 'ai-manual-stop') {
+  let virtualNeutralReleasePending = false;
+  async function stopFullManualDrive(reason = 'ai-manual-stop', routineRelease = false) {
     manualLease.cancel();
     manualDriveDragging = false;
     manualDriveKeyboardSteering = 0;
@@ -1045,6 +1047,24 @@
     manualDriveKeyboardRightHeld = false;
     stopManualDriveKeyboardLoop();
     setManualDriveKnob(0, 0);
+    if (routineRelease && window.PiSDV17DriveAuthority?.hasVirtualAuthority()) {
+      virtualNeutralReleasePending = true;
+      try {
+        const data = await api('/api/control/manual', { method: 'POST', body: {
+          steering: 0, throttle: 0, safety_ack: true, enable_motor_output: true, source: 'v17-virtual-pad-release'
+        } });
+        const motor = data.motor;
+        if (data.ok === true && motor?.manual_lease_active === false &&
+            ['last_left','last_right','last_intended_left','last_intended_right'].every(k =>
+              typeof motor[k] === 'number' && Math.abs(motor[k]) <= 1e-6) &&
+            data.ai?.drive_output_enabled === false) {
+          renderAI(data.ai);
+          updateManualDriveStatus('Manual input released.', 'ready');
+          return;
+        }
+      } catch (err) { log('Virtual neutral release unconfirmed; requesting STOP.', err.payload || {}); }
+      finally { virtualNeutralReleasePending = false; }
+    }
     try {
       const data = await api('/api/control/stop', { method: 'POST', body: { reason, keep_ai_preview: true } });
       renderAI(data.ai || lastAIStatus || {});
@@ -1323,7 +1343,7 @@
     const label = action === 'drive' ? 'Start AI drive' : action === 'preview' ? 'Start AI preview' : 'Stop AI';
     if (els.v17AIPrimaryAction) {
       els.v17AIPrimaryAction.hidden = idle && !safeToStart;
-      els.v17AIPrimaryAction.disabled = (idle && (!safeToStart || (!authorized && !canRequest))) || transitionBlocksStart || Boolean(v17AIActionPending);
+      els.v17AIPrimaryAction.disabled = (idle && (!safeToStart || (!authorized && !canRequest) || virtualNeutralReleasePending)) || transitionBlocksStart || Boolean(v17AIActionPending);
       els.v17AIPrimaryAction.dataset.action = action;
       const visibleLabel = v17AIActionPending ? (v17AIActionPending === 'stop' ? 'Stopping AI…' : 'Starting AI…') : label;
       els.v17AIPrimaryAction.textContent = visibleLabel;
@@ -1724,7 +1744,7 @@
     }
     if (els.aiManualDrivePad) {
       els.aiManualDrivePad.addEventListener('pointerdown', (event) => {
-        if (!manualDrivePanelActive()) return;
+        if (!manualDrivePanelActive() || virtualNeutralReleasePending) return;
         if (document.body.dataset.pisdV17 === 'ai' && !fullManualOutputEnabled()) {
           event.preventDefault();
           setManualDriveKnob(0, 0);
@@ -1747,7 +1767,7 @@
       const manualRelease = (event) => {
         if (!manualDriveDragging) return;
         try { els.aiManualDrivePad.releasePointerCapture(event.pointerId); } catch (_err) {}
-        stopFullManualDrive('ai-manual-drag-release');
+        stopFullManualDrive('ai-manual-drag-release', event.type === 'pointerup');
       };
       els.aiManualDrivePad.addEventListener('pointerup', manualRelease);
       els.aiManualDrivePad.addEventListener('pointercancel', manualRelease);
@@ -1810,6 +1830,7 @@
         if (!event.repeat) saveAISnapshot();
         return;
       }
+      if (virtualNeutralReleasePending && isPanelDriveKey && key !== ' ') return;
       if (window.PiSDV17Transition && isPanelDriveKey && key !== ' ' && (!driveConfirmationEnabled() || event.repeat)) {
         if (!driveConfirmationEnabled() && !event.repeat && isManualDriveKey)
           void window.PiSDV17DriveAuthority?.request(event,lastReadinessStatus,readinessOffline);

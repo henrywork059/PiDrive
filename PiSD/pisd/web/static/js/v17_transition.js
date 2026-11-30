@@ -1,6 +1,7 @@
 /* V17 authority client: ephemeral server claim, sequenced commands,
  * token-scoped release, acknowledged neutral navigation/settings pause.
- * Never auto-arm, rearm, replay input, or infer physical motor feedback.
+ * Physical authorization is explicit; emulator-only neutral startup claims
+ * never replay input, rearm after STOP or infer physical motor feedback.
  */
 (function(root) {
   "use strict";
@@ -24,8 +25,9 @@
   function create({fetchImpl, disarm, status, navigate, fenced = false, onAuthorityLost = () => {}, motionDrainTimeoutMs = MOTION_DRAIN_TIMEOUT_MS}) {
     let locked = false, switching = false, uncertain = false, spaceStopInFlight = null;
     let token = null, seq = 0, generation = 0, transitionGeneration = 0, heartbeat = null, renewing = false;
+    let virtualAuthority = false;
     function clearAuthority() {
-      generation += 1; token = null; seq = 0;
+      generation += 1; token = null; seq = 0; virtualAuthority = false;
       if (heartbeat !== null) { clearInterval(heartbeat); heartbeat = null; }
     }
     function releaseClaim(previous) {
@@ -40,18 +42,19 @@
       onAuthorityLost(message);
       releaseClaim(previous);
     }
-    async function claim() {
+    async function claim({virtualReady = false} = {}) {
       if (locked || switching || token || spaceStopInFlight) return false;
       const stamp = ++generation;
       try {
         const response = await fetchImpl("/api/v17/authority/claim", {
           method: "POST", headers: {"Content-Type":"application/json"}, cache:"no-store",
-          body: JSON.stringify({safety_ack:true,enable_motor_output:true}),
+          body: JSON.stringify(virtualReady ? {virtual_ready:true} : {safety_ack:true,enable_motor_output:true}),
         });
         const data = await response.json();
         if (!response.ok || data.ok !== true || !/^[a-f0-9]{64}$/.test(data.authority_token)) return false;
         if (stamp !== generation || locked) { releaseClaim(data.authority_token); return false; }
-        token = data.authority_token; seq = 0;
+        if (virtualReady && data.virtual_ready !== true) { releaseClaim(data.authority_token); return false; }
+        token = data.authority_token; seq = 0; virtualAuthority = virtualReady;
         heartbeat = setInterval(async () => {
           if (!token || renewing) return;
           renewing = true;
@@ -246,7 +249,8 @@
       // Independent watchdog remains active if the browser cannot deliver it.
       loseAuthority("Authority released; verify backend motor state.");
     }
-    return {request, switchTo, pause, spaceStop, claim, abandon, clearAuthority, generation:()=>generation};
+    return {request, switchTo, pause, spaceStop, claim, abandon, clearAuthority, generation:()=>generation,
+      hasVirtualAuthority:()=>Boolean(token && virtualAuthority && !locked && !switching && !spaceStopInFlight)};
   }
   const exported = {create, neutralAck};
   if (typeof module !== "undefined" && module.exports) module.exports = exported;

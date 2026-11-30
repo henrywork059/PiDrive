@@ -175,9 +175,11 @@
       if (!status || status.app !== 'PiSD') throw new Error('invalid PiSD status');
       lastReadinessStatus = status;
       renderOperatingReadiness(status, false);
+      window.PiSDV17DriveAuthority?.observe(status, false);
       if (recordingGate.accept(recordingRead)) renderRecording(status.recording);
     } catch (error) {
       renderOperatingReadiness(lastReadinessStatus, true);
+      window.PiSDV17DriveAuthority?.observe(lastReadinessStatus, true);
       if (recordingGate.accept(recordingRead)) v17Capture?.unverified();
     } finally {
       readinessPollBusy = false;
@@ -1314,6 +1316,7 @@
         if (!event.repeat) captureFrame();
         return;
       }
+      if (neutralReleasePending) return;
       if (window.PiSDV17Transition && (!arm?.checked || event.repeat)) {
         if (!arm?.checked && !event.repeat) void window.PiSDV17DriveAuthority?.request(event,lastReadinessStatus,readinessOffline);
         return;
@@ -1355,13 +1358,35 @@
     });
   }
 
-  async function stopAll(target = 'stop') {
+  let neutralReleasePending = false;
+  async function stopAll(target = 'stop', routineRelease = false) {
     manualLease.cancel();
     dragging = false;
     keyboardThrottle = keyboardSteering = 0;
     keyboardLeftHeld = keyboardRightHeld = false;
     stopKeyboardSteeringLoop();
     setStoppedDriveState('stopped');
+    // Ordinary emulator pointer release is a sequenced zero manual command,
+    // not an emergency STOP. No new claim is made and no motion is replayed.
+    if (routineRelease && window.PiSDV17DriveAuthority?.hasVirtualAuthority()) {
+      neutralReleasePending = true;
+      try {
+        const { response, payload } = await api('POST', '/api/control/manual', {
+          steering: 0, throttle: 0, safety_ack: true, enable_motor_output: true, source: 'v17-virtual-pad-release'
+        }, target);
+        const motor = payload?.motor;
+        if (response.ok && payload.ok === true && motor?.manual_lease_active === false &&
+            ['last_left','last_right','last_intended_left','last_intended_right'].every(k =>
+              typeof motor[k] === 'number' && Math.abs(motor[k]) <= 1e-6) &&
+            payload?.ai?.drive_output_enabled === false) {
+          renderMotorSignalsFromApiResponse(payload, STOP_COMMAND, 'stopped');
+          return;
+        }
+      } catch (err) {
+        writeLog('Virtual neutral release unconfirmed; requesting STOP', {ok:false, message:String(err)});
+      } finally { neutralReleasePending = false; }
+      // Unknown/refused neutral always falls back to full STOP and revocation.
+    }
     try {
       const { payload } = await api('POST', '/api/control/stop', {}, target);
       if (payload?.ok === false) return; // STOP outcome is unconfirmed; retain error reference
@@ -1490,6 +1515,7 @@
   function bindPad() {
     if (!pad) return;
     pad.addEventListener('pointerdown', event => {
+      if (neutralReleasePending) return;
       if (!arm?.checked) {
         if (window.PiSDV17DriveAuthority) {
           event.preventDefault();
@@ -1508,7 +1534,7 @@
       if (!dragging) return;
       dragging = false;
       try { pad.releasePointerCapture(event.pointerId); } catch (_err) {}
-      stopAll('drive');
+      stopAll('drive', event.type === 'pointerup');
     }
     pad.addEventListener('pointerup', release);
     pad.addEventListener('pointercancel', release);

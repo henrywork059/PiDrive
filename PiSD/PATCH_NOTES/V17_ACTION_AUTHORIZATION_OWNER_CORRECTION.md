@@ -18,3 +18,7 @@ Remove the successful authority acknowledgement line beneath Manual/AI. Preserve
 ### Owner refinement: remove routine mode-selector messages
 
 Remove the status node from the mode selector. Suppress routine release, confirmed STOP and confirmed transition messages; keep actual refusal, lost/unknown feedback and pending/unconfirmed STOP visible in the existing readiness header. No changes to authority, input reset, STOP, lease or recovery logic. Code-only; not tested. Existing browser assertions targeting the former navigation status location need adaptation.
+
+### Owner correction: acquire emulator authority on mode entry
+
+Source cause: the first pointerdown only requested a claim, and ordinary pointer release revoked the claim through the emergency STOP endpoint. One initial neutral virtual claim now uses existing readiness observations after the camera is live. The server verifies the actual emulator runtime and motor adapter with hardware disabled; physical hardware still requires explicit consent. No motion or AI start on entry. Ordinary emulator pointerup submits a sequenced zero manual command, verifies neutral readback and no active manual lease/AI output, and preserves the session claim only on success; failure falls back to full STOP. Cancel, explicit STOP, visibility/blur, faults and navigation continue to revoke authority. No automatic reclaim after these events within the document. Code-only, untested; no merge/promotion. Existing checkbox and STOP-on-release probes require scoped adaptation without removing safety assertions.

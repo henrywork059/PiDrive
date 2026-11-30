@@ -378,15 +378,20 @@
     "Authority released; verify backend motor state.",
     "Space STOP confirmed; fresh acknowledgement required."
   ]);
+  // One initial emulator claim per mode document; no automatic recovery
+  // after STOP, loss of focus, faults, refusal or explicit input.
+  let startupAvailable = true;
   const transition = window.PiSDV17TransitionFactory.create({
     fetchImpl: (...args) => window.fetch(...args),
     fenced: true,
     onAuthorityLost: message => {
+      startupAvailable = false;
       if (arm) { arm.checked = false; arm.disabled = false; }
       window.dispatchEvent(new Event("pisd:v17-reset-input"));
       if (!routineAuthorityMessages.has(message)) showAuthorityWarning(message);
     },
     disarm: () => {
+      startupAvailable = false;
       if (arm) { arm.checked = false; arm.disabled = true; }
       window.dispatchEvent(new Event("pisd:v17-reset-input"));
       document.body.dataset.pisdV17Transition = "locked";
@@ -410,9 +415,8 @@
     showAuthorityWarning(guardedNavigationMessage);
     return true;
   }
-  // Automatic neutral readiness is not authority. Only trusted, deliberate
-  // input can request a lease. Preserve physical consent without a persistent
-  // checkbox; the emulator has no physical output and needs no safety dialog.
+  // Automatic neutral readiness is separate from physical authorization.
+  // The server independently verifies the isolated emulator-only claim.
   let claimPending = false;
   function canRequest(status, offline = false) {
     const ai = status?.ai_mode || status?.ai || {};
@@ -426,10 +430,12 @@
       status?.camera?.running === true && Number(status.camera.frame_seq) > 0 &&
       frame.dataset.previewMode === "live");
   }
-  window.PiSDV17DriveAuthority = {
-    canRequest,
-    async request(event, status, offline = false) {
-      if (event?.isTrusted !== true || event.repeat || !canRequest(status, offline)) return false;
+  function isEmulator(status) {
+    return status?.runtime_mode === "emulator" && status.hardware_requested === false &&
+      status.motor?.adapter === "emulator" && status.motor.hardware_enabled === false &&
+      status.motor.hardware_requested === false;
+  }
+  async function requestClaim(status, virtualReady) {
       if (arm.checked) return true;
       claimPending = true;
       try {
@@ -439,7 +445,7 @@
         arm.checked = false;
         arm.disabled = true;
         window.dispatchEvent(new Event("pisd:v17-reset-input"));
-        const granted = await transition.claim();
+        const granted = await transition.claim({virtualReady});
         if (["locked","pending","failed"].includes(document.body.dataset.pisdV17Transition)) return false;
         arm.disabled = false;
         arm.checked = granted;
@@ -453,16 +459,38 @@
         if (!arm.checked) window.dispatchEvent(new Event("pisd:v17-reset-input"));
       }
     }
+  window.PiSDV17DriveAuthority = {
+    canRequest,
+    hasVirtualAuthority: transition.hasVirtualAuthority,
+    observe(status, offline = false) {
+      if (!startupAvailable) return;
+      const ai = status?.ai_mode || status?.ai || {};
+      if (offline || status?.safety?.latched === true || ai.camera_frame_fault_latched === true) {
+        startupAvailable = false;
+        return;
+      }
+      if (!isEmulator(status) || !canRequest(status, offline)) return;
+      // No input or AI start is replayed. Only neutral lease acquisition.
+      startupAvailable = false;
+      void requestClaim(status, true);
+    },
+    async request(event, status, offline = false) {
+      if (event?.isTrusted !== true || event.repeat || !canRequest(status, offline)) return false;
+      startupAvailable = false;
+      return requestClaim(status, isEmulator(status));
+    }
   };
   window.addEventListener("pisd:space-stop", () => {
+    startupAvailable = false;
     transition.clearAuthority();
     if (arm) arm.checked = false;
     window.dispatchEvent(new Event("pisd:v17-reset-input"));
     showAuthorityWarning("STOP requested; confirm backend status.");
   });
-  window.addEventListener("pagehide", () => transition.abandon());
-  document.addEventListener("visibilitychange", () => { if (document.hidden) transition.abandon(); });
-  window.addEventListener("blur", () => transition.abandon());
+  const abandon = () => { startupAvailable = false; transition.abandon(); };
+  window.addEventListener("pagehide", abandon);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) abandon(); });
+  window.addEventListener("blur", abandon);
   for (const link of [...nav.querySelectorAll("a"), ...header.querySelectorAll("a.pisd-front-link")]) {
     for (const type of ["auxclick", "contextmenu", "dragstart"]) {
       link.addEventListener(type, blockAlternativeNavigation);

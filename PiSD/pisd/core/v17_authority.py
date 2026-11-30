@@ -77,10 +77,19 @@ class AuthorityFence:
             self.timer.daemon = True
             self.timer.start()
 
-    def claim(self, data):
+    def claim(self, data, *, virtual_runtime=False):
         with self.lock:
             self._expire_if_needed()
-            if data.get("safety_ack") is not True or data.get("enable_motor_output") is not True:
+            virtual_ready = data.get("virtual_ready") is True
+            if virtual_ready:
+                # This is a separate, server-verified emulator-only path.
+                # Never interpret automatic virtual readiness as physical consent.
+                motor_state = self.motor.status()
+                if (not virtual_runtime or motor_state.get("adapter") != "emulator"
+                        or motor_state.get("hardware_enabled") is not False
+                        or motor_state.get("hardware_requested") is not False):
+                    return {"ok": False, "message": "Automatic readiness is emulator-only."}, 403
+            elif data.get("safety_ack") is not True or data.get("enable_motor_output") is not True:
                 return {"ok": False, "message": "Explicit motor acknowledgement required."}, 403
             if self.token or self.busy:
                 return {"ok": False, "message": "Another operation owns driving authority."}, 409
@@ -104,7 +113,7 @@ class AuthorityFence:
             self.deadline = time.monotonic() + self.motor.manual_command_timeout_s
             self._watch(self.epoch)
             return {"ok": True, "authority_token": self.token, "epoch": self.epoch,
-                    "lease_timeout_s": self.motor.manual_command_timeout_s}, 200
+                    "lease_timeout_s": self.motor.manual_command_timeout_s, "virtual_ready": virtual_ready}, 200
 
     def renew(self, token):
         with self.lock:
@@ -160,7 +169,9 @@ def install_authority_fence(app, motor, ai):
         data = request.get_json(silent=True)
         if not isinstance(data,dict):
             return denied("JSON object required.",400)
-        result, status = fence.claim(data)
+        result, status = fence.claim(data, virtual_runtime=(
+            app.config.get("pisd_runtime_mode") == "emulator"
+            and app.config.get("pisd_emulator") is not None))
         return jsonify(result), status
 
     @app.post("/api/v17/authority/renew")

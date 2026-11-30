@@ -114,3 +114,5 @@ Continue PiDrive [workstream] from exact HEAD [SHA] on [branch/PR]. Verify live 
 - Follow-up owner refinement: suppress the successful authority acknowledgement line under the mode selector only; retain refusal and safety/transition feedback. Code-only, untested; no promotion or merge.
 
 - Follow-up UI refinement: routine release/confirmation messages suppressed; exceptional authority and STOP uncertainty feedback moved from the mode selector to the readiness header. Code-only, untested; existing browser status-location assertions need adaptation. No merge or promotion.
+
+- Follow-up: automatic one-shot neutral emulator claim on ready mode entry, server-verified virtual runtime, ordinary virtual pointer release uses sequenced neutral command with STOP fallback, no automatic physical consent or recovery after STOP/fault. Code-only and unqualified. D04 remains PARTIAL/UNVERIFIED; regression and visual review outstanding.
