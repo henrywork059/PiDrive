@@ -14,6 +14,26 @@
   const img=$("v17CalImage"), idle=$("v17CalIdle"), live=$("v17CalLive"), close=$("v17CalFreeze");
   const steer=$("v17CalSteering"), throttle=$("v17CalThrottle");
   const cameraStatus=$("v17CalCameraStatus");
+  const side=root.querySelector(".v17-calibration-side"),diagramPanel=root.querySelector(".v17-calibration-diagram"),savePanel=$("v17OverlaySaveHome");
+  let layoutFrame=0;
+  function measureWorkspace(){
+    layoutFrame=0;
+    if(!current.active||!side.getClientRects().length)return;
+    const viewport=window.visualViewport?.height||window.innerHeight;
+    const headerHeight=header?.getBoundingClientRect().height||0;
+    const available=Math.floor(viewport-headerHeight-20);
+    const fixed=diagramPanel.getBoundingClientRect().height+savePanel.getBoundingClientRect().height+12;
+    // Keep a usable controls region; if insufficient, let the page scroll.
+    side.dataset.bounded=String(available>=fixed+136);
+    side.style.setProperty("--v17-calibration-available",Math.max(0,available)+"px");
+  }
+  function queueWorkspace(){if(!layoutFrame)layoutFrame=requestAnimationFrame(measureWorkspace);}
+  if(typeof ResizeObserver==="function"){
+    const observer=new ResizeObserver(queueWorkspace);
+    for(const el of [header,diagramPanel,savePanel])if(el)observer.observe(el);
+  }
+  window.addEventListener("resize",queueWorkspace);
+  window.visualViewport?.addEventListener("resize",queueWorkspace);
   let current={}, generation=0, streaming=false, starting=false, startupTimer=null;
   function previewStatus(message,tone="neutral"){cameraStatus.textContent=message;cameraStatus.dataset.tone=tone;}
   function previewButtons(){live.hidden=streaming||starting;close.hidden=!(streaming||starting);live.disabled=!!current.locked||streaming||starting;close.disabled=!(streaming||starting);}
@@ -54,6 +74,7 @@
   function redraw(){
     if(!current.active||!current.confirmed)return;
     window.PiSDPhysicalCalibration?.render(current);
+    queueWorkspace();
   }
   // Show guide is a persisted draft field; v17_settings owns its input
   // handler and redraw. The grid and simulation inputs remain preview-only.

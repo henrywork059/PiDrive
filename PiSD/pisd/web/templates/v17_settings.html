@@ -59,14 +59,14 @@
     <section data-settings-category="{{ category }}" class="st-card" {% if not loop.first %}hidden{% endif %}>
       {% if category != 'Overlays' %}<h2>{{ category }}</h2>{% endif %}
       {% if category == 'Overlays' %}
-      <div class="v17-overlay-heading"><span id="v17CalNote" class="v17-calibration-note" title="Illustrative physical calibration, not measured geometry or collision avoidance. Driving pages retain the existing renderer pending physical qualification.">Physical V1 · Experimental · Simulation only</span></div>
+      <div class="v17-overlay-heading"><span id="v17CalNote" class="v17-calibration-note" title="Flat-ground illustration, not measured geometry or collision avoidance.">Physical V1 · Calibration only</span><span class="v17-calibration-runtime-note">Driving uses the existing guide until physical qualification.</span></div>
       <div class="v17-calibration-layout" id="v17Calibration">
         <div class="v17-calibration-preview">
           <div class="v17-preview-panel">
           <div class="v17-panel-heading"><h3>Live preview</h3><span id="v17CalCameraStatus" role="status" data-tone="neutral">Preview idle</span></div>
           <div class="v17-calibration-actions" role="group" aria-label="Calibration preview">
-            <button id="v17CalLive" type="button">Open preview</button>
-            <button id="v17CalFreeze" type="button" disabled hidden>Close preview</button>
+            <button id="v17CalLive" type="button" title="Open camera preview after confirming neutral output">Open preview</button>
+            <button id="v17CalFreeze" type="button" title="Close preview without stopping the shared camera or recording" disabled hidden>Close preview</button>
             <label class="v17-toggle" title="Show the draft corridor now. Save settings to persist manual driving guide visibility."><input id="v17CalShow" type="checkbox" data-field="manual_drive.overlay.enabled" data-kind="bool" disabled> Show guide</label>
             <label class="v17-perspective-grid-toggle v17-toggle" title="Projected flat-ground reference grid; 0.5 metre spacing. Amber cross marks the calculated forward vanishing point."><input id="v17CalGrid" type="checkbox" checked> Perspective grid</label>
           </div>
@@ -79,9 +79,10 @@
             </svg>
           </div>
           <div class="v17-preview-meta"><p id="v17PhysicalProjectionNotice" role="status" hidden></p><span id="v17CalGeometryStatus" title="Estimated logical wheel speeds, not measured.">Waiting for settings</span></div>
+          <div id="v17GridLegend" class="v17-grid-legend" hidden><span><i data-swatch="grid"></i>Grid</span><span><i data-swatch="horizon"></i>Horizon / vanishing point</span><span id="v17CorridorLegend"><i data-swatch="corridor"></i>Corridor</span></div>
           </div>
           <div class="v17-simulation-panel">
-            <div class="v17-panel-heading"><h3>Simulation inputs</h3><button id="v17CalZero" type="button" title="Set both simulated commands to zero">Reset inputs</button></div>
+            <div class="v17-panel-heading"><h3 title="Local simulated inputs only; never commands the vehicle">Simulation inputs</h3><button id="v17CalZero" type="button" title="Set both simulated commands to zero">Reset inputs</button></div>
             <div class="v17-calibration-tests">
               <label><span>Steering</span><input id="v17CalSteering" type="range" min="-1" max="1" step="0.05" value="0"><output id="v17CalSteeringOut">0.00</output></label>
               <label><span>Throttle</span><input id="v17CalThrottle" type="range" min="-1" max="1" step="0.05" value="0.4"><output id="v17CalThrottleOut">0.40</output></label>
@@ -102,7 +103,7 @@
             <p id="v17CalFocus" class="v17-parameter-help">Select a parameter to inspect its effect.</p>
           </div>
           <div class="v17-calibration-controls" tabindex="0" role="region" aria-label="Physical V1 calibration controls">
-            <div class="v17-panel-heading"><h3>Calibration</h3></div>
+            <div class="v17-panel-heading"><h3>Calibration</h3><span id="v17ParamDirtyCount" class="v17-parameter-help"></span></div>
             {% for group, keys in [('Camera',['camera_height','pitch','horizontal_fov','forward_offset']),('Vehicle',['wheel_track','corridor_width']),('Prediction',['maximum_speed','lookahead','opacity']),('Advanced calibration',['optical_y','turn_correction'])] %}
             <details class="v17-parameter-group" {% if group != 'Advanced calibration' %}open{% else %}data-advanced="true"{% endif %}>
               <summary>{{ group }}</summary>

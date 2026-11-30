@@ -315,3 +315,35 @@ body.v17-settings-page #v17CalFocus {margin:4px 2px 0;min-height:0}
   body.v17-settings-page #v17PhysicalDiagram {--v17-diagram-height:clamp(92px,22dvh,132px)}
   body.v17-settings-page .v17-overlay-save {position:static}
 }
+
+/* Integrated calibration refinement: actual viewport budget, clear state,
+   consistent guide visibility and a less crowded technical workspace. */
+body.v17-settings-page .v17-overlay-heading {margin-bottom:6px;gap:5px 12px}
+body.v17-settings-page .v17-calibration-runtime-note {color:var(--st-muted);font-size:.73rem}
+body.v17-settings-page .v17-grid-legend {display:flex;flex-wrap:wrap;gap:4px 12px;font-size:.72rem;color:var(--st-muted);padding-top:5px}
+body.v17-settings-page .v17-grid-legend span {display:inline-flex;align-items:center;gap:5px}
+body.v17-settings-page .v17-grid-legend i {display:inline-block;width:14px;border-top:2px solid #89939f}
+body.v17-settings-page .v17-grid-legend [data-swatch="horizon"] {border-color:#ffbd57;border-top-style:dashed}
+body.v17-settings-page .v17-grid-legend [data-swatch="corridor"] {border-color:#57ffed}
+body.v17-settings-page .v17-parameter-row[data-changed="true"] {box-shadow:inset 2px 0 0 var(--st-accent)}
+body.v17-settings-page .v17-parameter-row[data-invalid="true"] input[type="number"] {border-color:var(--v17-settings-error)!important}
+body.v17-settings-page .v17-calibration-side {position:static;max-height:none;grid-template-rows:auto auto auto;min-height:0;gap:6px}
+body.v17-settings-page .v17-calibration-controls {min-height:0;max-height:none;overflow:visible}
+body.v17-settings-page .v17-calibration-side[data-bounded="true"] {
+  position:sticky;top:calc(var(--v17-settings-header-height,58px) + 8px);
+  grid-template-rows:auto minmax(136px,1fr) auto;
+  max-height:var(--v17-calibration-available);
+}
+body.v17-settings-page .v17-calibration-side[data-bounded="true"] .v17-calibration-controls {
+  overflow:auto;overscroll-behavior:auto;scrollbar-gutter:stable;scroll-padding:8px;
+}
+body.v17-settings-page .v17-overlay-save {position:static;padding:0}
+body.v17-settings-page .v17-calibration-side:not([data-bounded="true"]) .v17-overlay-save {position:sticky;bottom:0}
+body.v17-settings-page #v17PhysicalDiagram {--v17-diagram-height:clamp(112px,22dvh,200px)}
+body.v17-settings-page .v17-calibration-side .v17-diagram-metrics {gap:3px 9px;font-size:.72rem}
+body.v17-settings-page .v17-calibration-side .v17-parameter-help {font-size:.72rem}
+body.v17-settings-page #v17PhysicalTabs button {min-width:0;min-height:44px!important}
+body.v17-settings-page #v17PhysicalTabs button:focus-visible {outline-offset:-3px!important}
+body.v17-settings-page .v17-calibration-preview {align-self:start}
+@media(max-height:559px){body.v17-settings-page #v17PhysicalDiagram{--v17-diagram-height:clamp(88px,20dvh,120px)}}
+@media(max-width:520px){body.v17-settings-page .v17-grid-legend{gap:4px 8px}body.v17-settings-page .v17-calibration-actions{gap:4px}}

@@ -48,6 +48,12 @@
   function render(){
     const count=Object.keys(changes(category)).length, other=Object.keys(changes()).length-count;
     $("v17DraftCount").textContent=(count?count+" unsaved": "No changes")+(other?" · "+other+" in other categories":"");
+    const overlayDraft=changes("Overlays"),overlayCount=Object.keys(overlayDraft).length;
+    $("v17ParamDirtyCount").textContent=overlayCount?overlayCount+" changed":"";
+    for(const el of inputs.filter(e=>categoryOf(e)==="Overlays")){
+      const changed=Object.prototype.hasOwnProperty.call(overlayDraft,el.dataset.field);
+      const row=el.closest(".v17-parameter-row");if(row)row.dataset.changed=String(changed);
+    }
     for(const e of document.querySelectorAll("[data-category]"))e.disabled=busy;
     $("v17Apply").disabled=busy||uncertain||!confirmed||!count;
     $("v17Discard").disabled=busy||!confirmed||!count;
@@ -154,7 +160,7 @@
     selectCategory(e.dataset.category);
     if(!hovered){pinned=false;showSidebar();}
   }));
-  inputs.forEach(e=>e.addEventListener("input",()=>{clearSaveEffect();render();}));
+  inputs.forEach(e=>e.addEventListener("input",()=>{clearSaveEffect();if($("v17SettingsStatus").dataset.tone==="good"&&$("v17SettingsStatus").textContent===category+" saved.")status("Unsaved changes");render();}));
   $("v17Apply").onclick=apply;$("v17Reload").onclick=load;
   $("v17Discard").onclick=()=>{if(confirmed&&!busy){inputs.filter(e=>categoryOf(e)===category).forEach(e=>fill(e,get(confirmed,e.dataset.field)));clearSaveEffect();render();status("Changes discarded.");}};
   $("v17Reset").onclick=()=>{if(defaults){document.querySelectorAll("[data-settings-category]").forEach(section=>{

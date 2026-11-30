@@ -24,7 +24,7 @@
     const cx=(minX+maxX)/2,cy=(minY+maxY)/2;
     return q=>[160+(q[0]-cx)*scale,72+(q[1]-cy)*scale];
   }
-  function drawDiagram(g,p){
+  function drawDiagram(g,p,enabled){
     diagram.replaceChildren();
     const metrics=$("v17DiagramMetrics");
     metrics.replaceChildren();
@@ -42,7 +42,7 @@
     diagram.style.aspectRatio=String(ratio);
     diagram.style.setProperty("--v17-diagram-ratio",String(ratio));
     diagram.dataset.diagramView=tab;
-    if(!g.ok){label(16,72,"Unsupported preview");return;}
+    if(!g.ok){label(16,72,"Calibration unavailable");return;}
     const segment=(a,b,role,highlight=false)=>{
       const e=line(a,b,highlight);e.setAttribute("data-role",role);return e;
     };
@@ -57,7 +57,7 @@
       segment([0,cy],[100,cy],"optical_reference",focused==="optical_y");
       segment([48,cy],[52,cy],"optical_reference",true);
       segment([50,Math.max(0,cy-2)],[50,Math.min(100,cy+2)],"optical_reference",true);
-      for(const [k,d] of Object.entries(G.paths(g)))element("path",{d,"data-role":k==="surface"?"corridor":k,"data-highlight":k==="center"});
+      if(enabled&&p.opacity>0)for(const [k,d] of Object.entries(G.paths(g)))element("path",{d,"data-role":k==="surface"?"corridor":k,"data-highlight":k==="center",opacity:p.opacity});
       metric("Optical centre",cy.toFixed(1)+"%");
       metric("Horizon",y.toFixed(1)+"%"+(y<0||y>100?" · off frame":""));
     }else if(tab==="side"){
@@ -68,7 +68,7 @@
       const length=Math.max(.18,p.camera_height*1.65,Math.abs(p.forward_offset)*.55);
       const ray=ang=>[cam[0]+length*Math.cos(ang),cam[1]+length*Math.sin(ang)];
       const upper=ray(a-top),axis=ray(a),lower=ray(a+bottom);
-      const points=[axle,base,cam,upper,axis,lower];
+      const points=[axle,base,cam,upper,axis,lower,ray(0)];
       const extent=Math.max(.08,Math.max(...points.map(q=>q[0]))-Math.min(...points.map(q=>q[0])));
       const groundA=[Math.min(...points.map(q=>q[0]))-extent*.08,0],groundB=[Math.max(...points.map(q=>q[0]))+extent*.08,0];
       const xy=fitPoints([...points,groundA,groundB]),c=xy(cam),b=xy(base),ax=xy(axle);
@@ -120,7 +120,7 @@
   for(const b of tabs.querySelectorAll("button"))b.onclick=()=>selectTab(b.dataset.physicalTab);
   for(const key of keys){
     const el=field(key),slider=root.querySelector('[data-physical-slider="'+el.dataset.field+'"]');
-    el.title=help[key];el.setAttribute("aria-description",help[key]);slider.title=help[key];
+    el.title=help[key];el.setAttribute("aria-description",help[key]);slider.title=help[key];slider.setAttribute("aria-description",help[key]);
     const focus=()=>{focused=key;$("v17CalFocus").textContent=help[key];root.querySelectorAll(".v17-parameter-row").forEach(row=>row.dataset.focused=String(row.contains(el)));selectTab(["camera_height","pitch","forward_offset"].includes(key)?"side":key==="optical_y"||key==="opacity"?"image":"top");};
     el.addEventListener("focus",focus);slider.addEventListener("focus",focus);
     slider.addEventListener("input",()=>{el.value=slider.value;el.dispatchEvent(new Event("input",{bubbles:true}));});
@@ -133,8 +133,14 @@
     diagram.removeAttribute("hidden");tabs.hidden=false;
     const p={schema_version:state.confirmed.manual_drive.physical_overlay.schema_version};
     for(const key of keys){const el=field(key);p[key]=el.value===""?NaN:Number(el.value);
-      const slider=root.querySelector('[data-physical-slider="'+el.dataset.field+'"]');slider.disabled=state.locked;if(Number.isFinite(p[key]))slider.value=String(p[key]);}
-    const img=$("v17CalImage"),w=img.naturalWidth||state.confirmed.camera.width,h=img.naturalHeight||state.confirmed.camera.height;
+      const slider=root.querySelector('[data-physical-slider="'+el.dataset.field+'"]');slider.disabled=state.locked;if(Number.isFinite(p[key]))slider.value=String(p[key]);
+      const invalid=!Number.isFinite(p[key])||p[key]<G.limits[key][0]||p[key]>G.limits[key][1];
+      el.setAttribute("aria-invalid",String(invalid));el.closest(".v17-parameter-row").dataset.invalid=String(invalid);
+    }
+    const img=$("v17CalImage"),decoded=!img.hidden&&img.naturalWidth>0&&img.naturalHeight>0;
+    const w=decoded?img.naturalWidth:state.confirmed.camera.width,h=decoded?img.naturalHeight:state.confirmed.camera.height;
+    // The idle drawing must use the same coordinate rectangle as the grid.
+    if(Number.isFinite(w)&&Number.isFinite(h)&&w>0&&h>0)$("v17CalIdle").style.aspectRatio=w+" / "+h;
     const s=Number($("v17CalSteering").value),t=Number($("v17CalThrottle").value);
     $("v17CalSteeringOut").textContent=s.toFixed(2);$("v17CalThrottleOut").textContent=t.toFixed(2);
     const g=G.geometry(p,w,h,s,t,state.confirmed.motor,state.confirmed.camera);
@@ -145,19 +151,26 @@
       const d=lattice?.[el.dataset.grid]||"";
       if(el.getAttribute("d")!==d)el.setAttribute("d",d);
     }
+    const gridLegend=$("v17GridLegend");
+    gridLegend.hidden=!g.ok||!gridToggle.checked;
+    gridLegend.querySelector('[data-swatch="horizon"]').parentElement.hidden=!lattice?.visible;
     gridToggle.title=!g.ok?"Perspective grid unavailable: "+g.reason:lattice&&!lattice.visible?"Calculated vanishing point outside the image. Visible ground grid is clipped to the frame.":"Projected flat-ground reference grid; 0.5 metre spacing. Amber cross marks the calculated forward vanishing point.";
     for(const el of guide.querySelectorAll("path")){el.setAttribute("d",paths[el.dataset.physical]);el.style.opacity=String(el.dataset.physical==="surface"?p.opacity*.18:p.opacity);}
     const enabled=$("v17CalShow").checked;
-    guide.toggleAttribute("hidden",!g.ok||!enabled);
-    const message=!g.ok?g.reason:!enabled||p.opacity===0?"Guide hidden.":
-      ["reverse","stationary","pivot"].includes(g.state)?"Forward guide hidden: "+g.state+".":
-      !paths.center?(paths.left||paths.right||paths.surface?"Centreline outside image; clipped corridor fragment only.":"Projected guide outside visible image."):
-      g.state==="center_only"?"Centreline only: corridor unsupported for this turn.":"Projected corridor visible; illustrative geometry only.";
+    const corridorVisible=g.ok&&enabled&&p.opacity>0&&Boolean(paths.center||paths.left||paths.right||paths.surface);
+    guide.toggleAttribute("hidden",!corridorVisible);
+    $("v17CorridorLegend").hidden=!corridorVisible;
+    const message=!g.ok?g.reason:!enabled||p.opacity===0?"Guide hidden":
+      ["reverse","stationary","pivot"].includes(g.state)?"Forward guide hidden · "+g.state:
+      !paths.center?(corridorVisible?"Clipped corridor":"Guide outside image"):
+      g.state==="center_only"?"Centreline only":g.truncated?"Path limited to 90°":"";
     if(notice.textContent!==message)notice.textContent=message;
+    notice.hidden=!message;
     notice.dataset.tone=!g.ok?"error":g.truncated||g.state==="center_only"?"warning":"neutral";
     $("v17CalDiagramTitle").textContent=tab[0].toUpperCase()+tab.slice(1)+" geometry";
-    drawDiagram(g,p);
-    $("v17CalGeometryStatus").textContent=g.ok?(img.naturalWidth?"Live frame ":"Configured frame ")+w+" × "+h+(g.truncated?" · 90° preview limit":""):"";
+    drawDiagram(g,p,enabled);
+    $("v17CalGeometryStatus").textContent=g.ok?(decoded?"Live ":"Configured ")+w+" × "+h:"";
+    $("v17CalGeometryStatus").hidden=!g.ok;
     $("v17CalGeometryStatus").title="Estimated logical wheel speeds, not measured.";
     return true;
   }
