@@ -20,6 +20,66 @@
   // the sole owner of pointer, keyboard, capture and API events.
   stage.append(frame);
   frame.querySelector(".mdrv-drive-overlay")?.setAttribute("aria-live", "off");
+  const physicalCandidate=document.body.dataset.v17PhysicalCandidate==="true";
+  const physicalNotice=document.createElement("span");
+  physicalNotice.className="v17-physical-candidate-status";
+  physicalNotice.setAttribute("role","status");
+  function physicalMessage(reason){
+    const message="Experimental Physical V1 · "+reason;
+    if(physicalNotice.textContent!==message)physicalNotice.textContent=message;
+  }
+  const emptyGeometry={surfacePath:"",leftPath:"",rightPath:"",centerPath:"",visible:false,ok:false,movingReverse:false,opacity:0,reason:"Physical V1 unavailable"};
+  function project(command,status,fixed,motor){
+    if(physicalCandidate)return window.PiSDV17PhysicalDriving?.project(status,image,command)||emptyGeometry;
+    return window.PiSDOverlayGeometry.roadGuideGeometry({...command,settings:fixed,defaults:fixed,motorSettings:motor});
+  }
+  if(physicalCandidate){
+    physicalMessage("Waiting for fresh camera and command");
+    const prefix=manual?"mdrv":"ai";
+    byId(prefix+"OverlayPathSvg")?.setAttribute("visibility","hidden");
+    for(const id of ["OverlayStartPoint","OverlayEndpoint"])byId(prefix+id)?.setAttribute("visibility","hidden");
+  }
+  if(physicalCandidate&&manual){
+    const svg=byId("mdrvOverlayPathSvg");
+    const paths={surfacePath:byId("mdrvOverlaySurface"),leftPath:byId("mdrvOverlayPathWide"),rightPath:byId("mdrvOverlayPathGuide"),centerPath:byId("mdrvOverlayPath")};
+    let last=null,offline=true,stopBarrier=false;
+    function clear(){
+      svg?.setAttribute("visibility","hidden");
+      for(const p of Object.values(paths))p?.setAttribute("d","");
+    }
+    function render(){
+      const command=last?.motor?.last_command;
+      if(offline||stopBarrier||document.hidden||frame.dataset.previewMode!=="live"||
+         ["stale","camera-off","idle"].includes(frame.dataset.previewState)){
+        clear();return;
+      }
+      const g=project(command,last);
+      physicalMessage(g.reason);
+      if(!g.visible){clear();return;}
+      for(const [key,p] of Object.entries(paths))if(p){
+        p.setAttribute("d",g[key]);p.style.opacity=String(key==="surfacePath"?g.opacity*.25:g.opacity);
+        p.style.strokeDasharray="none";
+      }
+      svg?.removeAttribute("visibility");
+    }
+    window.PiSDV17PhysicalManual={observe(status,lost){
+      const c=status?.motor?.last_command;
+      if(stopBarrier){
+        if(lost||!window.PiSDV17PhysicalDriving?.valid(c)||Math.abs(c.steering)>.001||Math.abs(c.throttle)>.001){clear();return;}
+        stopBarrier=false;
+      }
+      last=status;offline=lost;render();
+    }};
+    const stop=()=>{stopBarrier=true;offline=true;clear();physicalMessage("Waiting for confirmed neutral status");};
+    for(const event of ["pagehide","blur","pisd:space-stop","pisd:v17-reset-input"])window.addEventListener(event,stop);
+    document.addEventListener("visibilitychange",()=>{if(document.hidden)stop();});
+    byId("mdrvStopTop")?.addEventListener("click",stop);
+    const observer=new MutationObserver(render);
+    observer.observe(frame,{attributes:true,attributeFilter:["data-preview-mode","data-preview-state"]});
+    image.addEventListener("load",render);
+    window.addEventListener("pagehide",()=>observer.disconnect());
+    window.addEventListener("pageshow",e=>{if(e.persisted)observer.observe(frame,{attributes:true,attributeFilter:["data-preview-mode","data-preview-state"]});});
+  }
   const readiness = document.createElement("div");
   readiness.className = "v17-readiness";
   readiness.setAttribute("role", "status");
@@ -65,7 +125,7 @@
     frame.querySelector(".mdrv-drive-overlay").after(svg);
     const notice=document.createElement("span");notice.className="v17-manual-prediction-status";
     notice.setAttribute("role","status");notice.hidden=true;
-    let generation=0,nextTimer=null,requestTimer=null,expiryTimer=null,latestMotor={},online=false,controller=null;
+    let generation=0,nextTimer=null,requestTimer=null,expiryTimer=null,latestMotor={},latestStatus=null,online=false,controller=null;
     let active=false,epoch=null,modelId=null,lastSeq=0,interval=500,ready=false,guideVisible=true,movingReverse=false;
     function message(value){if(notice.textContent!==value)notice.textContent=value;notice.hidden=!value;}
     function clear(reason=""){
@@ -76,11 +136,11 @@
     }
     window.PiSDV17ManualPrediction={setVisible(value){
       guideVisible=Boolean(value);
-      const hasPath=Boolean(svg.querySelector("path")?.getAttribute("d"));
+      const hasPath=[...svg.querySelectorAll("path")].some(p=>Boolean(p.getAttribute("d")));
       svg.toggleAttribute("hidden",!active||!guideVisible||!hasPath||movingReverse);
     },observe(status,offline){
       const ai=status?.ai_mode||{};
-      latestMotor=status?.motor||{};online=!offline;
+      latestMotor=status?.motor||{};latestStatus=status;online=!offline;
       const newEpoch=Number.isInteger(ai.manual_visual_epoch)?ai.manual_visual_epoch:null;
       const nextModel=ai.model_id||null;
       ready=online&&status?.camera?.running===true&&ai.model_ready===true&&
@@ -106,12 +166,16 @@
         }
         clearTimeout(requestTimer);controller=null;lastSeq=data.source_frame_seq;
         const fixed={path_length_scale:1,curve_strength:3.35,opacity:.94,path_width_scale:.34,turn_rate_visual_scale:2.2};
-        const g=window.PiSDOverlayGeometry.roadGuideGeometry({...raw,settings:fixed,defaults:fixed,motorSettings:latestMotor});
+        const g=project(raw,latestStatus,fixed,latestMotor);
         movingReverse=g.movingReverse===true;
-        for(const p of svg.querySelectorAll("path"))p.setAttribute("d",g[p.dataset.part]);
-        svg.toggleAttribute("hidden",!guideVisible||movingReverse);
+        for(const p of svg.querySelectorAll("path")){
+          p.setAttribute("d",g[p.dataset.part]);
+          if(physicalCandidate)p.style.opacity=String(g.opacity);
+        }
+        svg.toggleAttribute("hidden",!guideVisible||movingReverse||(physicalCandidate&&!g.visible));
         predict.dataset.v17ManualPrediction="shown";
-        message(g.movingReverse?"AI prediction: reverse guide hidden.":"AI prediction (raw model, not motor command).");
+        message(physicalCandidate?"AI prediction (raw model, not motor command): "+g.reason:
+          g.movingReverse?"AI prediction: reverse guide hidden.":"AI prediction (raw model, not motor command).");
         clearTimeout(expiryTimer);expiryTimer=setTimeout(()=>clear("Prediction expired; enable again explicitly."),1500);
         // Schedule only after completion. At most 2 requests/sec, also
         // respect a lower configured AI rate. No catch-up or retry bursts.
@@ -182,17 +246,22 @@
       frame.dataset.overlayMotion=valid(command)&&command.throttle>=.02?"forward":valid(command)&&command.throttle<-.02?"reverse":"stopped";
       label(!valid(command)?"Command unavailable":command.throttle<-.02?"Actual reverse guide hidden":command.throttle>=.02?"Confirmed command, not measured motion":"Actual command neutral",
         !valid(command)?"—":command.throttle<-.02?"REV":command.throttle>=.02?"FWD":"STOPPED");
-      if(valid(command)&&command.throttle>=.02&&window.PiSDOverlayGeometry){
-        const g=window.PiSDOverlayGeometry.roadGuideGeometry({...command,settings:fixed,defaults:fixed,motorSettings:last.motor});
-        for(const [k,p] of Object.entries(paths))if(p){p.setAttribute("d",g[k]);p.style.opacity=k==="surfacePath"?".25":".94";p.style.strokeDasharray="none";}
-        for(const [id,point] of [["aiOverlayStartPoint",g.start],["aiOverlayEndpoint",g.end]]){const e=byId(id);if(e){e.setAttribute("cx",point.x);e.setAttribute("cy",point.y);}}
-        actual?.removeAttribute("visibility");
+      if(valid(command)&&command.throttle>=.02&&(physicalCandidate||window.PiSDOverlayGeometry)){
+        const g=project(command,last,fixed,last.motor);
+        for(const [k,p] of Object.entries(paths))if(p){p.setAttribute("d",g[k]);p.style.opacity=physicalCandidate?String(k==="surfacePath"?g.opacity*.25:g.opacity):k==="surfacePath"?".25":".94";p.style.strokeDasharray="none";}
+        if(!physicalCandidate)for(const [id,point] of [["aiOverlayStartPoint",g.start],["aiOverlayEndpoint",g.end]]){const e=byId(id);if(e){e.setAttribute("cx",point.x);e.setAttribute("cy",point.y);}}
+        if(physicalCandidate){physicalMessage(g.reason);actual?.setAttribute("visibility",g.visible?"visible":"hidden");}
+        else actual?.removeAttribute("visibility");
       }else actual?.setAttribute("visibility","hidden");
       const fresh=ai.running===true&&ai.model_ready===true&&Boolean(ai.last_prediction_at_utc)&&typeof ai.camera_frame_age_s==="number"&&ai.camera_frame_age_s<=ai.camera_frame_timeout_s&&!ai.camera_frame_fault_latched;
       if(!showRaw||!fresh||!valid(raw)||raw.throttle<-.02){rawGuide.setAttribute("hidden","");return;}
-      const g=window.PiSDOverlayGeometry.roadGuideGeometry({...raw,settings:fixed,defaults:fixed,motorSettings:last.motor});
-      for(const p of rawGuide.querySelectorAll("path"))p.setAttribute("d",g[p.dataset.part]);
-      rawGuide.removeAttribute("hidden");
+      const g=project(raw,last,fixed,last.motor);
+      for(const p of rawGuide.querySelectorAll("path")){
+        p.setAttribute("d",g[p.dataset.part]);
+        if(physicalCandidate)p.style.opacity=String(g.opacity);
+      }
+      if(physicalCandidate){physicalMessage("AI prediction: "+g.reason);rawGuide.toggleAttribute("hidden",!g.visible);}
+      else rawGuide.removeAttribute("hidden");
     }
     window.PiSDV17AIDualGuide={observe(status,lost){
       const ai=status?.ai_mode||status?.ai||{},cmd=status?.motor?.last_command;
@@ -264,6 +333,7 @@
     };
     const steer = makeValue("S"), throttle = makeValue("T");
     dock.append(buttons,readout);
+    if(physicalCandidate)dock.append(physicalNotice);
     if(captureStatus){
       captureStatus.classList.add("v17-capture-status");
       captureStatus.setAttribute("role","status");

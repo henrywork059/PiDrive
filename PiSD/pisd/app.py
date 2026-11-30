@@ -306,9 +306,15 @@ def create_app(
         mode = request.args.get("mode", "manual")
         if mode not in ("manual", "ai"):
             return "Unknown driving mode.", 400
+        # Isolated single-engine software candidate; never enabled on a physical
+        # or basic simulation runtime. Existing production behavior is unchanged.
+        physical_candidate = request.args.get("overlay") == "physical_v1"
+        if physical_candidate and (hardware_enabled or emulator is None):
+            return "Physical overlay candidate is available only in the isolated emulator.", 403
         return render_template(
             "v17_cockpit.html",
             v17_mode=mode,
+            v17_physical_candidate=physical_candidate,
             initial_status=build_status(),
         )
 
