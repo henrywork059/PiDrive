@@ -126,3 +126,5 @@ Continue PiDrive [workstream] from exact HEAD [SHA] on [branch/PR]. Verify live 
 - Owner camera-size refinement: maximize uncropped V17 live image against real stage dimensions instead of fixed large bottom reservation, with responsive top control band and existing capture-placement logic. CSS-only, untested; desktop/mobile/iframe geometry and overlap remain unverified.
 
 - Owner recording-timer update: existing backend elapsed_seconds drives upper-right camera indicator in both modes; hide confirmed off, keep pending/fault states, bound local display interpolation without new requests. Code-only, untested; real recording, reload/mode-switch, responsive position and fault checks outstanding. No merge or promotion.
+
+- Owner selected Graphite color/state refinement and expressive animation. Shared V17-only CSS, actual pending state attributes for capture and AI predict-once, fixed targets and immediate STOP/joystick. No merge, version allocation or promotion. Source-only; browser/contrast/focus/motion/accessibility qualification remains unverified.

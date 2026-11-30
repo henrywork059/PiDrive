@@ -1530,6 +1530,10 @@
   }
 
   async function predictOnce() {
+    const indicator = document.body.dataset.pisdV17 === 'ai' ? els.aiPredictOnce : null;
+    // Reflect the existing request, not an optimistic successful prediction.
+    if (indicator?.getAttribute('aria-busy') === 'true') return;
+    indicator?.setAttribute('aria-busy', 'true');
     try {
       const data = await api('/api/ai/predict-once', { method: 'POST', body: {} });
       renderAI(data.ai || {});
@@ -1537,6 +1541,8 @@
     } catch (err) {
       renderAI((err.payload || {}).ai || {});
       log(err.message, err.payload || {});
+    } finally {
+      indicator?.setAttribute('aria-busy', 'false');
     }
   }
 

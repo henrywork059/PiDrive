@@ -103,7 +103,7 @@
           const n = Math.floor(elapsed);
           clock = String(Math.floor(n / 60)).padStart(2,'0') + ':' + String(n % 60).padStart(2,'0');
         }
-        return {phase: pending ? 'pending' : p, confirmed: p,
+        return {phase: pending ? 'pending' : p, confirmed: p, pendingAction: pending,
           text: pending ? ({start:'Starting recording…',stop:'Finalising recording…',snapshot:'Capturing frame…'}[pending] || 'Capture pending…') :
             p === 'active' ? 'REC ' + clock : p === 'finalising' ? 'Finalisation pending — retry stop' :
               p === 'off' ? 'REC off' : 'REC unknown — check connection',
@@ -154,10 +154,12 @@
         record.setAttribute('aria-label', v.recordLabel);
         record.title = v.recordLabel;
         record.dataset.v17RecordAction = state.needsStop() ? 'stop' : 'start';
-        record.setAttribute('aria-busy', String(v.phase === 'pending'));
+        record.dataset.v17CaptureConfirmed = v.confirmed;
+        record.setAttribute('aria-busy', String(v.pendingAction === 'start' || v.pendingAction === 'stop'));
       }
       if (snapshot) {
         snapshot.disabled = !v.canSnapshot;
+        snapshot.setAttribute('aria-busy', String(v.pendingAction === 'snapshot'));
         snapshot.setAttribute('aria-label','Capture snapshot');
         snapshot.title = 'Capture snapshot';
       }

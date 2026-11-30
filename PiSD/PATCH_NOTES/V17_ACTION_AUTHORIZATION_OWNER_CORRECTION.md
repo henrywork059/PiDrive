@@ -42,3 +42,7 @@ Remove the fixed 246/226/170px viewport deductions and joystick-height bottom pa
 ### Owner update: recording timer
 
 Use the existing backend monotonic elapsed_seconds and confirmed session state, with a display-only 250ms clock refresh bounded by a 4.2s freshness window. No additional API polling. Keep the original indicator attached to the actual camera upper-right even in narrow capture rail layout; hide confirmed off, preserve pending/finalising/unknown and red active dot. Reload and mode switch reconcile actual session elapsed from backend; no fabricated start time. Visibility/pagehide clears local confirmation. Code-only; browser/recording regressions not executed. No change to recording storage, format or motor authority.
+
+### Owner-selected Graphite colors and expressive animation
+
+Unify visible V17 control colors across Manual/AI, neutral inactive controls, teal confirmed-command guide and Start AI, amber raw guide/confirmed Manual prediction, red recording and Stop AI, solid original emergency STOP. Keep A1 PCB glyphs, fixed hit areas, 230ms spring-like icon hover/press motion (110%/88%), semantic hover glow, pending ring based on actual capture/prediction request, recording-dot-only pulse, light-theme variants, forced-colors fallback and reduced-motion override. Emergency STOP and joystick remain immediate; no motion authorization, capture format or layout changes. Source-only update; no browser, interaction, contrast or regression test execution. Exact visual/owner acceptance remains OPEN.

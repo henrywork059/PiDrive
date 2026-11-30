@@ -607,3 +607,164 @@ body.v17-cockpit-page #v17CameraStage > :is(#mdrvPreviewFrame, #aiPreviewFrame) 
   pointer-events: none;
 }
 body.v17-cockpit-page .v17-capture-indicator[hidden] { display: none !important; }
+
+/* Owner-selected Graphite interaction language. Only visible V17 controls;
+   keep Classic, settings, layout, joystick and motor handlers independent. */
+@media (forced-colors: none) {
+  body.v17-cockpit-page {
+    --v17-control-surface: rgba(32,37,43,.90);
+    --v17-control-hover: #343d46;
+    --v17-control-pressed: #414b55;
+    --v17-control-line: #59626d;
+    --v17-control-disabled: #292e34;
+    --v17-control-disabled-ink: #89939f;
+    --v17-control-teal: #57ffed;
+    --v17-control-amber: #ffbd57;
+    --v17-control-red: #ff626e;
+    --v17-control-teal-bg: #203a38;
+    --v17-control-amber-bg: #3b3223;
+    --v17-control-red-bg: #40252b;
+  }
+  body.v17-cockpit-page[data-pisd-theme="light"] {
+    --v17-control-surface: rgba(255,255,255,.94);
+    --v17-control-hover: #e5eaf0;
+    --v17-control-pressed: #d4dde6;
+    --v17-control-line: #73808e;
+    --v17-control-disabled: #e6e9ed;
+    --v17-control-disabled-ink: #67717d;
+    --v17-control-teal: #006c62;
+    --v17-control-amber: #825000;
+    --v17-control-red: #a82439;
+    --v17-control-teal-bg: #d8f5ef;
+    --v17-control-amber-bg: #fff0d3;
+    --v17-control-red-bg: #fbe1e5;
+  }
+  body.v17-cockpit-page :is(#v17CameraStage, .v17-topbar) :is(.v17-capture-button, .v17-corridor-toggle, .v17-settings-link, .v17-mode-nav a, #v17AIPrimaryAction, #aiStartPreview, #aiSafetyRearm) {
+    --control-ink: var(--v17-shell-text);
+    --control-bg: var(--v17-control-surface);
+    --control-border: var(--v17-control-line);
+    --control-accent: var(--v17-control-teal);
+    color: var(--control-ink) !important;
+    background: var(--control-bg) !important;
+    border-color: var(--control-border) !important;
+    box-shadow: none !important;
+    transform: none !important;
+    transition: background-color 230ms cubic-bezier(.2,.7,.2,1),
+      color 180ms ease-out, border-color 180ms ease-out,
+      box-shadow 230ms cubic-bezier(.2,.7,.2,1) !important;
+  }
+  body.v17-cockpit-page #v17CameraStage :is(.v17-capture-button,.v17-corridor-toggle) {
+    border-radius: 50% !important;
+  }
+  body.v17-cockpit-page #v17CameraStage :is(.v17-raw-guide-toggle,.v17-predict-button,#aiStartPreview,#aiSafetyRearm) {
+    --control-accent: var(--v17-control-amber);
+  }
+  body.v17-cockpit-page #v17CameraStage .v17-record-button {
+    --control-ink: var(--v17-control-red);
+    --control-accent: var(--v17-control-red);
+  }
+  body.v17-cockpit-page #v17CameraStage :is(.v17-command-guide-toggle[aria-pressed="true"],#v17AIPrimaryAction[data-action="drive"]) {
+    --control-ink: var(--v17-control-teal);
+    --control-border: var(--v17-control-teal);
+    --control-bg: var(--v17-control-teal-bg);
+  }
+  body.v17-cockpit-page #v17CameraStage :is(.v17-raw-guide-toggle[aria-pressed="true"],.v17-predict-button[data-v17-manual-prediction="shown"]) {
+    --control-ink: var(--v17-control-amber);
+    --control-border: var(--v17-control-amber);
+    --control-bg: var(--v17-control-amber-bg);
+  }
+  body.v17-cockpit-page #v17CameraStage .v17-predict-button[data-v17-manual-prediction="shown"]:not(:focus-visible) {
+    outline: none;
+  }
+  body.v17-cockpit-page #v17CameraStage :is(.v17-record-button[data-v17-capture-confirmed="active"],#v17AIPrimaryAction[data-action="stop"]) {
+    --control-ink: var(--v17-control-red);
+    --control-border: var(--v17-control-red);
+    --control-bg: var(--v17-control-red-bg);
+    --control-accent: var(--v17-control-red);
+  }
+  body.v17-cockpit-page #v17CameraStage #aiSafetyRearm {
+    --control-ink: var(--v17-control-amber);
+    --control-border: var(--v17-control-amber);
+    --control-bg: var(--v17-control-amber-bg);
+  }
+  body.v17-cockpit-page #v17CameraStage .v17-mode-nav a[aria-current="page"] {
+    --control-ink: #17191d;
+    --control-border: var(--v17-shell-teal);
+    --control-bg: var(--v17-shell-teal);
+    --control-accent: var(--v17-control-teal);
+  }
+  body.v17-cockpit-page :is(#v17CameraStage,.v17-topbar) :is(.v17-capture-button,.v17-corridor-toggle,.v17-settings-link,.v17-mode-nav a,#v17AIPrimaryAction,#aiStartPreview,#aiSafetyRearm):focus-visible {
+    outline: 2px solid var(--control-accent) !important;
+    outline-offset: 3px !important;
+  }
+  body.v17-cockpit-page #v17CameraStage :is(.v17-capture-button,.v17-corridor-toggle)::before {
+    /* Animate the glyph only: the 44px hit target never moves. */
+    transform: translate(-50%,-50%) scale(1);
+    transform-origin: center;
+    transition: transform 230ms cubic-bezier(.2,.7,.2,1.4), background-color 180ms ease-out;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    body.v17-cockpit-page :is(#v17CameraStage,.v17-topbar) :is(.v17-capture-button,.v17-corridor-toggle,.v17-settings-link,.v17-mode-nav a,#v17AIPrimaryAction,#aiStartPreview,#aiSafetyRearm):not(:disabled):not([aria-disabled="true"]):hover {
+      background: color-mix(in srgb, var(--control-bg) 65%, var(--v17-control-hover)) !important;
+      border-color: var(--control-accent) !important;
+      box-shadow: 0 0 14px color-mix(in srgb,var(--control-accent) 23%, transparent) !important;
+    }
+    body.v17-cockpit-page #v17CameraStage :is(.v17-capture-button,.v17-corridor-toggle):enabled:hover::before {
+      transform: translate(-50%,-50%) scale(1.10);
+    }
+  }
+  body.v17-cockpit-page :is(#v17CameraStage,.v17-topbar) :is(.v17-capture-button,.v17-corridor-toggle,.v17-settings-link,.v17-mode-nav a,#v17AIPrimaryAction,#aiStartPreview,#aiSafetyRearm):not(:disabled):not([aria-disabled="true"]):active {
+    background: color-mix(in srgb,var(--control-bg) 55%,var(--v17-control-pressed)) !important;
+    box-shadow: inset 0 0 0 2px var(--control-accent) !important;
+  }
+  body.v17-cockpit-page #v17CameraStage :is(.v17-capture-button,.v17-corridor-toggle):enabled:active::before {
+    transform: translate(-50%,-50%) scale(.88);
+  }
+  body.v17-cockpit-page :is(#v17CameraStage,.v17-topbar) :is(.v17-capture-button,.v17-corridor-toggle,.v17-settings-link,.v17-mode-nav a,#v17AIPrimaryAction,#aiStartPreview,#aiSafetyRearm):is(:disabled,[aria-disabled="true"]) {
+    color: var(--v17-control-disabled-ink) !important;
+    background: var(--v17-control-disabled) !important;
+    border-color: var(--v17-control-line) !important;
+    opacity: 1 !important;
+    cursor: not-allowed;
+    box-shadow: none !important;
+  }
+  /* Pending indicators derive only from existing request/session state. */
+  body.v17-cockpit-page #v17CameraStage :is(.v17-capture-button[aria-busy="true"],.v17-predict-button[data-v17-manual-prediction="pending"])::after {
+    content: "";
+    position: absolute;
+    inset: 3px;
+    border: 2px solid transparent;
+    border-top-color: var(--control-accent);
+    border-right-color: var(--control-accent);
+    border-radius: 50%;
+    pointer-events: none;
+    animation: v17-request-spin .9s linear infinite;
+  }
+  body.v17-cockpit-page #v17CameraStage .v17-capture-indicator[data-v17-capture-state="active"]::before {
+    animation: v17-record-dot 1.8s ease-in-out infinite;
+  }
+  body.v17-cockpit-page .v17-topbar :is(#mdrvStopTop,#aiStopAll) {
+    transition: none !important;
+    animation: none !important;
+  }
+  body.v17-cockpit-page .v17-topbar :is(#mdrvStopTop,#aiStopAll):active {
+    box-shadow: inset 0 0 0 2px #fff !important;
+  }
+  body.v17-cockpit-page #v17JoystickDock :is(.mdrv-drag-pad,.mdrv-drag-knob) {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+@keyframes v17-request-spin { to { transform: rotate(360deg); } }
+@keyframes v17-record-dot { 0%,100% { opacity: 1; } 50% { opacity: .65; } }
+@media (prefers-reduced-motion: reduce) {
+  body.v17-cockpit-page :is(#v17CameraStage,.v17-topbar) *,
+  body.v17-cockpit-page :is(#v17CameraStage,.v17-topbar) *::before,
+  body.v17-cockpit-page :is(#v17CameraStage,.v17-topbar) *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+  body.v17-cockpit-page #v17CameraStage :is(.v17-capture-button,.v17-corridor-toggle)::before {
+    transform: translate(-50%,-50%) !important;
+  }
+}
