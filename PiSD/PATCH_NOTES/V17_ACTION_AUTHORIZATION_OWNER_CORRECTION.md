@@ -54,3 +54,7 @@ Visually hide successful snapshot and recording acknowledgements in the V17 capt
 ### Owner refinement: recording color and snapshot success feedback
 
 Correct the overly specific base control token reset by moving defaults to the stage/header containers; state-specific tokens now override inherited defaults. Idle recording icon uses neutral ink; confirmed active uses red square and red tint, with existing pending/unknown/disabled handling retained. Both real snapshot success branches trigger one 500ms teal checkmark pop and outward ring only after existing HTTP/payload and saved-file identity checks. No success effect on failed requests; reduced motion retains the static confirmation, and accessible success text remains. Existing fixed hit areas, recording timer, file persistence and motor safety unchanged. Source-only; no browser or regression tests run.
+
+### Owner refinement: remove prediction status textbox
+
+Visually hide the separate Manual visual-prediction notice, including model/camera readiness messages, while retaining its accessible status and linking the current explanation to the prediction button tooltip. Existing readiness checks, inference cancellation, overlays, capture errors and motor safety are unchanged. Source-only; no browser tests executed.

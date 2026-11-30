@@ -826,3 +826,21 @@ body.v17-cockpit-page #v17CameraStage .v17-snapshot-button[data-v17-snapshot-suc
 @media (prefers-reduced-motion: reduce) {
   body.v17-cockpit-page #v17CameraStage .v17-snapshot-button[data-v17-snapshot-success="true"]::after { display: none; }
 }
+
+/* Prediction messages remain accessible and available on the button tooltip,
+   but never expand the camera HUD into a persistent text panel. */
+body.v17-cockpit-page .v17-manual-prediction-status {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  border: 0 !important;
+  overflow: hidden !important;
+  clip-path: inset(50%) !important;
+  white-space: nowrap !important;
+  pointer-events: none !important;
+}
+body.v17-cockpit-page .v17-manual-prediction-status[hidden] { display: none !important; }

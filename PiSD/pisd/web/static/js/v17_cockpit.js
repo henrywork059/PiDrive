@@ -113,10 +113,16 @@
     // Same image box, but independent of the actual-command toggle.
     frame.querySelector(".mdrv-drive-overlay").after(svg);
     const notice=document.createElement("span");notice.className="v17-manual-prediction-status";
-    notice.setAttribute("role","status");notice.hidden=true;
+    notice.id="v17ManualPredictionNotice";
+    notice.setAttribute("role","status");notice.setAttribute("aria-live","polite");notice.hidden=true;
+    predict.setAttribute("aria-describedby",notice.id);
     let generation=0,nextTimer=null,requestTimer=null,expiryTimer=null,latestMotor={},online=false,controller=null;
     let active=false,epoch=null,modelId=null,lastSeq=0,interval=500,ready=false,guideVisible=true,movingReverse=false;
-    function message(value){if(notice.textContent!==value)notice.textContent=value;notice.hidden=!value;}
+    function message(value){
+      if(notice.textContent!==value)notice.textContent=value;
+      notice.hidden=!value;
+      predict.title=value||"Toggle live visual AI prediction (no motor authority)";
+    }
     function clear(reason=""){
       generation++;active=false;clearTimeout(nextTimer);clearTimeout(requestTimer);clearTimeout(expiryTimer);
       controller?.abort();controller=null;lastSeq=0;

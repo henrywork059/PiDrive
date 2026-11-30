@@ -132,3 +132,5 @@ Continue PiDrive [workstream] from exact HEAD [SHA] on [branch/PR]. Verify live 
 - Owner requested removal of routine capture textbox below S/T. V17 successful capture notices visually hidden, failure notices retained; no recording or control behavior change. Browser verification outstanding.
 
 - Owner capture feedback: fix CSS token specificity, neutral idle record / red confirmed recording, actual saved snapshot triggers 500ms teal checkmark pop and ring in both modes. No optimistic success, Classic unchanged. Source-only; browser and recording qualification outstanding. No merge/version change.
+
+- Owner requested removal of the separate prediction readiness textbox. Prediction notice visually hidden, explanation retained in tooltip and accessible status; no readiness or inference policy change. Browser verification outstanding.
