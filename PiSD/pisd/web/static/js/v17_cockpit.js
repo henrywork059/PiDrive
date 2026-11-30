@@ -51,7 +51,9 @@
       const command=last?.motor?.last_command;
       if(offline||stopBarrier||document.hidden||frame.dataset.previewMode!=="live"||
          ["stale","camera-off","idle"].includes(frame.dataset.previewState)){
-        clear();return;
+        clear();
+        physicalMessage(stopBarrier?"Waiting for confirmed neutral status":"Camera or command unavailable");
+        return;
       }
       const g=project(command,last);
       physicalMessage(g.reason);
@@ -239,10 +241,22 @@
     function valid(c){return [c?.steering,c?.throttle].every(x=>typeof x==="number"&&Number.isFinite(x)&&Math.abs(x)<=1);}
     const curveLabel=byId("aiOverlayCurveLabel"),modeLabel=byId("aiOverlayMode");
     function label(text,mode){if(curveLabel&&curveLabel.textContent!==text)curveLabel.textContent=text;if(modeLabel&&modeLabel.textContent!==mode)modeLabel.textContent=mode;}
-    function hide(){rawGuide.setAttribute("hidden","");actual?.setAttribute("visibility","hidden");label("Command unavailable","—");}
+    function hideRaw(){
+      rawGuide.setAttribute("hidden","");
+      if(physicalCandidate)for(const p of rawGuide.querySelectorAll("path"))p.setAttribute("d","");
+    }
+    function hideActual(){
+      actual?.setAttribute("visibility","hidden");
+      if(physicalCandidate)for(const p of Object.values(paths))p?.setAttribute("d","");
+    }
+    function hide(){
+      hideRaw();hideActual();label("Command unavailable","—");
+      if(physicalCandidate)physicalMessage(stopBarrier?"Waiting for confirmed neutral status; guides hidden":"Camera or command unavailable; guides hidden");
+    }
     function render(){
       const ai=last?.ai_mode||last?.ai||{},command=last?.motor?.last_command,raw=ai.last_raw_prediction;
-      if(offline||document.hidden||frame.dataset.previewMode!=="live"){hide();return;}
+      if(offline||stopBarrier||document.hidden||frame.dataset.previewMode!=="live"){hide();return;}
+      let actualReason="Command unavailable";
       frame.dataset.overlayMotion=valid(command)&&command.throttle>=.02?"forward":valid(command)&&command.throttle<-.02?"reverse":"stopped";
       label(!valid(command)?"Command unavailable":command.throttle<-.02?"Actual reverse guide hidden":command.throttle>=.02?"Confirmed command, not measured motion":"Actual command neutral",
         !valid(command)?"—":command.throttle<-.02?"REV":command.throttle>=.02?"FWD":"STOPPED");
@@ -250,17 +264,30 @@
         const g=project(command,last,fixed,last.motor);
         for(const [k,p] of Object.entries(paths))if(p){p.setAttribute("d",g[k]);p.style.opacity=physicalCandidate?String(k==="surfacePath"?g.opacity*.25:g.opacity):k==="surfacePath"?".25":".94";p.style.strokeDasharray="none";}
         if(!physicalCandidate)for(const [id,point] of [["aiOverlayStartPoint",g.start],["aiOverlayEndpoint",g.end]]){const e=byId(id);if(e){e.setAttribute("cx",point.x);e.setAttribute("cy",point.y);}}
-        if(physicalCandidate){physicalMessage(g.reason);actual?.setAttribute("visibility",g.visible?"visible":"hidden");}
+        if(physicalCandidate){
+          actualReason=g.reason;
+          if(g.visible)actual?.removeAttribute("visibility");else hideActual();
+        }
         else actual?.removeAttribute("visibility");
-      }else actual?.setAttribute("visibility","hidden");
+      }else{
+        hideActual();
+        if(valid(command))actualReason=command.throttle<-.02?"Reverse guide hidden":"Command neutral; guide hidden";
+      }
       const fresh=ai.running===true&&ai.model_ready===true&&Boolean(ai.last_prediction_at_utc)&&typeof ai.camera_frame_age_s==="number"&&ai.camera_frame_age_s<=ai.camera_frame_timeout_s&&!ai.camera_frame_fault_latched;
-      if(!showRaw||!fresh||!valid(raw)||raw.throttle<-.02){rawGuide.setAttribute("hidden","");return;}
+      if(!showRaw||!fresh||!valid(raw)||raw.throttle<-.02){
+        hideRaw();
+        if(physicalCandidate)physicalMessage("Command: "+actualReason+" · AI: "+(!showRaw?"guide off":!fresh?"no fresh prediction":!valid(raw)?"prediction unavailable":"reverse guide hidden"));
+        return;
+      }
       const g=project(raw,last,fixed,last.motor);
       for(const p of rawGuide.querySelectorAll("path")){
         p.setAttribute("d",g[p.dataset.part]);
         if(physicalCandidate)p.style.opacity=String(g.opacity);
       }
-      if(physicalCandidate){physicalMessage("AI prediction: "+g.reason);rawGuide.toggleAttribute("hidden",!g.visible);}
+      if(physicalCandidate){
+        physicalMessage("Command: "+actualReason+" · AI: "+g.reason);
+        if(g.visible)rawGuide.removeAttribute("hidden");else hideRaw();
+      }
       else rawGuide.removeAttribute("hidden");
     }
     window.PiSDV17AIDualGuide={observe(status,lost){

@@ -379,6 +379,11 @@ class AIBrowserScenario(unittest.TestCase):
                         page.locator("#aiStopAll").click()
                         expect(raw_guide).to_be_hidden()
                         wait(lambda:not ai.status()["running"] and zero(runtime))
+                        notice=page.locator(".v17-physical-candidate-status")
+                        expect(notice).to_contain_text("Command neutral; guide hidden",timeout=15000)
+                        expect(notice).to_contain_text("AI: no fresh prediction")
+                        self.assertTrue(raw_guide.locator("path").evaluate_all("els=>els.every(e=>!e.getAttribute('d'))"))
+                        expect(page.locator("#aiOverlayPathSvg")).to_have_attribute("visibility","hidden")
                         p=evidence/"v17-physical-driving-candidate.png";page.screenshot(path=str(p),full_page=True)
                         (evidence/"v17-physical-driving-candidate.json").write_text(json.dumps({"revision":os.environ.get("GITHUB_SHA"),"hardware_enabled":False,"manual_raw":True,"ai_raw":True,"legacy_engine_loaded":False,"stop":True,"neutral":zero(runtime),"screenshot":p.name,"sha256":digest(p)},indent=2))
                         # M04: real generated Keras model via the new workspace.
