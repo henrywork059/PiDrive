@@ -118,3 +118,5 @@ Continue PiDrive [workstream] from exact HEAD [SHA] on [branch/PR]. Verify live 
 - Follow-up: automatic one-shot neutral emulator claim on ready mode entry, server-verified virtual runtime, ordinary virtual pointer release uses sequenced neutral command with STOP fallback, no automatic physical consent or recovery after STOP/fault. Code-only and unqualified. D04 remains PARTIAL/UNVERIFIED; regression and visual review outstanding.
 
 - UI-only corridor icon refinement: center both glyphs; amber AI prediction guide uses a microchip symbol. Existing toggle semantics and safety unchanged. Untested; visual acceptance remains open.
+
+- UI follow-up: prediction action uses a centered microchip; common capture-action glyphs centered. No behavior change or visual qualification.

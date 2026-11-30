@@ -26,3 +26,7 @@ Source cause: the first pointerdown only requested a claim, and ordinary pointer
 ### Owner refinement: corridor icon alignment
 
 Center both corridor button glyphs using absolute 50%/50% positioning relative to their existing buttons, avoiding inline text/flex positioning offsets. Replace the amber raw AI guide's dashed-road symbol with a symmetric microchip mask. Preserve toggle behavior, accessible labels, active colors, forced-colors text fallback and Classic. Code-only; visual browser verification not performed.
+
+### Owner refinement: prediction action icon
+
+Replace the separate prediction action's asterisk with the same microchip glyph as the AI guide visibility control. Center the shared V17 capture-action pseudo-elements (record, snapshot and prediction) relative to their buttons; preserve their existing sizes, colors, accessibility fallback and handlers. CSS-only, untested.
