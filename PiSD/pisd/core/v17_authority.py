@@ -27,11 +27,17 @@ class AuthorityFence:
         self.manual_used = False
         self.neutral_unconfirmed = False
         self.ai_used = False
+        # Only set after explicit isolated D01 recovery. Legacy clients cannot
+        # distinguish delayed untagged motion from fresh post-fault intent.
+        self.recovery_requires_claim = False
+        self.qualification_mode = False
 
     def _valid_token(self, token):
         return isinstance(token, str) and token.isascii() and len(token) == 64 and self.token is not None and hmac.compare_digest(token, self.token)
 
     def _invalidate(self):
+        if self.qualification_mode:
+            self.motor._qualification_revoke()
         self.epoch += 1
         self.token = None
         self.sequence = 0
@@ -61,7 +67,8 @@ class AuthorityFence:
     def _expire_if_needed(self):
         if self.token and (time.monotonic() >= self.deadline or self.motor.output_inhibited() or self.ai.safety_status()["latched"] or
                            (self.manual_used and self.motor.status()["manual_command_timed_out"]) or
-                           (self.ai_used and not self.ai.safety_status()["state"] == "running")):
+                           (self.ai_used and (self.ai.safety_status()["state"] != "running" or
+                                              self.ai.safety_status().get("watchdog_motion_revoked") is True))):
             self._invalidate()
             self._neutral()
             return True
@@ -91,6 +98,8 @@ class AuthorityFence:
             if self.motor.output_inhibited():
                 return {"ok": False, "message": "Actuator output inhibited; recovery pending."}, 503
             motor, ai = self.motor.status(), self.ai.status()
+            if ai.get("qualification_watchdog") and ai["running"]:
+                return {"ok":False,"message":"STOP and finish the previous D02 worker before claiming again."},409
             if ai["drive_output_enabled"] or motor["manual_lease_active"] or any(abs(motor[k]) > 1e-6 for k in ("last_left","last_right","last_intended_left","last_intended_right")):
                 return {"ok": False, "message": "STOP and confirm neutral before claiming authority."}, 409
             # A claim starts with no residual additive input, including input
@@ -101,6 +110,9 @@ class AuthorityFence:
                 return {"ok": False, "message": "Motor adapter did not confirm neutral."}, 503
             self.epoch += 1
             self.token = secrets.token_hex(32)
+            if self.qualification_mode and not self.motor._qualification_grant(self.token):
+                self._invalidate()
+                return {"ok": False, "message": "Scoped neutral authority not confirmed."}, 503
             self.sequence = 0
             self.manual_used = False
             self.deadline = time.monotonic() + self.motor.manual_command_timeout_s
@@ -137,20 +149,26 @@ class AuthorityFence:
             permitted = epoch == self.epoch and (
                 (token is None and self.token is None) or
                 (self._valid_token(token) and sequence == self.sequence))
+            before = self.ai.status().get("qualification_watchdog_sequence") if permitted and token is not None else None
             yield permitted
-            if permitted and token is not None and self.ai.status()["drive_output_enabled"]:
-                self.ai_used = True
+            if permitted and token is not None:
+                after = self.ai.status()
+                if after["drive_output_enabled"] or after.get("qualification_watchdog_sequence") != before:
+                    self.ai_used = True
 
 
-def install_authority_fence(app, motor, ai):
+def install_authority_fence(app, motor, ai, *, qualify_actuator_recovery=False):
     from flask import g, jsonify, request
 
     fence = AuthorityFence(motor, ai)
+    fence.qualification_mode = qualify_actuator_recovery is True
+    fence.recovery_requires_claim = fence.qualification_mode
     app.config["pisd_authority_fence"] = fence
     protected = {"/api/control/manual", "/api/control/heartbeat", "/api/ai/start", "/api/ai/manual-correction",
                  "/api/motor/test-channel", "/api/motor/tune-run", "/api/motor/apply",
                  "/api/settings/apply", "/api/settings/reset", "/api/camera/apply",
-                 "/api/ai/load-model", "/api/ai/delete-model", "/api/safety/rearm"}
+                 "/api/ai/load-model", "/api/ai/delete-model", "/api/safety/rearm",
+                 "/api/safety/actuator-recover"}
     long_legacy = {"/api/motor/test-channel", "/api/motor/tune-run"}
     stop_paths = {"/api/control/stop", "/api/ai/stop", "/api/camera/stop", "/logout"}
 
@@ -164,6 +182,36 @@ def install_authority_fence(app, motor, ai):
             return denied("JSON object required.",400)
         result, status = fence.claim(data)
         return jsonify(result), status
+
+    @app.post("/api/safety/actuator-recover")
+    def recover_actuator():
+        if qualify_actuator_recovery is not True:
+            return denied("Actuator recovery is restricted to isolated simulation qualification.", 403)
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return denied("JSON object required.", 400)
+        if data.get("confirm") is not True:
+            return denied("Explicit confirm=true required.", 403)
+        # before_request holds the fence; retain fence -> AI -> motor order.
+        if fence.token or fence.busy or fence.neutral_unconfirmed:
+            return denied("STOP and release all active authority/operations before recovery.")
+        with ai._lock:
+            if (ai._running or ai._drive_output_enabled or
+                    (ai._thread is not None and ai._thread.is_alive()) or
+                    ai._camera_frame_fault_latched):
+                return denied("Stop AI and resolve independent camera safety faults before recovery.")
+            # An old ticket cannot become valid as a side effect of recovery.
+            fence._invalidate()
+            ok, message = motor._recover_simulated_motion_fault(
+                fault_generation=data.get("fault_generation"),
+                output_generation=data.get("output_generation"),
+                recovery_session=data.get("recovery_session"))
+            if ok:
+                ai.clear_manual_correction()
+                ai._visual_prediction_epoch += 1
+                fence.recovery_requires_claim = True
+            return jsonify(ok=ok, message=message, motor=motor.status(),
+                           fresh_authority_required=fence.recovery_requires_claim), 200 if ok else 409
 
     @app.post("/api/v17/authority/renew")
     def v17_authority_renew():
@@ -217,8 +265,17 @@ def install_authority_fence(app, motor, ai):
         data = data if isinstance(data,dict) else {}
         marked = request.headers.get("X-PiSD-V17") == "1" or request.headers.get("X-PiSD-Authority") is not None
         token = request.headers.get("X-PiSD-Authority")
+        if path == "/api/safety/actuator-recover":
+            if marked or fence.token or fence.busy:
+                return denied("Recovery requires an idle unclaimed controller; stale authority is not accepted.")
+            return None
         preview = path == "/api/ai/start" and str(data.get("mode","preview")).strip().lower() != "drive"
         zero_correction = path == "/api/ai/manual-correction" and all(abs(clamp_float(data.get(k,0),-1,1,0))<=1e-6 for k in ("steering","throttle"))
+        if fence.recovery_requires_claim and not marked and (
+                path in {"/api/control/manual", "/api/control/heartbeat", "/api/motor/test-channel",
+                         "/api/motor/tune-run", "/api/ai/manual-correction"} or
+                (path == "/api/ai/start" and not preview)):
+            return denied("Fresh V17 driving authority required after actuator recovery.")
         if path == "/api/control/heartbeat":
             # Heartbeat already has the independent MotorService lease ID.
             # Do not consume motion sequence numbers for renewals: a renewal
@@ -260,6 +317,9 @@ def install_authority_fence(app, motor, ai):
             # New manual intent supersedes any previously admitted legacy AI
             # start still preparing a model. Keep legacy API body/lease contract.
             fence._invalidate()
+        if fence.qualification_mode and marked and token is not None and fence._valid_token(token):
+            motor._qualification_enter(token)
+            g.pisd_qualification_scope = True
         # Timed legacy tests must not hold the fence lock while sleeping.
         # Keep claims excluded until they finish; STOP still works.
         if path in long_legacy or path == "/api/ai/start":
@@ -285,6 +345,9 @@ def install_authority_fence(app, motor, ai):
 
     @app.teardown_request
     def release_authority(_error):
+        if getattr(g, "pisd_qualification_scope", False):
+            motor._qualification_leave()
+            g.pisd_qualification_scope = False
         if getattr(g,"pisd_fence_busy",False):
             with fence.lock:
                 fence.busy -= 1

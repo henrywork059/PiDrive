@@ -430,6 +430,112 @@ class FrameTest(unittest.TestCase):
                     browser.close()
             runtime.close()
 
+    def test_d01_real_browser_recovery(self):
+        """Real same-origin browser HTTP, independently observed virtual sink."""
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {"PISD_ACCESS_TOKEN":""}):
+            app = create_app(runtime_root=Path(temp)/"d01", qualify_actuator_recovery=True)
+            services = app.config["pisd_services"]
+            motor = services["motor"]
+            outputs, attempts = [], []
+            fault = {"enabled":False}
+            def sink(payload):
+                pair = (payload["left_hardware"],payload["right_hardware"])
+                attempts.append(pair)
+                if fault["enabled"] and pair != (0.,0.):
+                    return False
+                outputs.append(pair)
+                return True
+            motor.output_sink = sink
+            server = make_server("127.0.0.1",free_port(),app,threaded=True)
+            thread = threading.Thread(target=server.serve_forever,daemon=True)
+            thread.start()
+            origin = f"http://127.0.0.1:{server.server_port}"
+            report = {"revision":os.environ.get("PISD_EMULATOR_EVIDENCE_REVISION"),
+                      "hardware_enabled":False,"checks":[],"status":"incomplete"}
+            evidence_dir = os.environ.get("PISD_EMULATOR_EVIDENCE_DIR")
+            try:
+                with sync_playwright() as pw:
+                    browser = pw.chromium.launch()
+                    try:
+                        old = browser.new_context().new_page()
+                        new = browser.new_context().new_page()
+                        for doc in (old,new):
+                            doc.goto(origin+"/api/status")
+                        def post(doc, route, payload, headers=None):
+                            return doc.evaluate("""async ([route,payload,headers]) => {
+                                const response = await fetch(route,{method:"POST",
+                                    headers:{"Content-Type":"application/json",...headers},
+                                    body:JSON.stringify(payload)});
+                                return {status:response.status,body:await response.json()};
+                            }""",[route,payload,headers or {}])
+                        ack = {"safety_ack":True,"enable_motor_output":True}
+                        def auth(token,seq):
+                            return {"X-PiSD-V17":"1","X-PiSD-Authority":token,"X-PiSD-Sequence":str(seq)}
+                        claim = post(old,"/api/v17/authority/claim",ack)
+                        self.assertEqual(claim["status"],200)
+                        token = claim["body"]["authority_token"]
+                        move = post(old,"/api/control/manual",dict(ack,throttle=.3),auth(token,1))
+                        self.assertTrue(move["body"]["ok"],move)
+                        self.assertEqual(outputs[-1],(.3,.3))
+                        fault["enabled"] = True
+                        rejected = post(old,"/api/control/manual",dict(ack,throttle=.4),auth(token,2))
+                        self.assertFalse(rejected["body"]["ok"])
+                        self.assertTrue(rejected["body"]["motor"]["actuator_fault_latched"])
+                        self.assertEqual(outputs[-1],(0.,0.))
+                        fault["enabled"] = False
+                        stopped = post(new,"/api/control/stop",{})
+                        self.assertEqual(stopped["status"],200)
+                        status = stopped["body"]["motor"]
+                        self.assertTrue(status["actuator_fault_latched"])
+                        payload = {"confirm":True,"fault_generation":status["actuator_fault_generation"],
+                                   "output_generation":status["output_generation"],
+                                   "recovery_session":status["actuator_recovery_session"]}
+                        cross = new.request.post(origin+"/api/safety/actuator-recover",
+                                                 data=payload,headers={"Origin":"http://evil.test"})
+                        self.assertEqual(cross.status,403)
+                        before = len(outputs)
+                        response = post(new,"/api/safety/actuator-recover",payload)
+                        self.assertEqual(response["status"],200,response)
+                        self.assertEqual(outputs[before:],[(0.,0.)])
+                        self.assertIsNone(response["body"]["motor"]["physical_readback"])
+                        report["checks"].append({"case":"recover","motor":response["body"]["motor"],
+                                                 "virtual_outputs":outputs[before:]})
+                        before = len(outputs)
+                        stale = post(old,"/api/control/manual",dict(ack,throttle=.9),auth(token,3))
+                        classic = post(old,"/api/control/manual",dict(ack,throttle=.9))
+                        duplicate = post(old,"/api/safety/actuator-recover",payload)
+                        self.assertEqual([stale["status"],classic["status"],duplicate["status"]],[409,409,409])
+                        self.assertEqual(len(outputs),before)
+                        report["checks"].append({"case":"stale_rejected","statuses":[409,409,409]})
+                        claim = post(new,"/api/v17/authority/claim",ack)
+                        self.assertEqual(claim["status"],200)
+                        fresh = claim["body"]["authority_token"]
+                        self.assertNotEqual(fresh,token)
+                        move = post(new,"/api/control/manual",dict(ack,throttle=.2),auth(fresh,1))
+                        self.assertTrue(move["body"]["ok"],move)
+                        self.assertEqual(outputs[-1],(.2,.2))
+                        self.assertEqual(post(new,"/api/control/stop",{})["status"],200)
+                        self.assertEqual(outputs[-1],(0.,0.))
+                        report["checks"].append({"case":"fresh_authority","output_before_stop":[.2,.2],
+                                                 "output_after_stop":outputs[-1]})
+                        report["status"]="complete"
+                    finally:
+                        browser.close()
+            finally:
+                server.shutdown()
+                thread.join(5)
+                server.server_close()
+                services["ai_drive"].close()
+                motor.close()
+                services["camera"].stop()
+                services["recording"].close()
+                report["virtual_outputs"]=outputs
+                report["virtual_attempts"]=attempts
+                if evidence_dir:
+                    directory=Path(evidence_dir)
+                    directory.mkdir(parents=True,exist_ok=True)
+                    (directory/"core-d01-browser-recovery.json").write_text(json.dumps(report,indent=2),encoding="utf-8")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
