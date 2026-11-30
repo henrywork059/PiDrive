@@ -30,7 +30,7 @@
 .v17-settings-page .v17-settings-toolbar button:disabled {opacity:.48;cursor:not-allowed}
 .v17-settings-page :focus-visible {outline:3px solid var(--vd-focus,var(--st-accent));outline-offset:2px}
 .v17-settings-page .st-topbar {position:sticky;top:0;z-index:10}
-.v17-settings-page .st-form-grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:16px 14px}
+.v17-settings-page .st-form-grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr)) !important;gap:16px 14px}
 .v17-settings-page .st-form-grid label {min-width:0;line-height:1.35;overflow-wrap:anywhere}
 .v17-settings-page .st-form-grid select {min-width:0;width:100%;text-overflow:ellipsis}
 .v17-settings-page .st-console {white-space:pre-wrap;overflow-wrap:anywhere;max-height:380px;overflow:auto}

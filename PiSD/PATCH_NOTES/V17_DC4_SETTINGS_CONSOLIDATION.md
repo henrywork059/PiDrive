@@ -12,6 +12,10 @@ The mobile capture (`v17-m04-settings-390.png`, SHA-256
 `e45380e441ff5a7fd0fef49c7b41d5dc51211efddd5937178901b817f6a23c71`)
 showed that the narrow layout was already single-column. These captures were
 produced against the earlier M04 probe revision, not this DC4 candidate.
+The browser run on commit `b79ba399` then exposed the winning cascade rule:
+`pisd_layout_system.css` applies an important 150px responsive form minimum,
+which yielded seven ~156px tracks and a 154px output-mode control. DC4 now
+overrides that shared layout minimum only within the V17 settings route.
 
 ## Changed files and behavior
 
