@@ -176,3 +176,5 @@ Continue PiDrive [workstream] from exact HEAD [SHA] on [branch/PR]. Verify live 
 - Owner requested all button positions reviewed. Unified stage-relative anchors, measured joystick and mode-dock sizing, compact header, narrow/short responsive placement and stable capture parent implemented. Syntax only; actual integrated screenshots, hit testing and acceptance outstanding. No merge/version change.
 
 - Removed conflicting older narrow breakpoint and added exceptional narrow/short viewport scroll fallback with sticky STOP. Existing qualification limits retained.
+
+- Owner-approved D04/D09 middle-button design implemented: B/D/A, 20% opacity, 44×44, 8px gap, 14px radius, 500ms confirmed-only glow. Scope: v17 cockpit template, shell CSS and mode presentation; 19 isolated controller presentation assertions and syntax PASS. Real browser/visual, backend and physical gates remain unverified. Base e235224; main f9d1101 and PRs #135/#137 reviewed for overlap; no integration/merge/version change.

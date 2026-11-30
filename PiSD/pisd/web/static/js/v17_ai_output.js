@@ -218,6 +218,13 @@
   const buttons=[...dock.querySelectorAll("[data-drive-mode]")],notice=document.getElementById("v17DrivingModeStatus");
   const names={steering_and_throttle:"AI throttle",steering_manual_throttle:"Manual throttle",steering_only:"Fixed throttle"};
   let observed=null,offline=true,busy=false,errorText="";
+  // Presentation-only confirmation token; never creates or retains authority.
+  let glowEpoch=0;
+  function clearGlow(){for(const button of buttons)button.classList.remove("v17-confirmed-glow");}
+  function cancelGlow(){++glowEpoch;clearGlow();}
+  for(const event of ["pisd:space-stop","pagehide","blur"])window.addEventListener(event,cancelGlow);
+  document.addEventListener("visibilitychange",()=>{if(document.hidden)cancelGlow();});
+  document.getElementById("aiStopAll")?.addEventListener("click",cancelGlow);
   function message(s,tone="neutral"){if(notice.textContent!==s)notice.textContent=s;notice.dataset.tone=tone;}
   function render(){
     const ai=observed?.ai_mode||observed?.ai||{},mode=ai.settings?.output_mode;
@@ -228,6 +235,7 @@
     for(const button of buttons){
       const selected=active&&button.dataset.driveMode===mode;
       button.setAttribute("aria-pressed",String(selected));
+      if(!selected)button.classList.remove("v17-confirmed-glow");
       button.disabled=locked||!known||(!selected&&button.dataset.driveMode==="steering_manual_throttle"&&!emulator);
     }
     dock.setAttribute("aria-busy",String(busy));
@@ -240,16 +248,37 @@
   }
   window.PiSDV17DrivingModes={
     isConfirmed:()=>!offline&&Boolean(names[(observed?.ai_mode||observed?.ai)?.settings?.output_mode]),
-    observe(status,lost){observed=status;offline=lost;render();}
+    observe(status,lost){observed=status;offline=lost;if(lost||status?.safety?.latched===true||(status?.ai_mode||status?.ai)?.camera_frame_fault_latched===true)cancelGlow();render();}
   };
+  for(const button of buttons)button.addEventListener("animationend",event=>{
+    if(event.animationName==="v17-confirmed-mode-glow")button.classList.remove("v17-confirmed-glow");
+  });
   for(const button of buttons)button.addEventListener("click",async event=>{
     if(!event.isTrusted||button.disabled||busy||!window.PiSDV17UnifiedDrive)return;
+    cancelGlow();
+    const stamp=glowEpoch;
+    let confirmedActivation=false;
     busy=true;errorText="";render();
     try{
       await window.PiSDV17UnifiedDrive.toggle(event,button.dataset.driveMode,(text,tone="neutral")=>{
-        if(tone==="error")errorText=text;message(text,tone);
+        if(tone==="error"){errorText=text;confirmedActivation=false;}
+        // Only the existing post-start backend readback emits this outcome.
+        // STOP success, saved preferences and ordinary polls cannot glow.
+        if(tone==="good"&&text==="AI driving active")confirmedActivation=true;
+        message(text,tone);
       });
-    }finally{busy=false;render();}
+    }catch(error){
+      confirmedActivation=false;
+      throw error;
+    }finally{
+      busy=false;render();
+      if(confirmedActivation&&stamp===glowEpoch&&!errorText&&!document.hidden&&
+         button.getAttribute("aria-pressed")==="true"&&!button.disabled&&
+         observed?.safety?.latched!==true&&
+         !["locked","pending","failed"].includes(document.body.dataset.pisdV17Transition)){
+        button.classList.add("v17-confirmed-glow");
+      }
+    }
   });
   render();
 })();

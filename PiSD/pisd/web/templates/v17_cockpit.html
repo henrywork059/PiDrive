@@ -34,11 +34,11 @@
     <nav id="v17ModeNav" aria-label="Unified driving cockpit" hidden></nav>
     <div id="v17DrivingModeDock" class="v17-driving-mode-dock" role="group" aria-label="Toggle AI driving mode">
       {% for value,label in [('steering_and_throttle','AI steering and throttle'),('steering_manual_throttle','AI steering, manual throttle'),('steering_only','AI steering, fixed throttle')] %}
-      <button type="button" class="v17-driving-mode-button" data-drive-mode="{{ value }}" aria-label="{{ label }}" title="{{ label }}" aria-pressed="false" disabled>
-        <svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><circle cx="10" cy="15" r="7"/><circle cx="10" cy="15" r="2"/><path d="M4 12h12M10 17v5"/>
-        {% if value=='steering_and_throttle' %}<path d="M23 5l-5 9h5l-2 10 8-12h-5l2-7z"/>
-        {% elif value=='steering_manual_throttle' %}<path d="M24 5v20M20 9l4-4 4 4M20 21l4 4 4-4"/><rect x="20" y="13" width="8" height="4" rx="1"/>
-        {% else %}<rect x="19" y="12" width="10" height="10" rx="2"/><path d="M21 12V9a3 3 0 0 1 6 0v3M24 16v3"/>{% endif %}
+      <button type="button" class="v17-driving-mode-button" data-drive-mode="{{ value }}" aria-label="{{ label }}" title="{{ label }}" aria-describedby="v17DrivingModeStatus" aria-pressed="false" disabled>
+        <svg viewBox="0 0 40 46" aria-hidden="true" focusable="false"><circle cx="20" cy="17" r="14"/><circle cx="20" cy="17" r="3.5"/><path d="M7 13L16 16M24 16L33 13M20 21V31"/>
+        {% if value=='steering_and_throttle' %}<text x="20" y="43" font-size="9" font-weight="700" text-anchor="middle" fill="currentColor" stroke="none">AUTO</text>
+        {% elif value=='steering_manual_throttle' %}<path d="M10 39H30M10 39L14 35M10 39L14 43M30 39L26 35M30 39L26 43"/>
+        {% else %}<path d="M11 36H29M11 42H29"/>{% endif %}
         </svg>
       </button>
       {% endfor %}
