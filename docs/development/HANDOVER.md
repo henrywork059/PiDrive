@@ -263,3 +263,7 @@ Base e88232f; main 1925cf43; PR #140. Reconcile M06 browser expectations with ac
 ### 2026-12-01 — Model library prediction journey
 
 From 6d3350c5; observed predecessor e88232f AI/replay 46470575195 failed on retired Settings prediction control after earlier migrated scenarios progressed. Preserve real upload/load/predict/delete sequence via supported cockpit and guarded Settings navigation. Source-only change, full exact CI/artifacts unverified; main 1925cf43 unchanged, PR #140 open. No release or version change.
+
+### 2026-12-01 — M01 matched comparison and adaptive readiness
+
+Base f426275; prior AI/replay, native Qt and cross-platform browser diagnostics exact PASS; frame comparison migration and confirmed-idle 1400ms pacing, 500ms other readiness retained; 33 isolated source assertions PASS. Original measurement windows/count envelope retained by equivalent status function, raw endpoint deltas and no duplicate FPS. Full successor browser/performance/physical qualification unverified. No merge, stable marker or motor-control change.

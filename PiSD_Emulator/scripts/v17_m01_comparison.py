@@ -39,7 +39,9 @@ def capture_v17_comparison(browser, runtime, origin, output, revision):
     output.mkdir(parents=True,exist_ok=True)
     report={"revision":revision,"scope":"matched same-run virtual browser comparison; no latency threshold",
             "hardware_enabled":False,"polling_period_ms":{"GET /api/camera/fps-stats":850,
-                "GET /api/status":1400,"GET /api/ai/status":1400},"pairs":[]}
+                "GET /api/status":1400,"GET /api/ai/status":1400},
+            "comparison_contract":"Match idle status observation counts by function; retain raw endpoint counts and timestamps. Unified replaces separate manual FPS polling; zero redundant FPS requests required. One-request timer phase tolerance unchanged.",
+            "pairs":[]}
     path=output/"v17-m01-comparison.json"
 
     def save():
@@ -74,6 +76,8 @@ def capture_v17_comparison(browser, runtime, origin, output, revision):
         live="#mdrvLiveCamera" if mode=="manual" else "#aiLive"
         frame="#mdrvPreviewFrame" if mode=="manual" else "#aiPreviewFrame"
         stop="#mdrvStopTop" if mode=="manual" else "#aiStopAll"
+        if not classic:
+            arm,live,frame,stop="#aiEnableMotor","#aiLive","#aiPreviewFrame","#aiStopAll"
         context=browser.new_context(viewport={"width":viewport[0],"height":viewport[1]})
         row={"variant":variant,"sample":sample,"errors":[]}
         pair["samples"].append(row)
@@ -97,7 +101,13 @@ def capture_v17_comparison(browser, runtime, origin, output, revision):
                 expect(page.locator("body")).to_have_attribute("data-pisd-v17-ready","true")
                 expect(page.locator("#v17CameraStage")).to_be_visible()
                 expect(page.locator(frame)).to_be_visible()
-            expect(page.locator(arm)).not_to_be_checked()
+                expect(page.locator("body")).to_have_attribute("data-v17-unified","true")
+                expect(page.locator(arm)).to_be_hidden()
+                expect(page.locator("#v17DrivingModeDock [aria-pressed='true']")).to_have_count(0)
+                ai=runtime._app.config["pisd_services"]["ai_drive"].status()
+                assert not ai["running"] and not ai["drive_output_enabled"]
+                neutral()
+            if classic:expect(page.locator(arm)).not_to_be_checked()
             row["navigation_to_shell_ms"]=(time.monotonic()-started)*1000
             action=time.monotonic() if classic else started
             if classic and page.locator(frame).get_attribute("data-preview-mode")!="live":
@@ -129,6 +139,14 @@ def capture_v17_comparison(browser, runtime, origin, output, revision):
             page.evaluate("window.scrollTo(0,0)")
             page.wait_for_function("scrollY===0")
             row["geometry"]=page.locator(frame).evaluate(GEOMETRY)
+            # Measure the same positively neutral unarmed state as Classic.
+            # Unified may initially hold emulator-only neutral authority;
+            # use the actual STOP action after navigation timing is recorded.
+            if not classic:
+                page.locator(stop).click()
+                expect(page.locator("body")).to_have_attribute("data-pisd-v17-transition","confirmed")
+                expect(page.locator(arm)).not_to_be_checked()
+                neutral()
             # One long window per variant/pair, with per-request timestamps.
             # A one-request endpoint-count difference is the timer phase
             # envelope, not a new performance threshold. Keep actual counts.
@@ -139,7 +157,7 @@ def capture_v17_comparison(browser, runtime, origin, output, revision):
                 page.wait_for_timeout(17000)
                 elapsed=time.monotonic()-begin
                 quiet=events[offset:]
-                allowed={"GET /api/camera/fps-stats","GET /api/status"} if mode=="manual" else {"GET /api/ai/status"}
+                allowed={"GET /api/camera/fps-stats","GET /api/status"} if classic and mode=="manual" else {"GET /api/ai/status"}
                 labels=[m+" "+p for _,m,p in quiet]
                 assert set(labels)==allowed,labels
                 row["quiet_window_ms"]=elapsed*1000
@@ -147,11 +165,11 @@ def capture_v17_comparison(browser, runtime, origin, output, revision):
                 row["quiet_timestamps_ms"]={k:[round((t-begin)*1000,3) for t,m,p in quiet if m+" "+p==k] for k in sorted(allowed)}
                 row["quiet_interval_median_ms"]={k:statistics.median([v-u for u,v in zip(ts,ts[1:])]) for k,ts in row["quiet_timestamps_ms"].items()}
             if not classic and sample==0:
-                # Named navigation, actual Tab order and focus-visible styling.
-                nav=page.get_by_role("navigation",name="Driving cockpit mode")
-                links=[nav.get_by_role("link",name=n,exact=True) for n in ("Manual","AI")]
-                assert nav.get_by_role("link").count()==2
-                assert nav.locator('[aria-current="page"]').count()==1
+                # The unified cockpit replaced the two mode links with
+                # actual Settings / AI settings / STOP header controls.
+                nav=page.get_by_role("navigation",name="Cockpit actions")
+                expect(page.locator("#v17ModeNav")).to_be_hidden()
+                links=[nav.get_by_role("link",name="Settings",exact=True),nav.get_by_role("button",name="AI settings",exact=True),nav.get_by_role("button",name="STOP",exact=True)]
                 links[0].focus()
                 page.keyboard.press("Shift+Tab")
                 page.keyboard.press("Tab")
@@ -210,8 +228,14 @@ def capture_v17_comparison(browser, runtime, origin, output, revision):
                 for variant in order:
                     measure(mode,viewport,variant,sample,pair)
             first={r["variant"]:r for r in pair["samples"] if r["sample"]==0}
-            counts={k:first["v17"]["quiet_counts"][k]-v for k,v in first["classic"]["quiet_counts"].items()}
+            classic_counts=first["classic"]["quiet_counts"]
+            unified_counts=first["v17"]["quiet_counts"]
+            classic_status="GET /api/status" if mode=="manual" else "GET /api/ai/status"
+            counts={"matched_status_observation":unified_counts["GET /api/ai/status"]-classic_counts[classic_status]}
             pair["quiet_count_delta"]=counts
+            pair["raw_endpoint_count_delta"]={k:unified_counts.get(k,0)-classic_counts.get(k,0) for k in sorted(set(classic_counts)|set(unified_counts))}
+            assert unified_counts.get("GET /api/camera/fps-stats",0)==0,unified_counts
+            assert sum(unified_counts.values())<=sum(classic_counts.values())+1,(classic_counts,unified_counts)
             pair["timing_medians_ms"]={}
             for variant in ("classic","v17"):
                 rows=[r for r in pair["samples"] if r["variant"]==variant]

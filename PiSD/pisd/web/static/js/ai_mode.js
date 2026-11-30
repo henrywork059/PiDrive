@@ -57,6 +57,30 @@
   let lastReadinessStatus = initial;
   let readinessPollBusy = false;
   let readinessOffline = false;
+  let lastReadinessPollAt = -Infinity;
+  // Match the established idle observation cadence only when a positively
+  // observed neutral, inactive runtime is not engaged in another workflow.
+  // Unknown, armed, active, recording, prediction and recovery retain fast
+  // observations. This does not control motor leases, inference or STOP.
+  function v17ReadinessPeriod(status, offline, interactive) {
+    const ai=status?.ai_mode||status?.ai, motor=status?.motor;
+    const idle=!offline&&!interactive&&status?.safety?.latched===false&&
+      ai?.running===false&&ai?.drive_output_enabled===false&&ai?.camera_frame_fault_latched!==true&&
+      motor?.manual_lease_active===false&&status?.recording?.running===false&&
+      status?.camera?.running===true&&Number(status.camera.frame_seq)>0&&
+      ["last_left","last_right","last_intended_left","last_intended_right"].every(k=>typeof motor[k]==="number"&&motor[k]===0);
+    return idle?1400:500;
+  }
+  function tickUnifiedReadiness() {
+    const transition=document.body.dataset.pisdV17Transition;
+    const interactive=Boolean(els.aiEnableMotor?.checked||manualDriveDragging||
+      manualDriveKeyboardThrottle||manualDriveKeyboardSteering||recordingRunning||
+      window.PiSDV17ManualPrediction?.isActive()||window.PiSDV17ManualPrediction?.hasPending()||
+      document.body.dataset.v17AIOutputOpen==="true"||
+      ["locked","pending","failed"].includes(transition));
+    if(performance.now()-lastReadinessPollAt>=v17ReadinessPeriod(lastReadinessStatus,readinessOffline,interactive))
+      void pollOperatingReadiness();
+  }
   function renderOperatingReadiness(status = lastReadinessStatus, offline = readinessOffline) {
     readinessOffline = offline;
     lastReadinessStatus = status || lastReadinessStatus;
@@ -98,6 +122,7 @@
     // Active AI has a single full-status polling owner; idle uses this loop.
     if (readinessPollBusy || statusTimer || document.hidden || unifiedModeBusy) return;
     const modeEpoch=unifiedModeEpoch;
+    lastReadinessPollAt=performance.now();
     readinessPollBusy = true;
     const recordingRead = recordingGate.read();
     try {
@@ -2286,7 +2311,10 @@
   }
   renderOperatingReadiness(initial, false);
   if (correctionDestination) els.aiCorrectionTab?.focus();
-  window.setInterval(pollOperatingReadiness, unified ? 500 : 1400);
+  // One timer per document. Local scheduling does not send extra HTTP
+  // requests; a change of activity can shorten the next due interval.
+  if(unified)window.setInterval(tickUnifiedReadiness,100);
+  else window.setInterval(pollOperatingReadiness,1400);
   refreshModels().then(() => refreshStatus()).then(() => refreshAIRecordingFiles()).then(() => refreshLastErrors());
   pollOperatingReadiness();
 })();
