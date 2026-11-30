@@ -98,9 +98,20 @@ Continue PiDrive [workstream] from exact HEAD [SHA] on [branch/PR]. Verify live 
 - Local DC5 code-candidate checks: focused tests 9/9 PASS, Python compilation PASS, diff check PASS. Full local browser execution was unavailable because pinned Playwright was absent; exact combined-source GitHub CI above passed.
 - No physical tests, stable promotion, release, deployment, or owner acceptance. Next authorized work must address remaining D05/D06 evidence and owner design/functional acceptance; do not infer acceptance from the index or green scoped CI.
 
+## 7. Required completion addendum for new milestones (2026-11-29)
+
+Use [Functional completion](FUNCTIONAL_COMPLETION.md) for status semantics. Add this requirement-level table (replaces ambiguous complete/partial shorthand for new records, not historical records):
+
+| Original ID / owner source | Observable workflow and result | Implemented | Integrated | Software | Design/UX | Owner | Physical/release | Evidence / blocker |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| | | | | | | | | |
+
+Report separate counts with original denominator and unresolved IDs; justify N/A. Include actual before/after visual comparison and remaining requirements, source/tested SHA vs documentation HEAD, pending CI and independent useful work performed while it ran, and next substantial authorized batch. State whether further milestones are already authorized and whether a real blocker requires a decision. Do not infer owner acceptance, merge, promotion or deployment. Keep a single canonical progress tracker and link evidence rather than duplicate inconsistent status snapshots.
 
 ## V17 owner camera startup correction — 2026-11-30
 
 - Owner request: no Start live button; automatically connect camera when entering V17 Manual/AI. Base `e8388b7435d6b045b30369f0fde8c4eca9b8f930`, PiSD 1.0.0 candidate. Scope is V17-D01 camera-first UX, not new authority or release policy. Classic and Camera settings controls remain intact.
 - Candidate removes the buttons, starts once on cold entry, reuses warm camera, reports refusal, and retains explicit motor/AI authorization and safety latches. Updated existing browser probes and added refusal/reload/warm-reuse assertions. See `PiSD/PATCH_NOTES/V17_CAMERA_AUTOSTART_OWNER_CORRECTION.md`.
 - Implementation candidate only; exact CI, screenshot inspection, design and owner acceptance remain pending. No physical tests, merge, stable promotion, release or deployment.
+
+- Qualification checkpoint for exact candidate `7b064078eb4dba079fdd82c5dc0182c57abce17d`, tree `4d9d9f738affe78ffd87e41704afcb6e168e710f`: five applicable CI runs succeeded (46410713843 browser, 46410713836 diagnostics, 46410713976 AI/replay, 46410713899 Windows Qt, 46410713904 regression); performance 46410713845 and RC06–08 46410713910 skipped, not PASS. Independently downloaded artifacts 15374266437 and 15372439968; outer SHA-256 matched GitHub digests, all outer/nested ZIP CRC checks passed, all PNGs decoded, and browser index hashes for 9 reports, 54 screenshots and 4 ZIPs matched. AI/replay authority reports bind to test-merge revision `0a6af767daa7b3e62c0bb2bfa30b259565c06b46`, whose tree equals the candidate tree. Shell report confirms cold failure visible, single attempt, reload recovery, no authorization, and all four Manual/AI desktop/portrait cases reuse a warm camera with one stream. Reviewed selected actual Manual/AI desktop, portrait, iframe, capture, AI-drive/fault/takeover/stop screenshots; portrait unused space and authority/status overlays remain visual limitations, not design acceptance. No physical operation. Reconcile documentation-only main advancement through #138/#126/#127 by preserving their text and identical candidate runtime blobs; exact successor CI pending. No merge/release/design acceptance claim.

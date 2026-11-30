@@ -103,3 +103,7 @@ Treat these as historical references unless explicitly required:
 - root-level timestamped zip snapshots
 
 Do not promote archived folders in quick-start sections.
+
+## 11) Functional completion and document authority (2026-11-29)
+
+This guide governs maintenance; it does not limit authorized active engineering to low-risk/document-only work. Follow [AGENTS.md](AGENTS.md) and [functional completion standard](docs/development/FUNCTIONAL_COMPLETION.md) for substantive development, including authorized PiSD_Emulator integration. The concise [ChatGPT Project instruction](docs/development/PROJECT_INSTRUCTIONS.md) is a paste-ready summary, not a substitute for live repository policy. Record original requirement IDs, observable workflow outcomes and distinct implementation/integration/software/design/owner/physical states. Keep the canonical plan, progress tracker and handover consistent; historical snapshots remain clearly dated. Verify actual served/launch paths, current versions and selected modes, not just file existence. Do not claim a redesigned UI is finished without inspecting real screenshots against approved decisions. Documentation-only updates must leave runtime, tests, workflows and version markers intact; run mandatory applicable CI, not merely optional compile checks. No authority to merge, promote or deploy follows from editing docs.
