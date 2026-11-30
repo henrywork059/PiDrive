@@ -38,3 +38,7 @@ Replace both microchip masks with the selected A1 angular PCB brain outline, sym
 ### Owner refinement: maximize responsive live camera
 
 Remove the fixed 246/226/170px viewport deductions and joystick-height bottom padding. Size the shared V17 live frame against the actual stage content height (container units, dynamic-viewport fallback), width and decoded camera ratio. Keep a compact top control band (two rows on narrow screens), safe-area spacing, original camera image and coincident overlays, existing floating joystick/authority controls and capture overlay/rail observer. No cropping or stretching intended; portrait letterboxing can remain due to camera aspect ratio. CSS-only; actual browser geometry, short/portrait/iframe and recording-control overlap not verified. No runtime, config or version change.
+
+### Owner update: recording timer
+
+Use the existing backend monotonic elapsed_seconds and confirmed session state, with a display-only 250ms clock refresh bounded by a 4.2s freshness window. No additional API polling. Keep the original indicator attached to the actual camera upper-right even in narrow capture rail layout; hide confirmed off, preserve pending/finalising/unknown and red active dot. Reload and mode switch reconcile actual session elapsed from backend; no fabricated start time. Visibility/pagehide clears local confirmation. Code-only; browser/recording regressions not executed. No change to recording storage, format or motor authority.

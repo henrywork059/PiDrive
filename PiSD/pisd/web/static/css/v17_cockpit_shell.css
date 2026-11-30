@@ -590,3 +590,20 @@ body.v17-cockpit-page .v17-authority-warning {
   overflow-wrap: anywhere;
 }
 body.v17-cockpit-page .v17-authority-warning[hidden] { display: none !important; }
+
+/* V17-D06: recording clock always follows the actual camera bounds. */
+body.v17-cockpit-page #v17CameraStage > :is(#mdrvPreviewFrame, #aiPreviewFrame) > .v17-capture-indicator {
+  position: absolute !important;
+  inset: 8px 8px auto auto !important;
+  z-index: 11;
+  max-width: calc(100% - 16px);
+  box-sizing: border-box;
+  margin: 0 !important;
+  padding: 5px 9px !important;
+  border-radius: 999px;
+  text-align: right;
+  font: 700 .78rem/1.2 "PiDrive Plex Mono", "IBM Plex Mono", ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+body.v17-cockpit-page .v17-capture-indicator[hidden] { display: none !important; }

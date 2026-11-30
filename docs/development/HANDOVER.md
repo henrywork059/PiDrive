@@ -124,3 +124,5 @@ Continue PiDrive [workstream] from exact HEAD [SHA] on [branch/PR]. Verify live 
 - Owner selected PCB brain A1 for both AI guide and prediction action icons. Both CSS masks updated; centering and existing behavior preserved. Code-only; no visual acceptance, test execution, merge or version change.
 
 - Owner camera-size refinement: maximize uncropped V17 live image against real stage dimensions instead of fixed large bottom reservation, with responsive top control band and existing capture-placement logic. CSS-only, untested; desktop/mobile/iframe geometry and overlap remain unverified.
+
+- Owner recording-timer update: existing backend elapsed_seconds drives upper-right camera indicator in both modes; hide confirmed off, keep pending/fault states, bound local display interpolation without new requests. Code-only, untested; real recording, reload/mode-switch, responsive position and fault checks outstanding. No merge or promotion.

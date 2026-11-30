@@ -116,12 +116,38 @@
     const state = createCaptureState();
     if (record) { record.classList.add('v17-capture-button','v17-record-button'); record.type = 'button'; }
     if (snapshot) { snapshot.classList.add('v17-capture-button','v17-snapshot-button'); snapshot.type = 'button'; }
+    // Backend monotonic elapsed_seconds is authoritative. Between existing
+    // status reads, interpolate briefly with the browser monotonic clock.
+    // A hung/offline read must not leave a red recording timer advancing.
+    let sample = null, clockTimer = null;
+    const freshnessMs = 4200;
+    function clearClock() {
+      if (clockTimer !== null) clearTimeout(clockTimer);
+      clockTimer = null;
+    }
     function render() {
+      clearClock();
+      if (sample && performance.now() - sample.at > freshnessMs) {
+        sample = null;
+        state.unverified();
+      }
       const v = state.view();
       if (indicator) {
         indicator.dataset.recording = v.phase === 'active' ? 'on' : v.phase === 'off' ? 'off' : 'unknown';
         indicator.dataset.v17CaptureState = v.phase;
-        if (indicator.textContent !== v.text) indicator.textContent = v.text;
+        indicator.hidden = v.phase === 'off';
+        let text = v.text;
+        if (v.phase === 'active') {
+          const elapsed = sample && Number.isFinite(sample.elapsed)
+            ? Math.floor(sample.elapsed + Math.max(0, performance.now() - sample.at) / 1000) : null;
+          text = elapsed === null ? 'REC elapsed unknown' :
+            'REC ' + String(Math.floor(elapsed / 60)).padStart(2,'0') + ':' + String(elapsed % 60).padStart(2,'0');
+        }
+        if (indicator.textContent !== text) indicator.textContent = text;
+        // The visible red dot is decorative; announce state changes rather
+        // than every second. Preserve an accessible recording label.
+        indicator.setAttribute('aria-live', v.phase === 'active' ? 'off' : 'polite');
+        if (v.phase === 'active' && !document.hidden) clockTimer = setTimeout(render, 250);
       }
       if (record) {
         record.disabled = !v.canRecord;
@@ -136,10 +162,22 @@
         snapshot.title = 'Capture snapshot';
       }
     }
+    window.addEventListener('pagehide', () => { clearClock(); sample = null; state.unverified(); render(); });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) { clearClock(); sample = null; state.unverified(); render(); }
+    });
     render();
     return {...state,
-      observe(data) { state.observe(data); render(); },
-      unverified() { state.unverified(); render(); },
+      observe(data) {
+        state.observe(data);
+        sample = state.phase() === 'active' ? {
+          at: performance.now(),
+          elapsed: typeof data.elapsed_seconds === 'number' && Number.isFinite(data.elapsed_seconds) && data.elapsed_seconds >= 0
+            ? data.elapsed_seconds : null
+        } : null;
+        render();
+      },
+      unverified() { sample = null; state.unverified(); render(); },
       begin(action) { const ok = state.begin(action); render(); return ok; },
       finish() { state.finish(); render(); }};
   }

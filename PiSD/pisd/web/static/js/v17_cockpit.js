@@ -325,6 +325,9 @@
     if(manual&&predict._v17Notice)dock.append(predict._v17Notice);
     indicator.classList.add("v17-capture-indicator");
     indicator.setAttribute("role","status");
+    // The session clock stays on the image even when capture buttons use
+    // the narrow-screen rail. Do not recreate it on resize or mode change.
+    frame.append(indicator);
     const format = value => typeof value === "number" && Number.isFinite(value) && Math.abs(value)<=1 ?
       (value>=0?"+":"") + value.toFixed(2) : "—";
     window.PiSDV17CapturePlacement = {
@@ -345,8 +348,8 @@
       const focused = document.activeElement;
       const keepFocus = dock.contains(focused) || indicator.contains(focused);
       frame.dataset.v17CapturePlacement = placement;
-      if (placement==="overlay") frame.append(dock,indicator);
-      else { frame.after(dock); dock.append(indicator); }
+      if (placement==="overlay") frame.append(dock);
+      else frame.after(dock);
       if (keepFocus && focused?.isConnected) focused.focus({preventScroll:true});
     };
     placeCapture();
