@@ -885,3 +885,11 @@ body.v17-cockpit-page .v17-manual-throttle-pad[aria-disabled="true"] {opacity:.6
 body.v17-cockpit-page .v17-throttle-track {position:relative;width:4px;height:100%;background:var(--vd-line,#59626d);border-radius:3px}
 body.v17-cockpit-page #v17ManualThrottleKnob {position:absolute;width:24px;height:24px;left:50%;top:50%;transform:translate(-50%,-50%);border-radius:50%;background:var(--v17-shell-teal)}
 body.v17-cockpit-page #v17ManualThrottleValue {font-size:.75rem;font-variant-numeric:tabular-nums}
+
+/* Persistent AI activation above the existing joystick. State is readback,
+   not a cosmetic toggle; STOP remains an independent emergency action. */
+body.v17-cockpit-page #v17AIPrimaryAction {display:inline-flex;align-items:center;justify-content:center;gap:7px;white-space:normal!important}
+body.v17-cockpit-page #v17AIPrimaryAction svg {flex:none;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+body.v17-cockpit-page .v17-ai-activation-status {order:4;width:100%;font-size:.72rem;line-height:1.25;text-align:right;color:var(--v17-shell-muted);overflow-wrap:anywhere}
+body.v17-cockpit-page .v17-ai-activation-status[data-state="active"] {color:var(--v17-control-teal,var(--v17-shell-teal))}
+body.v17-cockpit-page .v17-ai-activation-status[data-state="unknown"] {color:var(--v17-control-amber,#ffbd57)}

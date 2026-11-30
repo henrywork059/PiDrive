@@ -156,3 +156,5 @@ Continue PiDrive [workstream] from exact HEAD [SHA] on [branch/PR]. Verify live 
 - AI output refinement: three driving modes, mode cards and conditional controls. Manual-throttle mode is an isolated emulator-only candidate, with fenced held input, zero release and authority watchdog expiry; physical/Classic drive explicitly refused. No physical activation or acceptance. JS syntax only; Python/backend/browser/safety/restart gates outstanding. No merge/version change.
 
 - Follow-up: enforced zero acknowledgement before re-press; added focused manual-throttle negative and unit tests (not run). JS syntax checked; emulator integration and full CI remain unverified.
+
+- Owner requested AI Activate/Deactivate. Existing primary action remains visible, with explicit blocked/active/unknown state and neutral-fenced deactivation. Separate STOP unchanged. JS syntax only; browser and safety qualification outstanding. No merge/version change.
