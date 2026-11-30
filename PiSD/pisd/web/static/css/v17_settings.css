@@ -260,3 +260,58 @@ body.v17-settings-page .v17-settings-sr-only {
 body.v17-settings-page .v17-calibration-idle svg {width:36px;height:36px;opacity:.36}
 body.v17-settings-page .v17-parameter-group[data-advanced="true"] summary {color:var(--st-muted)}
 body.v17-settings-page .v17-parameter-group[data-advanced="true"][open] summary {color:var(--st-accent)}
+
+/* Compact technical view: the whole right workspace stays visible while
+   calibration controls scroll; no fixed square drawing or oversized blank canvas. */
+body.v17-settings-page .v17-calibration-diagram {
+  padding:8px;min-width:0;align-self:start;
+}
+body.v17-settings-page #v17PhysicalTabs {margin-bottom:5px}
+body.v17-settings-page #v17PhysicalTabs button {padding:6px 8px!important}
+body.v17-settings-page #v17PhysicalDiagram {
+  --v17-diagram-height:clamp(132px,24dvh,220px);
+  width:min(100%,calc(var(--v17-diagram-height) * var(--v17-diagram-ratio,2.222222)))!important;
+  height:auto!important;max-height:var(--v17-diagram-height)!important;
+  margin-inline:auto;overflow:hidden;display:block;
+}
+body.v17-settings-page #v17PhysicalDiagram text {font-size:12px;fill:#edf1f7}
+body.v17-settings-page #v17PhysicalDiagram[data-diagram-view="image"] text {font-size:4.4px}
+body.v17-settings-page #v17PhysicalDiagram :is(path,line)[data-role] {
+  vector-effect:non-scaling-stroke;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.5;stroke:#9db5c7;
+}
+body.v17-settings-page #v17PhysicalDiagram [data-role="ground"] {stroke:#aab3bf;stroke-width:1.8}
+body.v17-settings-page #v17PhysicalDiagram [data-role="reference"],
+body.v17-settings-page #v17PhysicalDiagram [data-role="optical_reference"] {stroke:#89939f;stroke-dasharray:4 4;stroke-width:1}
+body.v17-settings-page #v17PhysicalDiagram [data-role="fov"] {fill:#57ffed;fill-opacity:.11;stroke:#57ffed;stroke-opacity:.4}
+body.v17-settings-page #v17PhysicalDiagram [data-role="fov_edge"] {stroke:#57ffed;stroke-opacity:.75}
+body.v17-settings-page #v17PhysicalDiagram [data-role="optical_axis"] {stroke:#edf1f7;stroke-dasharray:5 3}
+body.v17-settings-page #v17PhysicalDiagram [data-role="camera"] {fill:#203a38;stroke:#57ffed;stroke-width:1.5}
+body.v17-settings-page #v17PhysicalDiagram [data-role="camera_origin"] {fill:#57ffed;stroke:#17191d;stroke-width:1}
+body.v17-settings-page #v17PhysicalDiagram :is([data-role="axle"],[data-role="base"],[data-role="wheel"]) {fill:#89939f;stroke:#17191d;stroke-width:1}
+body.v17-settings-page #v17PhysicalDiagram [data-role="corridor"] {fill:#57ffed;fill-opacity:.15;stroke:#57ffed;stroke-opacity:.7}
+body.v17-settings-page #v17PhysicalDiagram :is([data-role="boundary"],[data-role="left"],[data-role="right"]) {stroke:#57ffed;stroke-width:1.9}
+body.v17-settings-page #v17PhysicalDiagram [data-role="center"] {stroke:#57ffed;stroke-dasharray:5 4;stroke-width:1.5}
+body.v17-settings-page #v17PhysicalDiagram :is(path,line)[data-highlight="true"] {stroke:#57ffed;stroke-opacity:1;stroke-width:2.5}
+body.v17-settings-page .v17-diagram-metrics {display:flex;flex-wrap:wrap;gap:3px 12px;padding:6px 2px 0;font-size:.74rem;color:var(--st-muted)}
+body.v17-settings-page .v17-diagram-metric {display:inline-flex;gap:4px;align-items:baseline;white-space:normal}
+body.v17-settings-page .v17-diagram-metric strong {color:var(--st-text);font-variant-numeric:tabular-nums;font-weight:650}
+body.v17-settings-page #v17CalFocus {margin:4px 2px 0;min-height:0}
+@media(min-height:560px) {
+  body.v17-settings-page .v17-calibration-side {
+    position:sticky;top:calc(var(--v17-settings-header-height,58px) + 8px);
+    align-self:start;grid-template-rows:auto minmax(0,1fr) auto;
+    max-height:calc(100dvh - var(--v17-settings-header-height,58px) - 20px);
+    min-height:0;gap:6px;
+  }
+  body.v17-settings-page .v17-calibration-controls {
+    overflow:auto;min-height:0;max-height:none;overscroll-behavior:contain;
+    scrollbar-gutter:stable;scroll-padding:8px;
+  }
+  body.v17-settings-page .v17-overlay-save {position:static;padding:0}
+}
+@media(max-height:559px) {
+  body.v17-settings-page .v17-calibration-side {position:static;max-height:none}
+  body.v17-settings-page .v17-calibration-controls {overflow:visible;max-height:none}
+  body.v17-settings-page #v17PhysicalDiagram {--v17-diagram-height:clamp(92px,22dvh,132px)}
+  body.v17-settings-page .v17-overlay-save {position:static}
+}

@@ -15,47 +15,105 @@
   const line=(a,b,highlight=false)=>element("line",{x1:a[0],y1:a[1],x2:b[0],y2:b[1],"data-highlight":highlight});
   const label=(x,y,t)=>element("text",{x,y},t);
   const path=(points,role,highlight=false,closed=false)=>element("path",{d:points.length?"M "+points.map(p=>p.join(" ")).join(" L ")+(closed?" Z":""):"","data-role":role,"data-highlight":highlight});
+  // Side and top are local technical views. Equal world-axis scales retain
+  // physical proportions; padding accommodates fixed-size schematic markers.
+  function fitPoints(points){
+    const xs=points.map(q=>q[0]),ys=points.map(q=>q[1]);
+    const minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys);
+    const scale=Math.min(282/Math.max(.001,maxX-minX),112/Math.max(.001,maxY-minY));
+    const cx=(minX+maxX)/2,cy=(minY+maxY)/2;
+    return q=>[160+(q[0]-cx)*scale,72+(q[1]-cy)*scale];
+  }
   function drawDiagram(g,p){
     diagram.replaceChildren();
-    if(!g.ok){label(3,12,"Unsupported preview");return;}
-    diagram.setAttribute("preserveAspectRatio",tab==="image"?"none":"xMidYMid meet");
-    diagram.style.aspectRatio=tab==="image"?g.k.width+" / "+g.k.height:"16 / 9";
-    if(tab==="image"){
+    const metrics=$("v17DiagramMetrics");
+    metrics.replaceChildren();
+    const metric=(name,value)=>{
+      const item=document.createElement("span");
+      item.className="v17-diagram-metric";
+      const term=document.createElement("span");term.textContent=name;
+      const val=document.createElement("strong");val.textContent=value;
+      item.append(term,val);metrics.append(item);
+    };
+    const image=tab==="image"&&g.ok;
+    const ratio=image?g.k.width/g.k.height:320/144;
+    diagram.setAttribute("viewBox",image?"0 0 100 100":"0 0 320 144");
+    diagram.setAttribute("preserveAspectRatio",image?"none":"xMidYMid meet");
+    diagram.style.aspectRatio=String(ratio);
+    diagram.style.setProperty("--v17-diagram-ratio",String(ratio));
+    diagram.dataset.diagramView=tab;
+    if(!g.ok){label(16,72,"Unsupported preview");return;}
+    const segment=(a,b,role,highlight=false)=>{
+      const e=line(a,b,highlight);e.setAttribute("data-role",role);return e;
+    };
+    const marker=(q,role,r=3)=>element("circle",{cx:q[0],cy:q[1],r,"data-role":role});
+    if(image){
       if(gridToggle.checked){
         const lattice=G.perspectiveGrid(p,g);
         for(const key of ["depth","cross","horizon","vanishing"])element("path",{d:lattice[key],class:"v17-perspective-diagram-line","data-grid":key});
       }
       const y=100*g.k.horizon/g.k.height,cy=p.optical_y*100;
-      line([0,cy],[100,cy],focused==="optical_y");line([50,cy-3],[50,cy+3],true);
-      if(!gridToggle.checked&&y>=0&&y<=100)line([0,y],[100,y],focused==="pitch"||focused==="horizontal_fov");
-      label(3,8,"Optical centre "+cy.toFixed(1)+"%");
-      label(3,15,"Horizon "+y.toFixed(1)+"%");
+      if(!gridToggle.checked&&y>=0&&y<=100)element("path",{d:"M 0 "+y+" H 100",class:"v17-perspective-diagram-line","data-grid":"horizon"});
+      segment([0,cy],[100,cy],"optical_reference",focused==="optical_y");
+      segment([48,cy],[52,cy],"optical_reference",true);
+      segment([50,Math.max(0,cy-2)],[50,Math.min(100,cy+2)],"optical_reference",true);
       for(const [k,d] of Object.entries(G.paths(g)))element("path",{d,"data-role":k==="surface"?"corridor":k,"data-highlight":k==="center"});
+      metric("Optical centre",cy.toFixed(1)+"%");
+      metric("Horizon",y.toFixed(1)+"%"+(y<0||y>100?" · off frame":""));
     }else if(tab==="side"){
-      const range=Math.max(.5,p.camera_height,Math.abs(p.forward_offset),p.maximum_speed*p.lookahead);
-      const scale=34/range,ax=34,ground=78,x=ax+p.forward_offset*scale,y=ground-p.camera_height*scale;
-      line([4,ground],[96,ground]);line([ax,ground],[x,ground],focused==="forward_offset");
-      line([x,ground],[x,y],focused==="camera_height");
-      element("circle",{cx:x,cy:y,r:1.6,fill:"#57ffed"});
+      // Local mount/FOV illustration, intentionally independent of lookahead.
+      // Ray lengths are illustrative; the angles and mount coordinates are real draft values.
+      const axle=[0,0],base=[p.forward_offset,0],cam=[p.forward_offset,-p.camera_height];
       const a=p.pitch*Math.PI/180,top=g.k.topAngle*Math.PI/180,bottom=g.k.bottomAngle*Math.PI/180;
-      for(const [role,ang] of [["upper_ray",a-top],["optical_axis",a],["lower_ray",a+bottom]]){
-        const ray=line([x,y],[x+28*Math.cos(ang),y+28*Math.sin(ang)],["pitch","horizontal_fov","optical_y"].includes(focused));
-        ray.setAttribute("data-role",role);
-      }
-      label(3,8,"Mount height "+p.camera_height.toFixed(2)+" m");
-      label(3,15,"Vertical FOV "+g.k.verticalFov.toFixed(1)+"°");
-      label(3,22,"Pitch "+p.pitch.toFixed(1)+"°");
+      const length=Math.max(.18,p.camera_height*1.65,Math.abs(p.forward_offset)*.55);
+      const ray=ang=>[cam[0]+length*Math.cos(ang),cam[1]+length*Math.sin(ang)];
+      const upper=ray(a-top),axis=ray(a),lower=ray(a+bottom);
+      const points=[axle,base,cam,upper,axis,lower];
+      const extent=Math.max(.08,Math.max(...points.map(q=>q[0]))-Math.min(...points.map(q=>q[0])));
+      const groundA=[Math.min(...points.map(q=>q[0]))-extent*.08,0],groundB=[Math.max(...points.map(q=>q[0]))+extent*.08,0];
+      const xy=fitPoints([...points,groundA,groundB]),c=xy(cam),b=xy(base),ax=xy(axle);
+      const angular=["pitch","horizontal_fov","optical_y"].includes(focused);
+      path([c,xy(upper),xy(lower)],"fov",angular,true);
+      segment(xy(groundA),xy(groundB),"ground");
+      segment(ax,b,"offset",focused==="forward_offset");
+      segment(b,c,"mount",focused==="camera_height");
+      segment(c,xy(upper),"fov_edge",angular);
+      segment(c,xy(lower),"fov_edge",angular);
+      segment(c,xy(axis),"optical_axis",focused==="pitch");
+      segment(c,xy(ray(0)),"reference");
+      marker(ax,"axle",4);
+      marker(b,"base",2.5);
+      element("rect",{x:c[0]-8,y:c[1]-5,width:16,height:10,rx:2,transform:"rotate("+p.pitch+" "+c.join(" ")+")","data-role":"camera"});
+      marker(c,"camera_origin",2.5);
+      metric("Height",p.camera_height.toFixed(2)+" m");
+      metric("Pitch",p.pitch.toFixed(1)+"°");
+      metric("Vertical FOV",g.k.verticalFov.toFixed(1)+"°");
+      metric("Offset",p.forward_offset.toFixed(2)+" m");
     }else{
-      const extent=Math.max(.2,p.wheel_track,p.corridor_width,Math.abs(p.forward_offset),...g.center.map(q=>Math.max(Math.abs(q.x),Math.abs(q.z))));
-      const scale=35/extent,xy=q=>[50+q.x*scale,53-q.z*scale];
-      line(xy({x:-p.wheel_track/2,z:0}),xy({x:p.wheel_track/2,z:0}),focused==="wheel_track");
-      const cam={x:0,z:p.forward_offset},c=xy(cam),angle=p.horizontal_fov*Math.PI/360;
-      for(const sign of [-1,1])line(c,xy({x:sign*extent*Math.sin(angle),z:cam.z+extent*Math.cos(angle)}),focused==="horizontal_fov");
-      if(g.state==="forward")path([...g.left,...g.right.slice().reverse()].map(xy),"corridor",focused==="corridor_width",true);
-      if(g.state==="forward"||g.state==="center_only")path(g.center.map(xy),"center",["turn_correction","maximum_speed","lookahead"].includes(focused));
-      label(3,8,"Track "+p.wheel_track.toFixed(2)+" m");
-      label(3,15,"Corridor "+p.corridor_width.toFixed(2)+" m");
-      label(3,94,"Estimated path — "+g.state.replace("_"," ")+(g.truncated?" (limited arc)":""));
+      const cam=[0,-p.forward_offset],origin=[0,0],leftWheel=[-p.wheel_track/2,0],rightWheel=[p.wheel_track/2,0];
+      const visible=g.state==="forward"||g.state==="center_only",full=g.state==="forward";
+      const world=q=>[q.x,-q.z];
+      const center=visible?g.center.map(world):[],left=full?g.left.map(world):[],right=full?g.right.map(world):[];
+      const extent=Math.max(.1,p.wheel_track,p.corridor_width,Math.abs(p.forward_offset),...center.map(q=>Math.hypot(...q)));
+      const angle=p.horizontal_fov*Math.PI/360,rayLength=extent*.7;
+      const rays=[-1,1].map(sign=>[sign*rayLength*Math.sin(angle),cam[1]-rayLength*Math.cos(angle)]);
+      const xy=fitPoints([origin,cam,leftWheel,rightWheel,...rays,...center,...left,...right]);
+      const c=xy(cam),ax=xy(origin),l=xy(leftWheel),r=xy(rightWheel);
+      path([c,...rays.map(xy)],"fov",focused==="horizontal_fov",true);
+      for(const end of rays)segment(c,xy(end),"fov_edge",focused==="horizontal_fov");
+      if(full){
+        path([...left,...right.slice().reverse()].map(xy),"corridor",focused==="corridor_width",true);
+        path(left.map(xy),"boundary",focused==="corridor_width");
+        path(right.map(xy),"boundary",focused==="corridor_width");
+      }
+      if(visible)path(center.map(xy),"center",["turn_correction","maximum_speed","lookahead"].includes(focused));
+      segment(l,r,"track",focused==="wheel_track");
+      segment(ax,c,"offset",focused==="forward_offset");
+      for(const q of [l,r])element("rect",{x:q[0]-3,y:q[1]-7,width:6,height:14,rx:2,"data-role":"wheel"});
+      marker(ax,"axle",3.5);marker(c,"camera_origin",3.5);
+      metric("Wheel track",p.wheel_track.toFixed(2)+" m");
+      metric("Corridor",p.corridor_width.toFixed(2)+" m");
+      metric("Path",g.state.replace("_"," ")+(g.truncated?" · limited":""));
     }
   }
   function selectTab(next){tab=next;for(const e of tabs.querySelectorAll("button"))e.setAttribute("aria-pressed",String(e.dataset.physicalTab===tab));$("v17CalDiagramTitle").textContent=tab[0].toUpperCase()+tab.slice(1)+" geometry";if(last)render(last);}
