@@ -401,9 +401,9 @@ body.v17-cockpit-page .v17-manual-prediction-guide {
   pointer-events: none;
 }
 
-/* Keep only the two visual corridors in the camera image. Detailed meters,
-   wheel output, and stale legacy text remain available in Classic/Diagnostics. */
-body.v17-cockpit-page :is(#mdrvPreviewFrame, #aiPreviewFrame) :is(.mdrv-overlay-hud, .mdrv-overlay-meter, .mdrv-overlay-wheel-row) {
+/* V17 capture dock owns the S/T readout. Keep legacy caption IDs hidden
+   for controller compatibility; detailed meters exist only in Classic. */
+body.v17-cockpit-page :is(#mdrvPreviewFrame, #aiPreviewFrame) .mdrv-overlay-hud {
   display: none !important;
 }
 
@@ -453,14 +453,6 @@ body.v17-cockpit-page .v17-corridor-toggle:focus-visible {
 
 body.v17-cockpit-page :is(#mdrvPreviewFrame, #aiPreviewFrame) .mdrv-drive-overlay {
   background: transparent !important;
-}
-
-body.v17-cockpit-page :is(#mdrvPreviewFrame, #aiPreviewFrame) :is(.mdrv-overlay-hud, .mdrv-overlay-meter, .mdrv-overlay-wheel-row) {
-  color: var(--v17-shell-text) !important;
-  background: rgba(23, 25, 29, .58) !important;
-  backdrop-filter: blur(5px);
-  border: 1px solid rgba(170, 179, 191, .22);
-  border-radius: 8px !important;
 }
 
 body.v17-cockpit-page :is(#mdrvPreviewFrame, #aiPreviewFrame) .mdrv-overlay-path,
