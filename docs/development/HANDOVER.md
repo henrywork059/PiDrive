@@ -172,3 +172,5 @@ Continue PiDrive [workstream] from exact HEAD [SHA] on [branch/PR]. Verify live 
 - Owner reported legacy corridor still visible. Unified emulator now uses exact Physical V1 calibration engine and saved settings for both guide and visual-only prediction, full decoded frame, existing physical guard. 96 isolated adapter/projection cases passed; browser/runtime/physical qualification outstanding. Legacy physical driving remains unchanged. No merge/version change.
 
 - Owner reported elevated AI buttons, opaque surfaces and slow overlay. Bottom pin with measured narrow clearance, translucent control styling, immediate acknowledged manual feedback and stale-timestamp rejection, cached Physical V1 rendering, existing polling 100ms active/500ms idle. Actual rendered layout and latency remain unverified; no physical cutover or merge/version change.
+
+- Owner requested all button positions reviewed. Unified stage-relative anchors, measured joystick and mode-dock sizing, compact header, narrow/short responsive placement and stable capture parent implemented. Syntax only; actual integrated screenshots, hit testing and acceptance outstanding. No merge/version change.

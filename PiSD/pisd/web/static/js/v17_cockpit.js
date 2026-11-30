@@ -461,12 +461,15 @@
     // Moving the same elements retains their IDs/listeners and state.
     placeCapture = () => {
       const r = frame.getBoundingClientRect();
-      const placement = r.width>=700 && r.height>=340 ? "overlay" : "rail";
+      // Unified cockpit anchors all interactive groups to the same stage.
+      // Keep the original capture indicator inside the decoded image.
+      const placement = unified ? "rail" : r.width>=700 && r.height>=340 ? "overlay" : "rail";
       if (frame.dataset.v17CapturePlacement===placement) return;
       const focused = document.activeElement;
       const keepFocus = dock.contains(focused) || indicator.contains(focused);
       frame.dataset.v17CapturePlacement = placement;
-      if (placement==="overlay") frame.append(dock);
+      if (unified) {dock.id="v17UnifiedCaptureDock";stage.append(dock);}
+      else if (placement==="overlay") frame.append(dock);
       else frame.after(dock);
       if (keepFocus && focused?.isConnected) focused.focus({preventScroll:true});
     };
@@ -632,11 +635,26 @@
   const measure = () => {
     document.body.style.setProperty("--v17-header-height", `${Math.ceil(header.getBoundingClientRect().height)}px`);
     if(modeDock)stage.style.setProperty("--v17-mode-dock-height",Math.ceil(modeDock.getBoundingClientRect().height)+"px");
+    if(unified){
+      const joystick=byId("v17JoystickDock"),capture=byId("v17UnifiedCaptureDock");
+      // Measure real control boxes rather than infer them from viewport width.
+      // No motor or camera operations occur here.
+      const w=stage.clientWidth,h=stage.clientHeight;
+      const compact=w<660;
+      stage.dataset.v17ControlLayout=compact?"stacked":"aligned";
+      const size=Math.max(88,Math.min(208,Math.floor(h*(compact?.34:.39)),Math.floor(w*(compact?.38:.24))));
+      stage.style.setProperty("--v17-joystick-size",size+"px");
+      const top=byId("v17CorridorControls");
+      if(top)stage.style.setProperty("--v17-guide-controls-height",Math.ceil(top.getBoundingClientRect().height)+"px");
+      if(capture)stage.style.setProperty("--v17-capture-width",Math.ceil(capture.getBoundingClientRect().width)+"px");
+      if(joystick)stage.style.setProperty("--v17-joystick-height",size+"px");
+    }
   };
   measure();
   const observer = new ResizeObserver(measure);
   observer.observe(header);
   if(modeDock)observer.observe(modeDock);
+  if(unified){observer.observe(stage);const c=byId("v17CorridorControls");if(c)observer.observe(c);}
   window.addEventListener("pagehide", () => { observer.disconnect(); captureObserver?.disconnect(); });
   // BFCache restoration must reattach the presentation observer, not a
   // controller or a stream. Existing controllers own lifecycle/STOP.
@@ -644,6 +662,7 @@
     if (event.persisted) {
       observer.observe(header);
       if(modeDock)observer.observe(modeDock);
+      if(unified){observer.observe(stage);const c=byId("v17CorridorControls");if(c)observer.observe(c);}
       captureObserver?.observe(frame);
       measure(); placeCapture();
     }
