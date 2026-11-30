@@ -107,3 +107,33 @@ assert.equal(G.geometry(p,640,480,NaN,0,{}).ok,false);
 assert.equal(G.confirmedGeometry(p,640,480,.4,NaN,.2).ok,false);
 assert.equal(G.confirmedGeometry(p,640,480,-.001,.6,.2).previewKind,"reverse");
 console.log("Confirmed logical wheel regression cases passed");
+
+/* Resting reference respects saved geometry without a minimum-size floor. */
+const restBase={...p,maximum_speed:.8,lookahead:2,corridor_width:.18};
+function restProjection(q){
+  const st={...neutral,settings:{manual_drive:{physical_overlay:q}}};
+  const actual=Live.project(st,426,240,{steering:0,throttle:0},true);
+  const preview=G.calibrationGeometry(q,426,240,0,0,st.motor,st.camera);
+  assert.ok(actual.ok&&preview.ok);
+  assert.equal(actual.previewKind,"reference");
+  assert.deepEqual(actual.paths,G.paths(preview));
+  close(actual.center.at(-1).z-actual.center[0].z,q.maximum_speed*q.lookahead);
+  for(let i=0;i<actual.left.length;i++)close(actual.right[i].x-actual.left[i].x,q.corridor_width);
+  return actual;
+}
+const baselineRest=restProjection(restBase);
+for(const q of [{...restBase,lookahead:.1},{...restBase,lookahead:.2},{...restBase,maximum_speed:.01,lookahead:.05},{...restBase,camera_height:.8,lookahead:.1},{...restBase,corridor_width:.36}]){
+  const result=restProjection(q);
+  assert.ok(result.paths.surface!==baselineRest.paths.surface);
+  const st={...neutral,settings:{manual_drive:{physical_overlay:q}}};
+  assert.ok(Live.key(st,426,240,{steering:0,throttle:0},true)!==Live.key({...neutral,settings:{manual_drive:{physical_overlay:restBase}}},426,240,{steering:0,throttle:0},true));
+}
+const shortRest=restProjection({...restBase,lookahead:.1});
+const longerRest=restProjection({...restBase,lookahead:.2});
+assert.ok(shortRest.paths.surface!==longerRest.paths.surface);
+const movingRest=G.calibrationGeometry(restBase,426,240,0,.4,{});
+close(movingRest.center.at(-1).z,.64);
+assert.ok(movingRest.previewKind==="trajectory");
+assert.ok(movingRest.projected.surfaceParts.length);
+assert.equal(G.confirmedGeometry(restBase,426,240,-.4,-.4,-.4).previewKind,"reverse");
+console.log("Rest reference sensitivity and saved calibration parity passed");

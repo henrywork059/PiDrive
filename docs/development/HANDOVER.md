@@ -186,3 +186,7 @@ Scoped fix on fix/v17-action-authorization from 14bff25b; live main observed 192
 ### 2026-11-30 — V17 compact refusal feedback
 
 From 77e71c6e on fix/v17-action-authorization: owner requested removal of normal corridor and generic readiness captions; selected button red refusal glow, accessible reason retained, safety/STOP warnings visible. Source syntax and 19 isolated controller assertions PASS; browser/visual/full CI NOT RUN. No motor, settings, overlay equations, version or merge changes. D04/D09 remain partial; see V17 action authorization patch notes.
+
+### 2026-11-30 — V17 stationary-reference calibration parity
+
+From 8d9d4c67 on fix/v17-action-authorization: reproduced owner screenshot discrepancy and actual minimum-length plateau, removed the reference length floor and changed default local simulated throttle to zero. Source geometry/adapter regression suite 157923 assertions PASS in isolated JS; real browser/persisted-settings and combined-main qualification pending. No schema, motor or physical renderer change. D07/D09 remain partial.

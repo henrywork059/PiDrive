@@ -151,7 +151,10 @@
       if(slope>0)lo=Math.max(lo,edge);else hi=Math.min(hi,edge);
     }
     if(!Number.isFinite(lo)||hi<=lo+1e-9)return null;
-    const length=Math.max(.5,p.camera_height,p.maximum_speed*p.lookahead);
+    // A resting reference has no actual travel distance. Its configured
+    // nominal visible-ground span is maximum speed × lookahead. Camera
+    // height affects projection and visibility, never this span.
+    const length=p.maximum_speed*p.lookahead;
     const end=Number.isFinite(hi)?Math.min(hi,lo+length):lo+length;
     const center=[{x:0,z:origin+lo,theta:0},{x:0,z:origin+end,theta:0}];
     const left=center.map(q=>({x:-p.corridor_width/2,z:q.z})),right=center.map(q=>({x:p.corridor_width/2,z:q.z}));
