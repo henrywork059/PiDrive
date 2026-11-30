@@ -128,3 +128,5 @@ Continue PiDrive [workstream] from exact HEAD [SHA] on [branch/PR]. Verify live 
 - Owner recording-timer update: existing backend elapsed_seconds drives upper-right camera indicator in both modes; hide confirmed off, keep pending/fault states, bound local display interpolation without new requests. Code-only, untested; real recording, reload/mode-switch, responsive position and fault checks outstanding. No merge or promotion.
 
 - Owner selected Graphite color/state refinement and expressive animation. Shared V17-only CSS, actual pending state attributes for capture and AI predict-once, fixed targets and immediate STOP/joystick. No merge, version allocation or promotion. Source-only; browser/contrast/focus/motion/accessibility qualification remains unverified.
+
+- Owner requested removal of routine capture textbox below S/T. V17 successful capture notices visually hidden, failure notices retained; no recording or control behavior change. Browser verification outstanding.

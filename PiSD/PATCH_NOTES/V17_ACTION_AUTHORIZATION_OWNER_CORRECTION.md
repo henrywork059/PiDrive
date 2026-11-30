@@ -46,3 +46,7 @@ Use the existing backend monotonic elapsed_seconds and confirmed session state, 
 ### Owner-selected Graphite colors and expressive animation
 
 Unify visible V17 control colors across Manual/AI, neutral inactive controls, teal confirmed-command guide and Start AI, amber raw guide/confirmed Manual prediction, red recording and Stop AI, solid original emergency STOP. Keep A1 PCB glyphs, fixed hit areas, 230ms spring-like icon hover/press motion (110%/88%), semantic hover glow, pending ring based on actual capture/prediction request, recording-dot-only pulse, light-theme variants, forced-colors fallback and reduced-motion override. Emergency STOP and joystick remain immediate; no motion authorization, capture format or layout changes. Source-only update; no browser, interaction, contrast or regression test execution. Exact visual/owner acceptance remains OPEN.
+
+### Owner refinement: remove routine capture textbox
+
+Visually hide successful snapshot and recording acknowledgements in the V17 capture dock in both modes, retaining the existing accessible status text and diagnostic details. Error notices remain visible; S/T readouts, recording timer, capture controls and stored files unchanged. CSS-only; no browser tests executed.
