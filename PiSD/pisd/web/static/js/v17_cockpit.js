@@ -48,6 +48,8 @@
           if (result?.ok !== true || result?.camera?.running !== true)
             throw new Error("Camera startup not confirmed");
         }
+        // Acknowledged service is not a decoded frame. Existing readiness
+        // and stream error handling still report actual camera health.
         attach();
         cameraMessage("", "attached");
       } catch (_) {

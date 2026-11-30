@@ -561,8 +561,10 @@ body.v17-cockpit-page #v17CameraActions:not([hidden]) {
   position: absolute;
   top: 50%;
   left: 50%;
+  right: auto;
+  width: max-content;
   transform: translate(-50%, -50%);
-  z-index: 4;
+  z-index: 12;
   max-width: min(80%, 320px);
   padding: 8px 12px;
   border-radius: 6px;
@@ -572,3 +574,5 @@ body.v17-cockpit-page #v17CameraActions:not([hidden]) {
   pointer-events: none;
 }
 body.v17-cockpit-page #v17CameraActions[hidden] { display: none !important; }
+
+body.v17-cockpit-page .v17-capture-status:empty { display: none !important; }
