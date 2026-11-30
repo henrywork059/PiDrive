@@ -221,3 +221,7 @@ Owner reports all latest cockpit changes tested and explicitly authorizes main i
 ### 2026-12-01 — PR #140 CI repair phase 1
 
 Exact 1b0348a integration: four failed workflows (see component patch notes), native Qt PASS. First source and default-iframe/observer fixture corrections; add blocked-mode STOP recovery safety gate and actual no-model browser assertions. 24 isolated mode-controller assertions and focused guard/recording checks PASS. D01–D10 denominator unchanged, owner-tested pre-reconciliation revision accepted; combined source remains PARTIAL/FAIL pending full migrated AI/browser probes and exact CI/artifact inspection. Main remains 1925cf43; no merge/stable promotion or physical acceptance. Preserve separate PR #120.
+
+### 2026-12-01 — V17 activation STOP race repair
+
+Base f640060a; explicit emergency STOP failure could be replaced by activation's automatic cleanup STOP after held CAS. Reproduced in actual extracted controller; repaired by separate STOP generation, preserving other cleanup; 15 focused isolated assertions PASS. No motor/safety latch bypass. Observer and native Qt previous head PASS; frame and AI probes FAIL on retired split UI assumptions. Exact successor CI/visual/release remain unverified. PR #140 remains open; main unchanged.

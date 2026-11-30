@@ -42,6 +42,7 @@
   let aiRunning = false;
   let v17AIActionPending = null;
   let unifiedModeEpoch=0;
+  let unifiedStopEpoch=0;
   let unifiedModeBusy=false;
   const unifiedModeNames=new Set(["steering_and_throttle","steering_manual_throttle","steering_only"]);
   const unified=document.body.dataset.v17Unified==="true";
@@ -2059,7 +2060,7 @@
     });
     els.aiSafetyRearm?.addEventListener('click', rearmCameraFault);
     els.aiStopAll?.addEventListener('click', async () => {
-      if(unified){++unifiedModeEpoch;await window.PiSDV17Transition.spaceStop();await refreshStatus();return;}
+      if(unified){++unifiedModeEpoch;++unifiedStopEpoch;await window.PiSDV17Transition.spaceStop();await refreshStatus();return;}
       await stopAI();await api('/api/control/stop', { method: 'POST', body: {} }).catch(() => null);
     });
     els.aiRefreshStatus?.addEventListener('click', refreshStatus);
@@ -2166,7 +2167,8 @@
   // readiness, authority or STOP cancellation.
   if(unified){
     const cancel=()=>{++unifiedModeEpoch;};
-    for(const name of ["pisd:space-stop","pagehide","blur"])window.addEventListener(name,cancel);
+    window.addEventListener("pisd:space-stop",()=>{cancel();++unifiedStopEpoch;});
+    for(const name of ["pagehide","blur"])window.addEventListener(name,cancel);
     document.addEventListener("visibilitychange",()=>{if(document.hidden)cancel();});
     window.PiSDV17UnifiedDrive={
       async toggle(event,requested,notify){
@@ -2178,7 +2180,7 @@
         }
         const transition=window.PiSDV17Transition,stage=document.getElementById("v17CameraStage"),open=document.getElementById("v17AIOutputOpen");
         if(!transition)return;
-        const stamp=++unifiedModeEpoch;
+        const stamp=++unifiedModeEpoch,stopStamp=unifiedStopEpoch;
         const check=()=>{if(stamp!==unifiedModeEpoch||document.hidden)throw Error("Cancelled by STOP or focus loss");};
         const neutral=data=>window.PiSDV17TransitionFactory.neutralAck(data);
         const configRequest=async(path,body)=>{
@@ -2241,7 +2243,11 @@
         }catch(error){
           // A failed start or interrupted authority claim must not leave
           // a running drive behind. Never automatically retry activation.
-          if(attemptedStart||stopped){
+          // Emergency STOP already owns neutralization and the pending
+          // motion drain. Never issue a second automatic STOP that could
+          // replace its unconfirmed result with a misleading confirmation.
+          // Other failures still get the existing independent cleanup.
+          if((attemptedStart||stopped)&&stopStamp===unifiedStopEpoch){
             try{await transition.spaceStop();}catch(_){}
           }
           notify(String(error?.message||error),"error");
