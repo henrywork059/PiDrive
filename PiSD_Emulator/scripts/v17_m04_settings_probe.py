@@ -28,9 +28,60 @@ def capture_v17_settings(browser,runtime,origin,output,revision):
         for name in ("AI Model","Camera","Overlays","Driving","Recording","Saved Data","Diagnostics"):
             select(name);expect(page.locator("[data-settings-category='"+name+"']")).to_be_visible()
         select("Driving");speed=page.locator('[data-field="manual_drive.speed"]')
+        layout=page.evaluate("""() => {
+          const grid=document.querySelector('[data-settings-category="Driving"] .st-form-grid');
+          const mode=grid.querySelector('[data-field="ai_mode.output_mode"]');
+          const css=getComputedStyle(mode);
+          const canvas=document.createElement('canvas');
+          const context=canvas.getContext('2d');
+          context.font=css.font;
+          const labelWidth=context.measureText(mode.selectedOptions[0].text).width+42;
+          return {
+            columns:getComputedStyle(grid).gridTemplateColumns.trim().split(/\\s+/).length,
+            columnWidths:getComputedStyle(grid).gridTemplateColumns.trim().split(/\\s+/).map(value=>parseFloat(value)),
+            modeText:mode.selectedOptions[0].text,
+            modeTextWidth:labelWidth,
+            modeControlWidth:mode.clientWidth,
+            categoryTargets:[...document.querySelectorAll('.v17-settings-categories button')].map(b=>({
+              name:b.textContent.trim(),width:b.getBoundingClientRect().width,height:b.getBoundingClientRect().height
+            })),
+            clippedLabels:[...grid.querySelectorAll('label')].filter(label=>label.scrollWidth>label.clientWidth+1).map(label=>label.textContent.trim())
+          };
+        }""")
+        assert 1 <= layout["columns"] <= 4, layout
+        assert all(width>=250 for width in layout["columnWidths"]), layout
+        assert layout["modeTextWidth"]<=layout["modeControlWidth"], layout
+        assert all(t["height"]>=44 and t["width"]>=44 for t in layout["categoryTargets"]),layout
+        assert not layout["clippedLabels"],layout
+        report["checks"].append({"case":"desktop_settings_geometry","viewport":[1440,900],**layout})
+        original_theme=page.locator("body").get_attribute("data-pisd-theme")
+        for theme in ("dark","light","contrast"):
+            page.locator("body").evaluate("(body,theme)=>body.dataset.pisdTheme=theme",theme)
+            theme_file=output/f"v17-m04-settings-theme-{theme}.png"
+            page.screenshot(path=str(theme_file))
+            report["checks"].append({"case":"theme_render","theme":theme,"file":theme_file.name,"sha256":hashlib.sha256(theme_file.read_bytes()).hexdigest()})
+        page.locator("body").evaluate("(body,theme)=>{if(theme===null)delete body.dataset.pisdTheme;else body.dataset.pisdTheme=theme}",original_theme)
         original=float(before["manual_drive"]["speed"]);new=.31 if original!=.31 else .32
         mark=len(requests)
         speed.fill(str(new));expect(page.locator("#v17DraftCount")).to_have_text("1 unsaved changes")
+        expect(page.locator("#v17Apply")).to_be_enabled()
+        original_theme=page.locator("body").get_attribute("data-pisd-theme")
+        for theme in ("dark","light","contrast"):
+            page.locator("body").evaluate("(body,theme)=>body.dataset.pisdTheme=theme",theme)
+            contrast=page.locator("#v17Apply").evaluate("""button => {
+              const luminance=value=>{
+                const c=value.match(/[\\d.]+/g).slice(0,3).map(channel=>{
+                  channel=Number(channel)/255;
+                  return channel<=.04045?channel/12.92:Math.pow((channel+.055)/1.055,2.4);
+                });
+                return .2126*c[0]+.7152*c[1]+.0722*c[2];
+              };
+              const style=getComputedStyle(button),fg=luminance(style.color),bg=luminance(style.backgroundColor);
+              return {foreground:style.color,background:style.backgroundColor,ratio:(Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05)};
+            }""")
+            assert contrast["ratio"]>=4.5,(theme,contrast)
+            report["checks"].append({"case":"apply_button_contrast","theme":theme,**contrast})
+        page.locator("body").evaluate("(body,theme)=>{if(theme===null)delete body.dataset.pisdTheme;else body.dataset.pisdTheme=theme}",original_theme)
         page.locator("#v17Discard").click();expect(speed).to_have_value(str(original))
         # Reset from a changed draft even if the saved value is already default.
         speed.fill(str(new));page.locator("#v17Reset").click()
@@ -62,6 +113,9 @@ def capture_v17_settings(browser,runtime,origin,output,revision):
         for w,h in ((1440,900),(390,844)):
             page.set_viewport_size({"width":w,"height":h})
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1")
+            stop=page.locator("#v17SettingsStop").bounding_box()
+            assert stop and stop["width"]>=44 and stop["height"]>=44,(w,h,stop)
+            assert page.locator("[data-settings-category='Driving']").is_visible()
             p=output/f"v17-m04-settings-{w}.png";page.screenshot(path=str(p))
             report["checks"].append({"case":"viewport","size":[w,h],"file":p.name,"sha256":hashlib.sha256(p.read_bytes()).hexdigest()})
         # Exercise real service failure/rollback/retry from the browser.

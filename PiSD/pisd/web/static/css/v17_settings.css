@@ -1,18 +1,42 @@
-/* V17-only settings workspace, no Classic layout override. */
-.v17-settings-page .v17-settings-main {display:grid;grid-template-columns:minmax(150px,220px) minmax(0,1fr);gap:16px;padding:12px;max-width:1320px;margin:auto}
+/* V17-only settings workspace. Theme tokens remain owned by the accepted
+   design system so this route respects the user's light/dark preferences. */
+.v17-settings-page .v17-settings-main {display:grid;grid-template-columns:minmax(168px,220px) minmax(0,1fr);gap:16px;padding:12px;max-width:1480px;margin:auto}
 .v17-settings-page .v17-settings-categories {display:flex;flex-direction:column;gap:6px;align-self:start}
 .v17-settings-page .v17-settings-content {min-width:0;display:grid;gap:12px}
 .v17-settings-page [hidden] {display:none !important}
 .v17-settings-page .v17-settings-toolbar,.v17-settings-page .v17-service-actions {display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .v17-settings-page button,.v17-settings-page select,.v17-settings-page input:not([type=checkbox]) {min-height:44px;max-width:100%;box-sizing:border-box}
-.v17-settings-page button[aria-pressed=true] {outline:2px solid currentColor;font-weight:800;text-decoration:underline}
-.v17-settings-page :focus-visible {outline:2px solid currentColor;outline-offset:2px}
+.v17-settings-page .v17-settings-categories button {
+  justify-content:flex-start;
+  text-align:left;
+  padding:9px 12px;
+  border:1px solid var(--st-border);
+  border-radius:9px;
+  color:var(--st-muted);
+  background:transparent;
+  font-weight:650;
+  white-space:normal;
+}
+.v17-settings-page .v17-settings-categories button[aria-pressed="true"] {
+  color:var(--st-accent);
+  border-color:var(--st-accent);
+  background:color-mix(in srgb,var(--st-accent) 10%,var(--st-surface));
+  box-shadow:inset 3px 0 0 var(--st-accent);
+  font-weight:800;
+  text-decoration:none;
+}
+.v17-settings-page .v17-settings-toolbar button {border:1px solid var(--st-border);background:var(--st-surface-2);color:var(--st-text);border-radius:8px;padding:8px 12px}
+.v17-settings-page .v17-settings-toolbar #v17Apply:not(:disabled) {border-color:var(--st-accent);background:var(--st-accent);color:var(--st-bg);font-weight:800}
+.v17-settings-page .v17-settings-toolbar button:disabled {opacity:.48;cursor:not-allowed}
+.v17-settings-page :focus-visible {outline:3px solid var(--vd-focus,var(--st-accent));outline-offset:2px}
 .v17-settings-page .st-topbar {position:sticky;top:0;z-index:10}
-.v17-settings-page .st-form-grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:12px}
+.v17-settings-page .st-form-grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:16px 14px}
+.v17-settings-page .st-form-grid label {min-width:0;line-height:1.35;overflow-wrap:anywhere}
+.v17-settings-page .st-form-grid select {min-width:0;width:100%;text-overflow:ellipsis}
 .v17-settings-page .st-console {white-space:pre-wrap;overflow-wrap:anywhere;max-height:380px;overflow:auto}
 .v17-settings-page .st-card {min-width:0}
 .v17-settings-page input[type=checkbox] {width:24px;height:24px}
-@media(max-width:700px){.v17-settings-page .v17-settings-main{grid-template-columns:1fr}.v17-settings-page .v17-settings-categories{flex-direction:row;flex-wrap:wrap}.v17-settings-page .st-topbar{flex-wrap:wrap}}
+@media(max-width:700px){.v17-settings-page .v17-settings-main{grid-template-columns:1fr}.v17-settings-page .v17-settings-categories{flex-direction:row;flex-wrap:wrap}.v17-settings-page .v17-settings-categories button{text-align:center;justify-content:center}.v17-settings-page .st-topbar{flex-wrap:wrap}}
 
 /* M05: isolated legacy calibration workspace; camera and overlay share
    the exact intrinsic image rectangle. No change to driving-page CSS. */
