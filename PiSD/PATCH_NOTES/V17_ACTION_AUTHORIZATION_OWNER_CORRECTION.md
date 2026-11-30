@@ -34,3 +34,7 @@ Replace the separate prediction action's asterisk with the same microchip glyph 
 ### Owner-selected PCB brain A1
 
 Replace both microchip masks with the selected A1 angular PCB brain outline, symmetric circuit traces and four outlined terminal nodes. Trace ends meet the nodes without filling their hollow centers. Preserve existing centering, sizes, active colors, accessibility fallback and functionality. CSS-only; no browser or regression tests run.
+
+### Owner refinement: maximize responsive live camera
+
+Remove the fixed 246/226/170px viewport deductions and joystick-height bottom padding. Size the shared V17 live frame against the actual stage content height (container units, dynamic-viewport fallback), width and decoded camera ratio. Keep a compact top control band (two rows on narrow screens), safe-area spacing, original camera image and coincident overlays, existing floating joystick/authority controls and capture overlay/rail observer. No cropping or stretching intended; portrait letterboxing can remain due to camera aspect ratio. CSS-only; actual browser geometry, short/portrait/iframe and recording-control overlap not verified. No runtime, config or version change.

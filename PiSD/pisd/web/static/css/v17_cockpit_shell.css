@@ -129,7 +129,13 @@ body.v17-cockpit-page .v17-camera-stage {
   min-height: 0;
   overflow: hidden;
   box-sizing: border-box;
-  padding: 48px 14px calc(184px + env(safe-area-inset-bottom));
+  /* Controls float around/over the image instead of reserving a full
+     joystick-height strip. The grid track supplies the real usable height,
+     including a changing readiness header or embedded viewport. */
+  --v17-camera-top: 60px;
+  --v17-camera-bottom: calc(8px + env(safe-area-inset-bottom));
+  padding: var(--v17-camera-top) 8px var(--v17-camera-bottom);
+  container-type: size;
   background: var(--v17-shell-bg);
 }
 
@@ -167,9 +173,12 @@ body.v17-cockpit-page .v17-mode-nav a[aria-current="page"] {
 body.v17-cockpit-page #v17CameraStage > :is(#mdrvPreviewFrame, #aiPreviewFrame) {
   position: relative;
   flex: 0 0 auto !important;
-  width: min(100%, calc((100dvh - var(--v17-header-height, 58px) - 246px) * var(--cockpit-camera-ratio, 1.77777778))) !important;
+  /* Largest uncropped rectangle of the decoded aspect ratio that fits
+     the stage content box. 2px accounts for the frame border. */
+  width: min(100%, calc(max(0px, 100dvh - var(--v17-header-height, 58px) - var(--v17-camera-top) - var(--v17-camera-bottom) - 2px) * var(--cockpit-camera-ratio, 1.77777778) + 2px)) !important;
+  width: min(100%, calc(max(0px, 100cqh - 2px) * var(--cockpit-camera-ratio, 1.77777778) + 2px)) !important;
   max-width: 100% !important;
-  max-height: calc(100dvh - var(--v17-header-height, 58px) - 246px) !important;
+  max-height: none !important;
   height: auto !important;
   min-height: 0 !important;
   aspect-ratio: auto !important;
@@ -189,8 +198,9 @@ body.v17-cockpit-page #v17CameraStage > :is(#mdrvPreviewFrame, #aiPreviewFrame) 
   width: 100% !important;
   height: auto !important;
   max-width: 100% !important;
-  max-height: calc(100dvh - var(--v17-header-height, 58px) - 248px) !important;
-  aspect-ratio: auto !important;
+  max-height: none !important;
+  min-height: 0 !important;
+  aspect-ratio: auto 16 / 9 !important;
   object-fit: contain !important;
 }
 
@@ -494,14 +504,9 @@ body.v17-cockpit-page :is(#mdrvPreviewFrame, #aiPreviewFrame) .mdrv-overlay-path
   body.v17-cockpit-page .mdrv-topbar .mdrv-actions { grid-column: 3; grid-row: 1; }
   body.v17-cockpit-page .v17-settings-link { padding-inline: 8px; }
   body.v17-cockpit-page .v17-camera-stage {
-    padding: 48px 8px calc(166px + env(safe-area-inset-bottom));
-  }
-  body.v17-cockpit-page #v17CameraStage > :is(#mdrvPreviewFrame, #aiPreviewFrame) {
-    width: min(100%, calc((100dvh - var(--v17-header-height, 82px) - 226px) * var(--cockpit-camera-ratio, 1.77777778))) !important;
-    max-height: calc(100dvh - var(--v17-header-height, 82px) - 226px) !important;
-  }
-  body.v17-cockpit-page #v17CameraStage > :is(#mdrvPreviewFrame, #aiPreviewFrame) > img {
-    max-height: calc(100dvh - var(--v17-header-height, 82px) - 228px) !important;
+    /* Narrow screens put guide buttons on the second control row. */
+    --v17-camera-top: 110px;
+    padding-inline: 4px;
   }
   body.v17-cockpit-page .v17-mode-nav a { min-width: 72px; padding-inline: 10px; }
   body.v17-cockpit-page #v17CorridorControls { top: 58px; max-width: calc(100vw - 20px); }
@@ -525,12 +530,7 @@ body.v17-cockpit-page :is(#mdrvPreviewFrame, #aiPreviewFrame) .mdrv-overlay-path
 }
 
 @media (max-height: 620px) {
-  body.v17-cockpit-page .v17-camera-stage { padding-top: 54px; padding-bottom: calc(116px + env(safe-area-inset-bottom)); }
-  body.v17-cockpit-page #v17CameraStage > :is(#mdrvPreviewFrame, #aiPreviewFrame) {
-    width: min(100%, calc((100dvh - var(--v17-header-height, 58px) - 170px) * var(--cockpit-camera-ratio, 1.77777778))) !important;
-    max-height: calc(100dvh - var(--v17-header-height, 58px) - 170px) !important;
-  }
-  body.v17-cockpit-page #v17CameraStage > :is(#mdrvPreviewFrame, #aiPreviewFrame) > img { max-height: calc(100dvh - var(--v17-header-height, 58px) - 172px) !important; }
+  body.v17-cockpit-page .v17-camera-stage { --v17-camera-bottom: calc(4px + env(safe-area-inset-bottom)); }
   body.v17-cockpit-page #v17JoystickDock { width: 124px; height: 124px; }
   body.v17-cockpit-page #v17AuthorityControls {
     top: 56px;
