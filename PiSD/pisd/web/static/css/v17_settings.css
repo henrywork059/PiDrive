@@ -147,3 +147,106 @@ body.v17-settings-page :is(#v17PerspectiveGrid path,#v17PhysicalDiagram .v17-per
   stroke:#ffbd57;stroke-opacity:1;stroke-width:2;
 }
 body.v17-settings-page .v17-perspective-grid-toggle input {accent-color:#57ffed}
+
+/* Graphite V17 settings workspace: preserve theme choice and Classic routes. */
+body.v17-settings-page[data-pisd-theme="dark"],body.v17-settings-page:not([data-pisd-theme]) {
+  --vd-bg:#17191d;--vd-surface:#20252b;--vd-soft:#292f39;--vd-line:#414b55;
+  --vd-outline:#59626d;--vd-text:#edf1f7;--vd-muted:#aab3bf;--vd-accent:#57ffed;--vd-on:#17191d;
+  --st-bg:#17191d;--st-surface:#20252b;--st-surface-2:#292f39;--st-border:#414b55;--st-text:#edf1f7;--st-muted:#aab3bf;--st-accent:#57ffed;
+  --v17-settings-active:#203a38;--v17-settings-warning:#ffbd57;--v17-settings-error:#ff8c93;--v17-settings-on:#17191d;
+}
+body.v17-settings-page[data-pisd-theme="light"] {
+  --vd-accent:#006c62;--vd-on:#fff;--st-accent:#006c62;
+  --v17-settings-active:#d8f5ef;--v17-settings-warning:#825000;--v17-settings-error:#a82439;--v17-settings-on:#fff;
+}
+body.v17-settings-page {background:var(--st-bg)!important;color:var(--st-text);font-family:"PiDrive Plex Sans","IBM Plex Sans",system-ui,sans-serif}
+body.v17-settings-page .st-topbar {padding:8px 14px!important;background:var(--st-bg)!important;border-bottom:1px solid var(--st-border)!important;gap:8px}
+body.v17-settings-page .v17-settings-heading {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+body.v17-settings-page .st-topbar h1 {font-size:1.15rem!important;letter-spacing:0}
+body.v17-settings-page .v17-paused-note {font-size:.76rem;color:var(--st-muted)}
+body.v17-settings-page .st-topbar #v17SettingsStop {background:#b82d39!important;color:#fff!important;border:1px solid #e26c75!important;border-radius:8px!important;transition:none!important}
+body.v17-settings-page .v17-settings-main {max-width:1800px;width:100%;padding:10px 12px;gap:12px}
+body.v17-settings-page .v17-settings-content {gap:10px}
+body.v17-settings-page .st-card {background:var(--st-surface)!important;border:1px solid var(--st-border)!important;border-radius:12px!important;box-shadow:none!important;padding:14px!important}
+body.v17-settings-page .st-card h2 {font-size:1.1rem!important;margin:0 0 12px}
+body.v17-settings-page .v17-settings-toolbar {display:flex;gap:6px;align-items:center;padding:8px;border-radius:10px;border:1px solid var(--st-border);background:var(--st-surface)}
+body.v17-settings-page #v17SaveHome:empty {display:none}
+body.v17-settings-page #v17DraftCount {flex:1 1 100px;color:var(--st-muted);font-size:.78rem;overflow-wrap:anywhere}
+body.v17-settings-page #v17SettingsStatus {flex:1 0 100%;margin:0;color:var(--st-muted);font-size:.78rem;overflow-wrap:anywhere}
+body.v17-settings-page [data-tone="good"] {color:var(--st-accent)!important}
+body.v17-settings-page [data-tone="warning"] {color:var(--v17-settings-warning)!important}
+body.v17-settings-page [data-tone="error"] {color:var(--v17-settings-error)!important}
+body.v17-settings-page :is(.v17-settings-toolbar,.v17-calibration-actions,.v17-simulation-panel,#v17PhysicalTabs,.v17-service-actions,.v17-settings-categories) button {
+  background:var(--st-surface-2)!important;color:var(--st-text)!important;border:1px solid var(--st-border)!important;
+  border-radius:8px!important;min-height:44px!important;box-shadow:none!important;
+  transition:background-color 230ms ease,border-color 180ms ease,box-shadow 230ms ease,color 180ms ease;transform:none!important
+}
+body.v17-settings-page :is(.v17-settings-categories,#v17PhysicalTabs) button[aria-pressed="true"] {background:var(--v17-settings-active)!important;color:var(--st-accent)!important;border-color:var(--st-accent)!important}
+body.v17-settings-page #v17Apply {display:inline-flex;align-items:center;justify-content:center;gap:7px;margin-left:auto}
+body.v17-settings-page #v17Apply:not(:disabled),body.v17-settings-page #v17Apply[data-saved="true"] {background:var(--st-accent)!important;color:var(--v17-settings-on)!important;border-color:var(--st-accent)!important;font-weight:750}
+body.v17-settings-page #v17Apply svg {width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+body.v17-settings-page #v17Apply .v17-check-glyph,body.v17-settings-page #v17Apply[data-saved="true"] .v17-save-glyph {display:none}
+body.v17-settings-page #v17Apply[data-saved="true"] .v17-check-glyph {display:block}
+body.v17-settings-page #v17Apply[data-saved="true"] svg {animation:v17-settings-saved .5s cubic-bezier(.2,.7,.2,1.4) both}
+@keyframes v17-settings-saved {0%{transform:scale(.65)}38%{transform:scale(1.35)}68%{transform:scale(.92)}100%{transform:scale(1)}}
+@media(hover:hover) and (pointer:fine) {
+  body.v17-settings-page :is(.v17-settings-toolbar,.v17-calibration-actions,.v17-simulation-panel,#v17PhysicalTabs,.v17-service-actions,.v17-settings-categories) button:enabled:hover {border-color:var(--st-accent)!important;box-shadow:0 0 12px color-mix(in srgb,var(--st-accent) 20%,transparent)!important}
+}
+body.v17-settings-page :is(.v17-settings-toolbar,.v17-calibration-actions,.v17-simulation-panel,#v17PhysicalTabs,.v17-service-actions,.v17-settings-categories) button:enabled:active {box-shadow:inset 0 0 0 2px var(--st-accent)!important}
+body.v17-settings-page button:disabled:not([data-saved="true"]) {opacity:.55!important;cursor:not-allowed}
+body.v17-settings-page :focus-visible {outline:2px solid var(--st-accent)!important;outline-offset:2px}
+body.v17-settings-page [data-settings-category="Overlays"] {padding:0!important;border:0!important;background:transparent!important}
+body.v17-settings-page .v17-overlay-heading {display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 10px}
+body.v17-settings-page .v17-overlay-heading h2 {margin:0!important}
+body.v17-settings-page .v17-calibration-note {color:var(--v17-settings-warning);font-size:.77rem}
+body.v17-settings-page .v17-calibration-layout {grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:12px}
+body.v17-settings-page .v17-calibration-preview,body.v17-settings-page .v17-calibration-side {display:grid;gap:10px;min-width:0;align-content:start}
+body.v17-settings-page .v17-calibration-preview {position:sticky;top:calc(var(--v17-settings-header-height,58px) + 10px)}
+body.v17-settings-page :is(.v17-preview-panel,.v17-simulation-panel,.v17-calibration-diagram,.v17-calibration-controls) {
+  background:var(--st-surface);border:1px solid var(--st-border);border-radius:12px;padding:12px;min-width:0
+}
+body.v17-settings-page .v17-panel-heading {display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+body.v17-settings-page .v17-panel-heading h3 {font-size:.9rem;font-weight:700;margin:0}
+body.v17-settings-page #v17CalCameraStatus {font-size:.75rem;color:var(--st-muted);overflow-wrap:anywhere}
+body.v17-settings-page .v17-calibration-actions {gap:6px;margin-bottom:8px}
+body.v17-settings-page .v17-toggle {display:inline-flex;align-items:center;gap:6px;font-size:.78rem;min-height:44px;cursor:pointer}
+body.v17-settings-page input[type="checkbox"],body.v17-settings-page input[type="range"] {accent-color:var(--st-accent)}
+body.v17-settings-page .v17-calibration-frame {position:relative;top:auto;border-radius:8px}
+body.v17-settings-page .v17-preview-meta {display:flex;flex-wrap:wrap;gap:5px 10px;justify-content:space-between;margin-top:6px;color:var(--st-muted);font-size:.74rem}
+body.v17-settings-page #v17PhysicalProjectionNotice {font-size:inherit;margin:0;flex:1 1 160px}
+body.v17-settings-page .v17-calibration-tests {display:grid;gap:4px}
+body.v17-settings-page .v17-calibration-tests label {display:grid;grid-template-columns:70px minmax(0,1fr) 48px;gap:8px;align-items:center;font-size:.8rem}
+body.v17-settings-page :is(.v17-calibration-tests output,.v17-parameter-row input[type="number"]) {font-family:"PiDrive Plex Mono","IBM Plex Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums}
+body.v17-settings-page .v17-calibration-tests output {text-align:right}
+body.v17-settings-page #v17PhysicalTabs {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin-bottom:8px}
+body.v17-settings-page #v17PhysicalDiagram {border-radius:8px}
+body.v17-settings-page #v17PhysicalDiagram text {font-size:4.4px}
+body.v17-settings-page .v17-parameter-help {font-size:.75rem;color:var(--st-muted);margin:6px 0 0;min-height:1.3em;overflow-wrap:anywhere}
+body.v17-settings-page .v17-calibration-controls {max-height:none;overflow:visible;scroll-margin-top:calc(var(--v17-settings-header-height,58px) + 10px)}
+body.v17-settings-page .v17-parameter-group {border-top:1px solid var(--st-border);padding:4px 0}
+body.v17-settings-page .v17-parameter-group summary {padding:8px 2px;cursor:pointer;font-weight:700;font-size:.84rem;min-height:36px}
+body.v17-settings-page .v17-parameter-rows {display:grid;gap:3px}
+body.v17-settings-page .v17-parameter-row {display:grid;grid-template-columns:minmax(94px,1fr) minmax(50px,1fr) 78px;align-items:center;gap:8px;padding:3px;border-radius:6px;min-width:0}
+body.v17-settings-page .v17-parameter-row label {font-size:.78rem;color:var(--st-muted);overflow-wrap:anywhere}
+body.v17-settings-page .v17-parameter-row[data-focused="true"] {background:var(--v17-settings-active)}
+body.v17-settings-page .v17-parameter-row input[type="number"] {background:var(--st-bg)!important;color:var(--st-text)!important;border:1px solid var(--st-border)!important;border-radius:6px!important;padding:6px!important;text-align:right;font-size:.8rem}
+body.v17-settings-page :is(.v17-parameter-row,.v17-calibration-tests) input[type="range"] {min-width:0;width:100%;padding:0!important;background:transparent!important;border:none!important;box-shadow:none!important}
+body.v17-settings-page .v17-overlay-save {position:sticky;bottom:0;z-index:14;padding:5px 0;background:var(--st-bg);display:block}
+body.v17-settings-page .v17-settings-categories {overflow-y:auto;scrollbar-width:none}
+body.v17-settings-page .v17-settings-categories button {padding:8px 10px!important}
+body.v17-settings-page .v17-settings-categories[data-expanded="false"] button {justify-content:center;gap:0;padding:8px!important}
+body.v17-settings-page .v17-settings-categories[data-expanded="false"] .v17-sidebar-label {width:0;overflow:hidden}
+@media(max-width:1000px){
+  body.v17-settings-page .v17-calibration-layout {grid-template-columns:1fr}
+  body.v17-settings-page .v17-calibration-preview {position:static}
+  body.v17-settings-page .v17-calibration-controls {scroll-margin-top:calc(var(--v17-settings-header-height,58px) + 8px)}
+}
+@media(max-width:520px){
+  body.v17-settings-page .v17-settings-main {padding:6px;gap:6px}
+  body.v17-settings-page :is(.v17-preview-panel,.v17-simulation-panel,.v17-calibration-diagram,.v17-calibration-controls) {padding:8px}
+  body.v17-settings-page .v17-parameter-row {grid-template-columns:minmax(0,1fr) 70px;gap:2px 6px}
+  body.v17-settings-page .v17-parameter-row label {grid-column:1/-1}
+  body.v17-settings-page .v17-calibration-tests label {grid-template-columns:60px minmax(0,1fr) 40px}
+}
+@media(prefers-reduced-motion:reduce){body.v17-settings-page *,body.v17-settings-page *::before,body.v17-settings-page *::after{transition:none!important;animation:none!important}}
+@media(forced-colors:active){body.v17-settings-page :is(.v17-settings-toolbar,.v17-calibration-actions,.v17-simulation-panel,#v17PhysicalTabs,.v17-service-actions,.v17-settings-categories) button{forced-color-adjust:auto}body.v17-settings-page :is(.v17-settings-categories,#v17PhysicalTabs) button[aria-pressed="true"]{outline:2px solid Highlight!important}}

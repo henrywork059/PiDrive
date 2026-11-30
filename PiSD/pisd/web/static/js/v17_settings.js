@@ -11,10 +11,19 @@
   // (missing/null, string boolean, numeric text). Never submit such a value
   // merely because the control rendered it. Keep raw confirmed JSON for CAS.
   const renderedBaseline=new Map();
-  const status=message=>{
-    $("v17SettingsStatus").textContent=message;
-    if($("v17OverlaySaveStatus"))$("v17OverlaySaveStatus").textContent=message;
+  const status=(message,tone="neutral")=>{
+    const el=$("v17SettingsStatus");
+    el.textContent=message;el.dataset.tone=tone;
   };
+  const categoryOf=el=>el.closest("[data-settings-category]")?.dataset.settingsCategory;
+  let saveTimer=null;
+  function clearSaveEffect(){
+    clearTimeout(saveTimer);saveTimer=null;delete $("v17Apply").dataset.saved;
+  }
+  function saveEffect(){
+    clearSaveEffect();$("v17Apply").dataset.saved="true";
+    saveTimer=setTimeout(clearSaveEffect,500);
+  }
   function read(el) {
     if(el.dataset.kind==="bool")return el.checked;
     if(el.dataset.kind==="crop"){try{return JSON.parse(el.value);}catch{return undefined;}}
@@ -32,13 +41,14 @@
       el.value=json??"";
     } else el.value=value??"";
   }
-  function changes(){
+  function changes(scope=null){
     if(!confirmed)return {};
-    return Object.fromEntries(inputs.filter(e=>JSON.stringify(read(e))!==renderedBaseline.get(e.dataset.field)).map(e=>[e.dataset.field,read(e)]));
+    return Object.fromEntries(inputs.filter(e=>(!scope||categoryOf(e)===scope)&&JSON.stringify(read(e))!==renderedBaseline.get(e.dataset.field)).map(e=>[e.dataset.field,read(e)]));
   }
   function render(){
-    const count=Object.keys(changes()).length;
-    $("v17DraftCount").textContent=count+" unsaved changes";
+    const count=Object.keys(changes(category)).length, other=Object.keys(changes()).length-count;
+    $("v17DraftCount").textContent=(count?count+" unsaved": "No changes")+(other?" · "+other+" in other categories":"");
+    for(const e of document.querySelectorAll("[data-category]"))e.disabled=busy;
     $("v17Apply").disabled=busy||uncertain||!confirmed||!count;
     $("v17Discard").disabled=busy||!confirmed||!count;
     $("v17Reset").disabled=busy||uncertain||!defaults;
@@ -81,35 +91,43 @@
   }
   async function apply(){
     if(busy||uncertain||!confirmed)return;
-    const draft=changes();
+    const scope=category, draft=changes(scope);
+    // Preserve even invalid raw drafts in other categories across verified
+    // readback; only the current category is submitted.
+    const otherDrafts=inputs.filter(e=>categoryOf(e)!==scope&&Object.hasOwn(changes(),e.dataset.field))
+      .map(e=>({el:e,value:e.value,checked:e.checked}));
     for(const [path,value] of Object.entries(draft)){
       const el=fields[path];
       const validCrop=el.dataset.kind!=="crop"||value===null||
         (Array.isArray(value)&&value.length===4&&value.every(v=>Number.isSafeInteger(v)&&v>=0)&&value[2]>0&&value[3]>0);
       if(value===undefined||!el.checkValidity()||!validCrop||(typeof value==="number"&&!Number.isFinite(value))||
           (el.dataset.kind==="integer"&&!Number.isInteger(value))){
-        status("Invalid value: "+path);el.closest("[data-settings-category]")&&selectCategory(el.closest("[data-settings-category]").dataset.settingsCategory);el.focus();return;
+        status("Invalid value: "+(el.labels?.[0]?.textContent.trim()||path),"warning");if(el.closest("details"))el.closest("details").open=true;el.focus();return;
       }
     }
     if(!Object.keys(draft).length)return;
-    busy=true;render();status("Saving explicit changes…");
+    clearSaveEffect();busy=true;render();status("Saving "+scope+"…");
     try{
       const result=await api("/api/settings/apply","POST",{expected:confirmed,changes:draft});
       if(result.ok!==true)throw Error("Apply acknowledgement missing");
       const verified=await api("/api/settings?layout=v17");
       if(JSON.stringify(result.settings)!==JSON.stringify(verified.settings))throw Error("Saved readback differs");
-      adopt(verified);window.PiSDPanelPresentation?.save(confirmed.panel_presentation);
-      status("Saved and verified from backend.");
+      adopt(verified);
+      for(const {el,value,checked} of otherDrafts){if(el.dataset.kind==="bool")el.checked=checked;else el.value=value;}
+      window.PiSDPanelPresentation?.save(confirmed.panel_presentation);
+      status(scope+" saved.","good");saveEffect();
     }catch(e){
       // A confirmed rollback retains draft for retry. Ambiguous outcomes require reload.
       uncertain=e.payload?.rollback_confirmed!==true && e.httpStatus!==400;
-      status("Save not confirmed: "+e.message+(uncertain?" Reload saved settings before retrying.":" Draft retained."));
+      status("Save not confirmed: "+e.message+(uncertain?" Reload before retrying.":" Draft retained."),"error");
     }finally{busy=false;render();}
   }
   function selectCategory(name){
     category=name;
     const saveHome=name==="Overlays"?$("v17OverlaySaveHome"):$("v17SaveHome");
-    if(saveHome)saveHome.append($("v17Apply"));
+    if(saveHome)saveHome.append($("v17SettingsToolbar"));
+    $("v17SettingsTitle").textContent=name;
+    clearSaveEffect();
     document.querySelectorAll("[data-category]").forEach(e=>e.setAttribute("aria-pressed",String(e.dataset.category===name)));
     document.querySelectorAll("[data-settings-category]").forEach(e=>e.hidden=e.dataset.settingsCategory!==name);
     render();
@@ -136,12 +154,12 @@
     selectCategory(e.dataset.category);
     if(!hovered){pinned=false;showSidebar();}
   }));
-  inputs.forEach(e=>e.addEventListener("input",render));
+  inputs.forEach(e=>e.addEventListener("input",()=>{clearSaveEffect();render();}));
   $("v17Apply").onclick=apply;$("v17Reload").onclick=load;
-  $("v17Discard").onclick=()=>{if(confirmed){inputs.forEach(e=>fill(e,get(confirmed,e.dataset.field)));render();status("Draft discarded; no settings written.");}};
+  $("v17Discard").onclick=()=>{if(confirmed&&!busy){inputs.filter(e=>categoryOf(e)===category).forEach(e=>fill(e,get(confirmed,e.dataset.field)));clearSaveEffect();render();status("Changes discarded.");}};
   $("v17Reset").onclick=()=>{if(defaults){document.querySelectorAll("[data-settings-category]").forEach(section=>{
     if(section.dataset.settingsCategory===category)section.querySelectorAll("[data-field]").forEach(e=>fill(e,get(defaults,e.dataset.field)));
-  });render();status("Category defaults drafted only. Save settings to persist.");}};
+  });render();status("Defaults drafted. Save to apply.");}};
   async function action(task,mutation=false,reload=false){
     if(busy||uncertain||!confirmed)return;
     if(mutation&&Object.keys(changes()).length){status("Save or discard the settings draft before service actions.");return;}
@@ -219,5 +237,5 @@
   }));
   window.addEventListener("beforeunload",e=>{if(!allowStopNavigation&&(busy||Object.keys(changes()).length)){e.preventDefault();e.returnValue="";}});
   window.addEventListener("pageshow",()=>{allowStopNavigation=false;});
-  render();load();
+  selectCategory(category);load();
 })();

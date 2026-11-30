@@ -63,7 +63,7 @@
   for(const key of keys){
     const el=field(key),slider=root.querySelector('[data-physical-slider="'+el.dataset.field+'"]');
     el.title=help[key];el.setAttribute("aria-description",help[key]);slider.title=help[key];
-    const focus=()=>{focused=key;$("v17CalFocus").textContent=help[key];selectTab(["camera_height","pitch","forward_offset"].includes(key)?"side":key==="optical_y"||key==="opacity"?"image":"top");};
+    const focus=()=>{focused=key;$("v17CalFocus").textContent=help[key];root.querySelectorAll(".v17-parameter-row").forEach(row=>row.dataset.focused=String(row.contains(el)));selectTab(["camera_height","pitch","forward_offset"].includes(key)?"side":key==="optical_y"||key==="opacity"?"image":"top");};
     el.addEventListener("focus",focus);slider.addEventListener("focus",focus);
     slider.addEventListener("input",()=>{el.value=slider.value;el.dispatchEvent(new Event("input",{bubbles:true}));});
   }
@@ -78,7 +78,7 @@
       const slider=root.querySelector('[data-physical-slider="'+el.dataset.field+'"]');slider.disabled=state.locked;if(Number.isFinite(p[key]))slider.value=String(p[key]);}
     const img=$("v17CalImage"),w=img.naturalWidth||state.confirmed.camera.width,h=img.naturalHeight||state.confirmed.camera.height;
     const s=Number($("v17CalSteering").value),t=Number($("v17CalThrottle").value);
-    $("v17CalSteeringOut").textContent=String(s);$("v17CalThrottleOut").textContent=String(t);
+    $("v17CalSteeringOut").textContent=s.toFixed(2);$("v17CalThrottleOut").textContent=t.toFixed(2);
     const g=G.geometry(p,w,h,s,t,state.confirmed.motor,state.confirmed.camera);
     const paths=G.paths(g);
     const lattice=gridToggle.checked&&g.ok?G.perspectiveGrid(p,g):null;
@@ -96,9 +96,11 @@
       !paths.center?(paths.left||paths.right||paths.surface?"Centreline outside image; clipped corridor fragment only.":"Projected guide outside visible image."):
       g.state==="center_only"?"Centreline only: corridor unsupported for this turn.":"Projected corridor visible; illustrative geometry only.";
     if(notice.textContent!==message)notice.textContent=message;
+    notice.dataset.tone=!g.ok?"error":g.truncated||g.state==="center_only"?"warning":"neutral";
     $("v17CalDiagramTitle").textContent=tab[0].toUpperCase()+tab.slice(1)+" geometry";
     drawDiagram(g,p);
-    $("v17CalGeometryStatus").textContent=g.ok?"Experimental V1 — "+g.state.replace("_"," ")+(g.truncated?"; preview limited to first 90°":"")+"; estimated logical wheel speeds, not measured. "+(img.naturalWidth?"Decoded frame ":"Configured image ")+w+" × "+h+".":g.reason;
+    $("v17CalGeometryStatus").textContent=g.ok?(img.naturalWidth?"Live frame ":"Configured frame ")+w+" × "+h+(g.truncated?" · 90° preview limit":""):"";
+    $("v17CalGeometryStatus").title="Estimated logical wheel speeds, not measured.";
     return true;
   }
   window.PiSDPhysicalCalibration={render};

@@ -15,15 +15,17 @@
   const show=$("v17CalShow"), steer=$("v17CalSteering"), throttle=$("v17CalThrottle");
   const cameraStatus=$("v17CalCameraStatus");
   let current={}, generation=0, streaming=false, starting=false, startupTimer=null;
-  function stopPreview(message="Preview closed. Shared camera and recordings are unchanged."){
+  function previewStatus(message,tone="neutral"){cameraStatus.textContent=message;cameraStatus.dataset.tone=tone;}
+  function previewButtons(){live.hidden=streaming||starting;close.hidden=!(streaming||starting);live.disabled=!!current.locked||streaming||starting;close.disabled=!(streaming||starting);}
+  function stopPreview(message="Preview closed"){
     generation++;clearTimeout(startupTimer);startupTimer=null;streaming=false;starting=false;
     img.hidden=true;img.removeAttribute("src");idle.hidden=false;
-    cameraStatus.textContent=message;live.disabled=!!current.locked;close.disabled=true;
+    previewStatus(message,/unavailable|not opened/.test(message)?"warning":"neutral");previewButtons();redraw();
   }
   async function startPreview(){
     if(starting||streaming||current.locked||!current.active)return;
-    const ticket=++generation;starting=true;live.disabled=true;close.disabled=false;
-    cameraStatus.textContent="Checking neutral runtime before opening camera…";
+    const ticket=++generation;starting=true;previewButtons();
+    previewStatus("Checking readiness…");
     const controller=new AbortController(), timeout=setTimeout(()=>controller.abort(),5000);
     try{
       const r=await fetch("/api/status",{cache:"no-store",signal:controller.signal});
@@ -34,7 +36,7 @@
         stopPreview("Preview not opened: STOP and confirm neutral idle output.");return;
       }
       starting=false;streaming=true;img.src="/video_feed";
-      cameraStatus.textContent="Opening one live camera stream…";
+      previewStatus("Opening preview…");
       startupTimer=setTimeout(()=>{if(ticket===generation&&img.hidden)stopPreview("Camera preview unavailable; retry explicitly.");},10000);
     }catch(e){if(ticket===generation)stopPreview("Camera status unavailable; retry explicitly.");}
     finally{clearTimeout(timeout);}
@@ -42,7 +44,7 @@
   img.addEventListener("load",()=>{
     if(!streaming||!img.naturalWidth||!img.naturalHeight)return;
     clearTimeout(startupTimer);startupTimer=null;img.hidden=false;idle.hidden=true;
-    cameraStatus.textContent="Live camera preview — synthetic test inputs only.";
+    previewStatus("Live","good");
     redraw();
   });
   img.addEventListener("error",()=>{if(streaming)stopPreview("Camera stream unavailable; retry explicitly.");});
@@ -58,8 +60,7 @@
   window.PiSDV17Calibration={update(state){
     current=state;
     if(!state.active&&(streaming||starting))stopPreview();
-    live.disabled=state.locked||streaming||starting;
-    close.disabled=!(streaming||starting);
+    previewButtons();
     redraw();
   }};
 })();
