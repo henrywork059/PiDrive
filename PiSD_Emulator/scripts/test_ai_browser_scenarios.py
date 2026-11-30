@@ -3,6 +3,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -158,6 +159,39 @@ class AIBrowserScenario(unittest.TestCase):
                             "screenshots":screenshots,"page_errors":page_errors,
                             "scope":"deterministic virtual integration, not model accuracy or physical acceptance"}
                         (evidence/"report.json").write_text(json.dumps(report,indent=2),encoding="utf-8")
+                        # Exercise the actual simplified model popup with a
+                        # second real Keras model ID, then restore the fixture
+                        # selection for the pre-existing downstream scenarios.
+                        second = fixture.with_name("browser_popup_fixture.keras")
+                        shutil.copyfile(fixture, second)
+                        page.goto(url+"/drive?mode=ai",wait_until="domcontentloaded")
+                        expect(page.locator("body")).to_have_attribute("data-v17-unified","true")
+                        page.locator("#v17AIOutputOpen").click()
+                        expect(page.locator("#v17AIOutputStatus")).to_have_text("Saved settings loaded.",timeout=20000)
+                        popup=page.locator("#v17AIOutputPanel")
+                        expect(popup.locator("[data-output-mode]")).to_have_count(0)
+                        select=popup.locator("#v17PopupModelSelect")
+                        load=popup.locator("#v17PopupModelLoad")
+                        prior_limits=page.request.get(url+"/api/settings").json()["settings"]["ai_mode"]
+                        for model_id in (second.name,fixture.name):
+                            select.select_option(model_id)
+                            with page.expect_response(lambda response:response.request.method=="POST" and response.url.endswith("/api/ai/load-model"),timeout=60000) as loaded:
+                                load.click()
+                            self.assertTrue(loaded.value.json()["ok"])
+                            self.assertTrue(loaded.value.json()["saved"])
+                            expect(page.locator("#v17AIOutputStatus")).to_have_text("Model loaded and selection saved.",timeout=20000)
+                            expect(page.locator("#v17PopupModelState")).to_have_text("Ready: "+model_id)
+                            saved=page.request.get(url+"/api/settings").json()["settings"]["ai_mode"]
+                            self.assertEqual(saved,{**prior_limits,"model_id":model_id})
+                            self.assertTrue(ai.status()["model_ready"])
+                            self.assertEqual(ai.status()["model_id"],model_id)
+                            self.assertFalse(ai.status()["running"])
+                            self.assertFalse(ai.status()["drive_output_enabled"])
+                            self.assertTrue(zero(runtime))
+                            shot(page,"popup-model-"+model_id.replace(".keras",""))
+                        page.keyboard.press("Escape")
+                        expect(popup).to_be_hidden()
+                        self.assertTrue(zero(runtime))
                         # Preserve the original scenario evidence and run the
                         # new V17 gate using its already qualified real model.
                         exercise_v17_ai(page,runtime,controller,url,origin,evidence,

@@ -229,3 +229,5 @@ Base f640060a; explicit emergency STOP failure could be replaced by activation's
 ### 2026-12-01 — Owner cockpit and capture refinements
 
 Base 81685cda; main 1925cf43; PR #140. D03/D04/D06/D07/D09/D10: proportional stage controls (7%, 44px floor), compact neutral-gated model/limit popup with outside/Escape dismissal, saved physical calibration extension in existing per-frame overlay metadata plus relocated trainer-import check. Source implementation PARTIAL; JS syntax PASS, full software/visual/owner/release gates UNVERIFIED. Owner decisions: keep min 44px; use 7% smaller stage dimension; explicit Load; preserve saved model/limits and separate full Settings; nested metadata rather than schema/label changes. Existing mandatory browser/AI probe migration remains incomplete; do not promote or merge on partial evidence.
+
+Follow-up evidence: c48e44b source checkpoint, actual browser assertions for proportional controls, popup dismissal/empty state, real model load and unchanged limits added to mandatory suites. Existing legacy probes retained. No independent browser execution or artifact inspection yet; no release or merge.
