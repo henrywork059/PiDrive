@@ -94,7 +94,7 @@
     window.PiSDV17DriveAuthority?.observe(status, offline);
   }
   async function pollOperatingReadiness() {
-    // An active AI run already polls the full status every 250 ms.
+    // Active AI has a single full-status polling owner; idle uses this loop.
     if (readinessPollBusy || statusTimer || document.hidden || unifiedModeBusy) return;
     const modeEpoch=unifiedModeEpoch;
     readinessPollBusy = true;
@@ -1017,6 +1017,14 @@
     onLost: () => { if (manualDrivePanelActive()) void stopFullManualDrive('manual-lease-lost'); else if (aiAssistPanelActive()) void stopAssistDrive('assist-lease-lost'); },
   });
 
+  // Reuse actual command acknowledgements: no additional requests and no
+  // speculative joystick position passed off as confirmed motor output.
+  function publishManualGuideFeedback(data){
+    if(!unified||data?.ok!==true||!data.motor||!data.ai||document.hidden||readinessOffline||unifiedModeBusy)return;
+    const observation={...lastReadinessStatus,motor:data.motor,ai_mode:data.ai,ai:data.ai};
+    window.PiSDV17AIDualGuide?.observe(observation,false);
+    window.PiSDV17CapturePlacement?.observeMotor(observation,false);
+  }
   async function sendFullManualDrive(force = false, source = 'ai-manual-pad') {
     if (!manualDrivePanelActive()) return;
     if (!fullManualOutputEnabled()) {
@@ -1039,6 +1047,7 @@
         },
       });
       manualLease.finish(leaseTicket, data);
+      publishManualGuideFeedback(data);
       if (data.ai) {
         renderAI(data.ai);
       } else {
@@ -1075,6 +1084,7 @@
             ['last_left','last_right','last_intended_left','last_intended_right'].every(k =>
               typeof motor[k] === 'number' && Math.abs(motor[k]) <= 1e-6) &&
             data.ai?.drive_output_enabled === false) {
+          publishManualGuideFeedback(data);
           renderAI(data.ai);
           updateManualDriveStatus('Manual input released.', 'ready');
           return;
@@ -1084,6 +1094,7 @@
     }
     try {
       const data = await api('/api/control/stop', { method: 'POST', body: { reason, keep_ai_preview: true } });
+      publishManualGuideFeedback(data);
       renderAI(data.ai || lastAIStatus || {});
       updateManualDriveStatus(aiRunning ? 'Manual STOP sent. AI preview kept.' : 'Manual STOP sent.', 'ready');
       log('Full manual STOP sent from AI Mode.', data.motor || data || {});
@@ -1665,7 +1676,7 @@
     statusTimer = setInterval(async () => {
       // R43: this is read-only UI observation, NOT the AI prediction/control loop.
       // The existing tab-hide safety stop still runs independently.
-      if (document.hidden || statusPollInFlight || unifiedModeBusy) return;
+      if (document.hidden || statusPollInFlight || readinessPollBusy || unifiedModeBusy) return;
       statusPollInFlight = true;
       try {
         const data = await refreshStatus();
@@ -1676,7 +1687,7 @@
       } finally {
         statusPollInFlight = false;
       }
-    }, 250);
+    }, unified ? 100 : 250);
   }
 
   function refreshAIRecordingFiles() {
@@ -2261,7 +2272,7 @@
   }
   renderOperatingReadiness(initial, false);
   if (correctionDestination) els.aiCorrectionTab?.focus();
-  window.setInterval(pollOperatingReadiness, 1400);
+  window.setInterval(pollOperatingReadiness, unified ? 500 : 1400);
   refreshModels().then(() => refreshStatus()).then(() => refreshAIRecordingFiles()).then(() => refreshLastErrors());
   pollOperatingReadiness();
 })();

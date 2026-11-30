@@ -258,14 +258,19 @@
       physicalNotice.dataset.tone=tone;physicalNotice.hidden=!text;
     }
     function hidePhysical(){physicalGuide.setAttribute("hidden","");}
+    let physicalKey=null,physicalResult=null;
     function renderPhysical(command){
       actual?.setAttribute("visibility","hidden");frame.dataset.v17GuideVisible="false";
-      const g=window.PiSDV17LivePhysical.project(last,image.naturalWidth,image.naturalHeight,command);
+      const engine=window.PiSDV17LivePhysical,w=image.naturalWidth,h=image.naturalHeight;
+      const key=engine.key(last,w,h,command);
+      if(key!==physicalKey){physicalResult=engine.project(last,w,h,command);physicalKey=key;}
+      const g=physicalResult;
       if(!g.ok){hidePhysical();physicalMessage("Physical V1: "+g.reason,"warning");return;}
       const visible=toggle?.getAttribute("aria-pressed")==="true"&&g.opacity>0&&Boolean(g.paths.surface);
       for(const p of physicalGuide.querySelectorAll("path")){
-        p.setAttribute("d",g.paths[p.dataset.physical]);
-        p.style.opacity=String(p.dataset.physical==="surface"?g.opacity*.18:g.opacity);
+        const d=g.paths[p.dataset.physical],alpha=String(p.dataset.physical==="surface"?g.opacity*.18:g.opacity);
+        if(p.getAttribute("d")!==d)p.setAttribute("d",d);
+        if(p.style.opacity!==alpha)p.style.opacity=alpha;
       }
       physicalGuide.toggleAttribute("hidden",!visible);
       physicalMessage(g.previewKind==="unavailable"?"Physical V1: no visible forward ground":g.previewKind==="reference"&&visible?"Physical V1 · reference corridor":g.truncated&&visible?"Physical V1 · 90° path limit":"",g.previewKind==="unavailable"?"warning":"neutral");
@@ -335,13 +340,26 @@
       for(const p of rawGuide.querySelectorAll("path"))p.setAttribute("d",g[p.dataset.part]);
       rawGuide.removeAttribute("hidden");
     }
+    let lastMotorTimestamp=null,paintRequest=null;
+    function schedulePaint(){
+      if(paintRequest!==null)return;
+      paintRequest=requestAnimationFrame(()=>{paintRequest=null;render();});
+    }
     window.PiSDV17AIDualGuide={observe(status,lost){
       const ai=status?.ai_mode||status?.ai||{},cmd=guideCommand(status);
+      const timestamp=status?.motor?.last_command?.timestamp;
+      // An earlier poll can finish after a later acknowledged motor command.
+      // Never redraw it over the newer guide. Camera/connection loss still
+      // wins immediately; missing timestamps are not invented.
+      if(unified&&!lost&&status?.camera?.running===true&&Number.isFinite(timestamp)&&Number.isFinite(lastMotorTimestamp)&&timestamp<lastMotorTimestamp)return;
       if(stopBarrier){
         if(lost||ai.running!==false||!valid(cmd)||Math.abs(cmd.steering)>.001||Math.abs(cmd.throttle)>.001||!confirmedNeutral(status)){hide();return;}
         stopBarrier=false;
       }
-      last=status;offline=lost;render();
+      if(Number.isFinite(timestamp))lastMotorTimestamp=timestamp;
+      last=status;offline=lost;
+      if(lost||status?.camera?.running!==true||document.hidden||!valid(cmd)||cmd.throttle<0){render();return;}
+      if(unified)schedulePaint();else render();
     }};
     rawToggle.addEventListener("click",()=>{showRaw=!showRaw;rawToggle.setAttribute("aria-pressed",String(showRaw));renderRawToggle();render();});
     for(const e of ["pagehide","blur","pisd:space-stop","pisd:v17-reset-input"])window.addEventListener(e,()=>{offline=true;hide();});
@@ -424,11 +442,15 @@
     // The session clock stays on the image even when capture buttons use
     // the narrow-screen rail. Do not recreate it on resize or mode change.
     frame.append(indicator);
+    let readoutTimestamp=null;
     const format = value => typeof value === "number" && Number.isFinite(value) && Math.abs(value)<=1 ?
       (value>=0?"+":"") + value.toFixed(2) : "—";
     window.PiSDV17CapturePlacement = {
       observeMotor(status, offline) {
         const command = offline ? null : status?.motor?.last_command;
+        const timestamp=command?.timestamp;
+        if(unified&&!offline&&Number.isFinite(timestamp)&&Number.isFinite(readoutTimestamp)&&timestamp<readoutTimestamp)return;
+        if(Number.isFinite(timestamp))readoutTimestamp=timestamp;
         const a=format(command?.steering), b=format(command?.throttle);
         if (steer.textContent!==a) steer.textContent=a;
         if (throttle.textContent!==b) throttle.textContent=b;
@@ -606,18 +628,22 @@
   // The existing cockpit aspect observer continues to own decoded ratio.
   // Only the header measurement is new, so large text and narrow widths
   // do not push a nominally full-height camera underneath the sticky STOP.
+  const modeDock=byId("v17DrivingModeDock");
   const measure = () => {
     document.body.style.setProperty("--v17-header-height", `${Math.ceil(header.getBoundingClientRect().height)}px`);
+    if(modeDock)stage.style.setProperty("--v17-mode-dock-height",Math.ceil(modeDock.getBoundingClientRect().height)+"px");
   };
   measure();
   const observer = new ResizeObserver(measure);
   observer.observe(header);
+  if(modeDock)observer.observe(modeDock);
   window.addEventListener("pagehide", () => { observer.disconnect(); captureObserver?.disconnect(); });
   // BFCache restoration must reattach the presentation observer, not a
   // controller or a stream. Existing controllers own lifecycle/STOP.
   window.addEventListener("pageshow", event => {
     if (event.persisted) {
       observer.observe(header);
+      if(modeDock)observer.observe(modeDock);
       captureObserver?.observe(frame);
       measure(); placeCapture();
     }

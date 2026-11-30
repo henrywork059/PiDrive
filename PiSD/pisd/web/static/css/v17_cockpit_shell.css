@@ -917,10 +917,10 @@ body.v17-cockpit-page #v17DrivingModeStatus[data-tone="error"] {color:#ff8c93}
 body.v17-cockpit-page #v17DrivingModeStatus[data-tone="warning"] {color:#ffbd57}
 body.v17-cockpit-page[data-v17-unified="true"] #v17JoystickDock {bottom:calc(12px + env(safe-area-inset-bottom))}
 @media(max-width:620px){
-  body.v17-cockpit-page .v17-driving-mode-dock {bottom:calc(154px + env(safe-area-inset-bottom));grid-template-columns:repeat(3,44px);padding:5px}
+  body.v17-cockpit-page .v17-driving-mode-dock {grid-template-columns:repeat(3,44px);padding:5px}
   body.v17-cockpit-page .v17-driving-mode-button {width:44px;height:44px}
 }
-@media(max-height:480px) and (min-width:621px){body.v17-cockpit-page .v17-driving-mode-dock{bottom:6px}}
+ 
 @media(prefers-reduced-motion:reduce){body.v17-cockpit-page .v17-driving-mode-button{transition:none}}
 @media(forced-colors:active){body.v17-cockpit-page .v17-driving-mode-button[aria-pressed="true"]{outline:2px solid Highlight}}
 
@@ -944,3 +944,37 @@ body.v17-cockpit-page .v17-live-physical-guide [data-physical="center"] {stroke-
 body.v17-cockpit-page .v17-live-physical-note {position:absolute;top:100%;left:0;margin-top:4px;max-width:min(260px,75vw);width:max-content;pointer-events:none;font-size:.72rem;color:var(--v17-shell-muted,#aab3bf);padding:4px 7px;background:var(--v17-shell-bg,#17191d);border-radius:5px;overflow-wrap:anywhere}
 body.v17-cockpit-page .v17-live-physical-note[hidden] {display:none!important}
 body.v17-cockpit-page .v17-live-physical-note[data-tone="warning"] {color:var(--v17-shell-amber,#ffbd57)}
+
+/* Owner correction: always anchor the AI icons to the stage's bottom edge.
+   On narrow screens keep the side controls above that bottom row, rather
+   than lifting the mode dock into the middle of the camera. */
+body.v17-cockpit-page[data-v17-unified="true"] #v17DrivingModeDock {
+  inset:auto auto calc(8px + env(safe-area-inset-bottom)) 50%;
+  transform:translateX(-50%);
+  max-width:calc(100% - 16px);
+}
+@media(max-width:760px){
+  body.v17-cockpit-page[data-v17-unified="true"] #v17JoystickDock,
+  body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage > .v17-capture-dock {
+    bottom:calc(var(--v17-mode-dock-height,78px) + 16px + env(safe-area-inset-bottom)) !important;
+  }
+}
+/* Translucent control surfaces, opaque glyphs and borders. Avoid backdrop
+   blur over a moving video stream; preserve forced-color accessibility. */
+@media(forced-colors:none){
+  body.v17-cockpit-page #v17CameraStage .v17-driving-mode-dock {background:color-mix(in srgb,var(--v17-shell-bg) 38%,transparent);border-color:rgba(170,179,191,.32);backdrop-filter:none}
+  body.v17-cockpit-page #v17CameraStage .v17-driving-mode-button {background:color-mix(in srgb,var(--v17-shell-surface) 56%,transparent);color:var(--v17-shell-text);border-color:rgba(170,179,191,.4)}
+  body.v17-cockpit-page #v17CameraStage .v17-driving-mode-button[aria-pressed="true"] {background:color-mix(in srgb,var(--v17-control-teal-bg,#203a38) 58%,transparent);color:var(--v17-shell-teal);border-color:var(--v17-shell-teal)}
+  body.v17-cockpit-page :is(#v17CameraStage,.v17-topbar) :is(.v17-capture-button,.v17-corridor-toggle,.v17-settings-link,#v17AIOutputOpen,#aiSafetyRearm) {
+    background:color-mix(in srgb,var(--control-bg,var(--v17-shell-surface)) 56%,transparent)!important;
+    backdrop-filter:none!important;
+  }
+  body.v17-cockpit-page :is(#v17CameraStage,.v17-topbar) :is(.v17-capture-button,.v17-corridor-toggle,.v17-settings-link,#v17AIOutputOpen,#aiSafetyRearm):is(:disabled,[aria-disabled="true"]) {
+    background:color-mix(in srgb,var(--v17-control-disabled,var(--v17-shell-surface)) 40%,transparent)!important;
+  }
+  body.v17-cockpit-page #v17CameraStage :is(.v17-capture-dock,#v17AuthorityControls) {background:color-mix(in srgb,var(--v17-shell-surface) 38%,transparent)!important;backdrop-filter:none!important}
+  body.v17-cockpit-page #v17JoystickDock :is(.mdrv-drag-pad,.v17-manual-throttle-pad) {background:color-mix(in srgb,var(--v17-shell-surface) 52%,transparent)!important;backdrop-filter:none!important}
+  body.v17-cockpit-page .v17-topbar :is(#mdrvStopTop,#aiStopAll) {background:color-mix(in srgb,var(--v17-shell-stop) 88%,transparent)!important}
+  body.v17-cockpit-page .v17-ai-output-panel button {background:color-mix(in srgb,var(--v17-shell-surface) 64%,transparent)!important}
+  body.v17-cockpit-page .v17-ai-output-panel [data-output-mode][aria-pressed="true"] {background:color-mix(in srgb,var(--v17-control-teal-bg,#203a38) 60%,transparent)!important}
+}
