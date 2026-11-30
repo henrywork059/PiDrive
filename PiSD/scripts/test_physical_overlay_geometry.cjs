@@ -41,3 +41,38 @@ for(const pitch of [-45,0,80])for(const fov of [10,80,150])for(const offset of [
   }count++;
 }
 console.log("Physical V1 analytic, clipping, scale and extreme cases:",count);
+
+/* Owner's calibration-only visibility contract; original strict API above
+   must still pass without changes to its stationary/pivot/centre-only rules. */
+for(const [s,t,motor] of [[0,0,{}],[1,0,{allow_pivot_turn:true}],[0,.05,{}],[1,1,{}],[-1,1,{}],[1,1,{allow_pivot_turn:true}]]){
+  const q=G.calibrationGeometry(p,640,480,s,t,motor);
+  assert.ok(q.ok);
+  assert.ok(G.paths(q).surface,JSON.stringify({s,t,motor,kind:q.previewKind}));
+  assert.ok(["trajectory","reference"].includes(q.previewKind));
+}
+assert.equal(G.calibrationGeometry(p,640,480,0,0,{}).previewKind,"reference");
+assert.equal(G.calibrationGeometry(p,640,480,0,-.05,{}).previewKind,"reverse");
+assert.equal(G.paths(G.calibrationGeometry(p,640,480,0,-.05,{})).surface,"");
+assert.equal(G.calibrationGeometry({...p,pitch:-45,horizontal_fov:10},640,480,0,0,{}).previewKind,"unavailable");
+assert.equal(G.calibrationGeometry(p,640,480,0,0,{}, {hflip:true}).ok,false);
+const tight=G.calibrationGeometry({...p,wheel_track:.1,corridor_width:.4,forward_offset:0,camera_height:.05},640,480,1,1,{});
+assert.equal(tight.previewKind,"trajectory");assert.ok(tight.projected.surfaceParts.length>0);
+assert.ok(tight.groundParts.length>1);
+for(const part of tight.projected.surfaceParts){
+  const signed=part.reduce((a,q,i)=>{const n=part[(i+1)%part.length];return a+q.x*n.y-q.y*n.x;},0);
+  assert.ok(signed>0);
+}
+let previewCount=0;
+for(const pitch of [-45,0,10,80])for(const fov of [10,80,150])for(const offset of [-2,0,2])for(const wh of [[426,240],[640,480],[390,844]])for(const s of [-1,0,1])for(const t of [-1,0,.05,1]){
+  const q=G.calibrationGeometry({...p,pitch,horizontal_fov:fov,forward_offset:offset},...wh,s,t,{allow_pivot_turn:true});
+  assert.ok(q.ok);
+  assert.ok(!/NaN|Infinity/.test(JSON.stringify(G.paths(q))));
+  if(t<0)assert.equal(G.paths(q).surface,"");
+  if(q.previewKind==="reference"||q.previewKind==="trajectory")assert.ok(G.paths(q).surface);
+  for(const pt of [...q.projected.center.flat(),...q.projected.left.flat(),...q.projected.right.flat(),...(q.projected.surfaceParts||[]).flat()]){
+    assert.ok(Number.isFinite(pt.x)&&Number.isFinite(pt.y)&&pt.z>=.01-1e-9);
+    assert.ok(pt.x>=-1e-7&&pt.x<=wh[0]+1e-7&&pt.y>=-1e-7&&pt.y<=wh[1]+1e-7);
+  }
+  previewCount++;
+}
+console.log("Calibration-only corridor visibility cases:",previewCount);

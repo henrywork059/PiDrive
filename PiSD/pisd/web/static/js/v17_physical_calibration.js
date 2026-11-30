@@ -91,7 +91,7 @@
       metric("Offset",p.forward_offset.toFixed(2)+" m");
     }else{
       const cam=[0,-p.forward_offset],origin=[0,0],leftWheel=[-p.wheel_track/2,0],rightWheel=[p.wheel_track/2,0];
-      const visible=g.state==="forward"||g.state==="center_only",full=g.state==="forward";
+      const visible=g.previewKind==="trajectory"||g.previewKind==="reference",full=visible;
       const world=q=>[q.x,-q.z];
       const center=visible?g.center.map(world):[],left=full?g.left.map(world):[],right=full?g.right.map(world):[];
       const extent=Math.max(.1,p.wheel_track,p.corridor_width,Math.abs(p.forward_offset),...center.map(q=>Math.hypot(...q)));
@@ -102,7 +102,9 @@
       path([c,...rays.map(xy)],"fov",focused==="horizontal_fov",true);
       for(const end of rays)segment(c,xy(end),"fov_edge",focused==="horizontal_fov");
       if(full){
-        path([...left,...right.slice().reverse()].map(xy),"corridor",focused==="corridor_width",true);
+        const parts=g.groundParts||[[...g.left,...g.right.slice().reverse()]];
+        const d=parts.map(part=>"M "+part.map(q=>xy(world(q)).join(" ")).join(" L ")+" Z").join(" ");
+        element("path",{d,"data-role":"corridor","data-highlight":focused==="corridor_width"});
         path(left.map(xy),"boundary",focused==="corridor_width");
         path(right.map(xy),"boundary",focused==="corridor_width");
       }
@@ -113,7 +115,7 @@
       marker(ax,"axle",3.5);marker(c,"camera_origin",3.5);
       metric("Wheel track",p.wheel_track.toFixed(2)+" m");
       metric("Corridor",p.corridor_width.toFixed(2)+" m");
-      metric("Path",g.state.replace("_"," ")+(g.truncated?" · limited":""));
+      metric("Path",g.previewKind==="reference"?"Reference · "+g.referenceReason:g.previewKind==="unavailable"?"No visible forward ground":g.previewKind==="reverse"?"Reverse":g.truncated?"Forward · 90° limit":"Forward");
     }
   }
   function selectTab(next){tab=next;for(const e of tabs.querySelectorAll("button"))e.setAttribute("aria-pressed",String(e.dataset.physicalTab===tab));$("v17CalDiagramTitle").textContent=tab[0].toUpperCase()+tab.slice(1)+" geometry";if(last)render(last);}
@@ -143,7 +145,7 @@
     if(Number.isFinite(w)&&Number.isFinite(h)&&w>0&&h>0)$("v17CalIdle").style.aspectRatio=w+" / "+h;
     const s=Number($("v17CalSteering").value),t=Number($("v17CalThrottle").value);
     $("v17CalSteeringOut").textContent=s.toFixed(2);$("v17CalThrottleOut").textContent=t.toFixed(2);
-    const g=G.geometry(p,w,h,s,t,state.confirmed.motor,state.confirmed.camera);
+    const g=G.calibrationGeometry(p,w,h,s,t,state.confirmed.motor,state.confirmed.camera);
     const paths=G.paths(g);
     const lattice=gridToggle.checked&&g.ok?G.perspectiveGrid(p,g):null;
     grid.toggleAttribute("hidden",!lattice);
@@ -161,12 +163,13 @@
     guide.toggleAttribute("hidden",!corridorVisible);
     $("v17CorridorLegend").hidden=!corridorVisible;
     const message=!g.ok?g.reason:!enabled||p.opacity===0?"Guide hidden":
-      ["reverse","stationary","pivot"].includes(g.state)?"Forward guide hidden · "+g.state:
-      !paths.center?(corridorVisible?"Clipped corridor":"Guide outside image"):
-      g.state==="center_only"?"Centreline only":g.truncated?"Path limited to 90°":"";
+      g.previewKind==="reverse"?"Reverse · guide hidden":
+      g.previewKind==="reference"?"Reference corridor · "+g.referenceReason:
+      g.previewKind==="unavailable"?"No visible forward ground · check camera angle":
+      g.truncated?"Path limited to 90°":"";
     if(notice.textContent!==message)notice.textContent=message;
     notice.hidden=!message;
-    notice.dataset.tone=!g.ok?"error":g.truncated||g.state==="center_only"?"warning":"neutral";
+    notice.dataset.tone=!g.ok?"error":g.previewKind==="unavailable"||g.previewKind==="reference"||g.truncated?"warning":"neutral";
     $("v17CalDiagramTitle").textContent=tab[0].toUpperCase()+tab.slice(1)+" geometry";
     drawDiagram(g,p,enabled);
     $("v17CalGeometryStatus").textContent=g.ok?(decoded?"Live ":"Configured ")+w+" × "+h:"";

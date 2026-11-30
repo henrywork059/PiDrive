@@ -96,12 +96,89 @@
     const surface=polygon.map(q=>project(q,k));
     return {ok:true,k,command,...g,projected:{center,left,right,surface},estimated:true};
   }
+  // Calibration preview only. Retain the original strict trajectory API.
+  // Build a union of nonfolding strip cells, splitting at the instantaneous
+  // turning centre when the inner edge crosses it. A single self-intersecting
+  // polygon would otherwise cancel portions of the corridor.
+  function area(points){
+    return points.reduce((a,q,i)=>{const n=points[(i+1)%points.length];return a+q.x*n.y-q.y*n.x;},0)/2;
+  }
+  function projectStrip(g,p,k){
+    const ps=planes(k),groundParts=[],surfaceParts=[];
+    const add=points=>{
+      let polygon=points.map(q=>groundToCamera(q,p));
+      for(const plane of ps)polygon=clipPolygon(polygon,plane);
+      const pixels=polygon.map(q=>project(q,k));
+      if(pixels.length<3||Math.abs(area(pixels))<1e-8)return;
+      // Identical winding makes overlapping strips fill as a union.
+      if(area(pixels)<0)pixels.reverse();
+      surfaceParts.push(pixels);
+    };
+    const split=Math.abs(g.omega)>EPS&&Math.abs(g.v/g.omega)<p.corridor_width/2;
+    if(split){
+      const icc={x:g.v/g.omega,z:0};
+      for(let i=1;i<g.center.length;i++){
+        for(const edge of [g.left,g.right]){
+          const part=[icc,edge[i-1],edge[i]];
+          const signed=(part[1].x-icc.x)*(part[2].z-icc.z)-(part[1].z-icc.z)*(part[2].x-icc.x);
+          if(Math.abs(signed)<EPS)continue;
+          if(signed<0)part.reverse();
+          groundParts.push(part);add(part);
+        }
+      }
+    }else{
+      const part=[...g.left,...g.right.slice().reverse()];
+      groundParts.push(part);add(part);
+    }
+    return {groundParts,projected:{center:projectedLine(g.center,p,k),left:projectedLine(g.left,p,k),right:projectedLine(g.right,p,k),surface:[],surfaceParts}};
+  }
+  // Find the visible forward ground interval analytically, from the same
+  // linear camera-frustum inequalities used for trajectory clipping.
+  function referenceStrip(p,k){
+    const origin=Math.max(0,p.forward_offset);
+    const a=groundToCamera({x:0,z:origin},p),b=groundToCamera({x:0,z:origin+1},p);
+    let lo=0,hi=Infinity;
+    for(const plane of planes(k)){
+      const d=plane(a),slope=plane(b)-d;
+      if(Math.abs(slope)<1e-12){if(d<0)return null;continue;}
+      const edge=-d/slope;
+      if(slope>0)lo=Math.max(lo,edge);else hi=Math.min(hi,edge);
+    }
+    if(!Number.isFinite(lo)||hi<=lo+1e-9)return null;
+    const length=Math.max(.5,p.camera_height,p.maximum_speed*p.lookahead);
+    const end=Number.isFinite(hi)?Math.min(hi,lo+length):lo+length;
+    const center=[{x:0,z:origin+lo,theta:0},{x:0,z:origin+end,theta:0}];
+    const left=center.map(q=>({x:-p.corridor_width/2,z:q.z})),right=center.map(q=>({x:p.corridor_width/2,z:q.z}));
+    return {center,left,right};
+  }
+  function calibrationGeometry(p,w,h,s,t,motor,camera={}){
+    const g=geometry(p,w,h,s,t,motor,camera);
+    if(!g.ok)return g;
+    if(t<0||g.state==="reverse"||g.v< -1e-6){
+      return {...g,state:"reverse",previewKind:"reverse",projected:{center:[],left:[],right:[],surface:[],surfaceParts:[]}};
+    }
+    if(g.state==="forward"||g.state==="center_only"){
+      const strip=projectStrip(g,p,g.k);
+      if(strip.projected.surfaceParts.length)return {...g,...strip,previewKind:"trajectory"};
+    }
+    // A stationary/pivot command has no forward trajectory; an off-frame
+    // one has no visible surface. A clearly labelled straight reference is
+    // useful for calibration but is not a prediction of actual movement.
+    const reference=referenceStrip(p,g.k);
+    const reason=g.state==="stationary"?"stationary":g.state==="pivot"?"pivot":"trajectory outside frame";
+    if(reference){
+      const strip=projectStrip({...reference,v:1,omega:0},p,g.k);
+      if(strip.projected.surfaceParts.length)return {...g,...reference,...strip,previewKind:"reference",referenceReason:reason};
+    }
+    return {...g,previewKind:"unavailable",referenceReason:"No visible forward ground",projected:{center:[],left:[],right:[],surface:[],surfaceParts:[]}};
+  }
   const toSVG=(p,k)=>[100*p.x/k.width,100*p.y/k.height].map(v=>clamp(v,0,100).toFixed(5)).join(" ");
   function paths(g){
     if(!g.ok)return {center:"",left:"",right:"",surface:""};
     const {k,projected}=g,out={};
     for(const key of ["center","left","right"])out[key]=projected[key].map(seg=>"M "+toSVG(seg[0],k)+" L "+toSVG(seg[1],k)).join(" ");
-    out.surface=projected.surface.length>=3?"M "+projected.surface.map(p=>toSVG(p,k)).join(" L ")+" Z":"";
+    const parts=projected.surfaceParts||[projected.surface];
+    out.surface=parts.filter(part=>part.length>=3).map(part=>"M "+part.map(p=>toSVG(p,k)).join(" L ")+" Z").join(" ");
     return out;
   }
   // Calibration-only flat-ground reference lattice. Use the exact same
@@ -130,5 +207,5 @@
       vanishing:visible?"M "+(vx-1.2)+" "+vy+" H "+(vx+1.2)+" M "+vx+" "+Math.max(0,vy-1.8)+" V "+Math.min(100,vy+1.8):"",
       visible};
   }
-  root.PiSDPhysicalGeometry={limits,mapCommand,validate,intrinsics,groundToCamera,trajectory,geometry,paths,perspectiveGrid};
+  root.PiSDPhysicalGeometry={limits,mapCommand,validate,intrinsics,groundToCamera,trajectory,geometry,calibrationGeometry,paths,perspectiveGrid};
 })(typeof window!=="undefined"?window:globalThis);
