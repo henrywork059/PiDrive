@@ -422,8 +422,14 @@ body.v17-cockpit-page .v17-corridor-toggle {
 body.v17-cockpit-page .v17-corridor-toggle::before {
   content: "";
   display: block;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
   width: 22px;
   height: 22px;
+  margin: 0;
+  pointer-events: none;
   background: currentColor;
   mask: var(--v17-corridor-icon) center / contain no-repeat;
 }
@@ -433,7 +439,7 @@ body.v17-cockpit-page .v17-command-guide-toggle {
 }
 
 body.v17-cockpit-page .v17-raw-guide-toggle {
-  --v17-corridor-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 22 10 2M18 22 14 2M12 20V4' fill='none' stroke='black' stroke-width='2' stroke-dasharray='3 2'/%3E%3C/svg%3E");
+  --v17-corridor-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='5' y='5' width='14' height='14' rx='2'/%3E%3Crect x='9' y='9' width='6' height='6' rx='1'/%3E%3Cpath d='M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3'/%3E%3C/svg%3E");
 }
 
 body.v17-cockpit-page .v17-command-guide-toggle[aria-pressed="true"] {

@@ -116,3 +116,5 @@ Continue PiDrive [workstream] from exact HEAD [SHA] on [branch/PR]. Verify live 
 - Follow-up UI refinement: routine release/confirmation messages suppressed; exceptional authority and STOP uncertainty feedback moved from the mode selector to the readiness header. Code-only, untested; existing browser status-location assertions need adaptation. No merge or promotion.
 
 - Follow-up: automatic one-shot neutral emulator claim on ready mode entry, server-verified virtual runtime, ordinary virtual pointer release uses sequenced neutral command with STOP fallback, no automatic physical consent or recovery after STOP/fault. Code-only and unqualified. D04 remains PARTIAL/UNVERIFIED; regression and visual review outstanding.
+
+- UI-only corridor icon refinement: center both glyphs; amber AI prediction guide uses a microchip symbol. Existing toggle semantics and safety unchanged. Untested; visual acceptance remains open.
