@@ -67,8 +67,12 @@
       const a=p.pitch*Math.PI/180,top=g.k.topAngle*Math.PI/180,bottom=g.k.bottomAngle*Math.PI/180;
       const length=Math.max(.18,p.camera_height*1.65,Math.abs(p.forward_offset)*.55);
       const ray=ang=>[cam[0]+length*Math.cos(ang),cam[1]+length*Math.sin(ang)];
-      const upper=ray(a-top),axis=ray(a),lower=ray(a+bottom);
-      const points=[axle,base,cam,upper,axis,lower,ray(0)];
+      // Common camera-depth plane, not equal Euclidean ray lengths.
+      const plane=delta=>[cam[0]+length*(Math.cos(a)-Math.tan(delta)*Math.sin(a)),cam[1]+length*(Math.sin(a)+Math.tan(delta)*Math.cos(a))];
+      const upper=plane(-top),axis=plane(0),lower=plane(bottom);
+      const ground=G.forwardGroundInterval(p,g.k);
+      const localHit=ground&&ground.near>=p.forward_offset&&ground.near<=p.forward_offset+length*2?[ground.near,0]:null;
+      const points=[axle,base,cam,upper,axis,lower,ray(0),...(localHit?[localHit]:[])];
       const extent=Math.max(.08,Math.max(...points.map(q=>q[0]))-Math.min(...points.map(q=>q[0])));
       const groundA=[Math.min(...points.map(q=>q[0]))-extent*.08,0],groundB=[Math.max(...points.map(q=>q[0]))+extent*.08,0];
       const xy=fitPoints([...points,groundA,groundB]),c=xy(cam),b=xy(base),ax=xy(axle);
@@ -81,6 +85,7 @@
       segment(c,xy(lower),"fov_edge",angular);
       segment(c,xy(axis),"optical_axis",focused==="pitch");
       segment(c,xy(ray(0)),"reference");
+      if(localHit){segment(c,xy(localHit),"ground_ray");marker(xy(localHit),"ground_hit",3);}
       marker(ax,"axle",4);
       marker(b,"base",2.5);
       element("rect",{x:c[0]-8,y:c[1]-5,width:16,height:10,rx:2,transform:"rotate("+p.pitch+" "+c.join(" ")+")","data-role":"camera"});
@@ -89,9 +94,11 @@
       metric("Pitch",p.pitch.toFixed(1)+"°");
       metric("Vertical FOV",g.k.verticalFov.toFixed(1)+"°");
       metric("Offset",p.forward_offset.toFixed(2)+" m");
+      metric("First visible ground",ground?ground.near.toFixed(3)+" m from axle":"None");
+      metric("Far visible ground",ground?(Number.isFinite(ground.far)?ground.far.toFixed(3)+" m":"Unbounded"):"None");
     }else{
       const cam=[0,-p.forward_offset],origin=[0,0],leftWheel=[-p.wheel_track/2,0],rightWheel=[p.wheel_track/2,0];
-      const visible=g.previewKind==="trajectory"||g.previewKind==="reference",full=visible;
+      const visible=g.previewKind==="trajectory"||g.previewKind==="reference"||g.referenceReason==="Trajectory outside camera view",full=visible;
       const world=q=>[q.x,-q.z];
       const center=visible?g.center.map(world):[],left=full?g.left.map(world):[],right=full?g.right.map(world):[];
       const extent=Math.max(.1,p.wheel_track,p.corridor_width,Math.abs(p.forward_offset),...center.map(q=>Math.hypot(...q)));
@@ -114,16 +121,19 @@
       for(const q of [l,r])element("rect",{x:q[0]-3,y:q[1]-7,width:6,height:14,rx:2,"data-role":"wheel"});
       marker(ax,"axle",3.5);marker(c,"camera_origin",3.5);
       metric("Wheel track",p.wheel_track.toFixed(2)+" m");
-      metric("Corridor",p.corridor_width.toFixed(2)+" m");
-      metric("Path",g.previewKind==="reference"?"Reference · "+g.referenceReason:g.previewKind==="unavailable"?"No visible forward ground":g.previewKind==="reverse"?"Reverse":g.truncated?"Forward · 90° limit":"Forward");
+      metric("Camera FOV (optical)",p.horizontal_fov.toFixed(1)+"°");
+      metric("Path",g.previewKind==="reference"?"Reference · "+g.referenceReason:g.previewKind==="unavailable"?g.referenceReason:g.previewKind==="reverse"?"Reverse":g.truncated?"Forward · 90° limit":"Forward");
     }
+    const length=g.previewKind==="reference"?g.center.at(-1).z-g.center[0].z:Math.abs(g.v)*g.duration;
+    metric("Corridor width",p.corridor_width.toFixed(3)+" m");
+    metric(g.previewKind==="reference"?"Reference span":"Estimated travel",length.toFixed(3)+" m");
   }
   function selectTab(next){tab=next;for(const e of tabs.querySelectorAll("button"))e.setAttribute("aria-pressed",String(e.dataset.physicalTab===tab));$("v17CalDiagramTitle").textContent=tab[0].toUpperCase()+tab.slice(1)+" geometry";if(last)render(last);}
   for(const b of tabs.querySelectorAll("button"))b.onclick=()=>selectTab(b.dataset.physicalTab);
   for(const key of keys){
     const el=field(key),slider=root.querySelector('[data-physical-slider="'+el.dataset.field+'"]');
     el.title=help[key];el.setAttribute("aria-description",help[key]);slider.title=help[key];slider.setAttribute("aria-description",help[key]);
-    const focus=()=>{focused=key;$("v17CalFocus").textContent=help[key];root.querySelectorAll(".v17-parameter-row").forEach(row=>row.dataset.focused=String(row.contains(el)));selectTab(["camera_height","pitch","forward_offset"].includes(key)?"side":key==="optical_y"||key==="opacity"?"image":"top");};
+    const focus=()=>{focused=key;$("v17CalFocus").textContent="";root.querySelectorAll(".v17-parameter-row").forEach(row=>row.dataset.focused=String(row.contains(el)));selectTab(["camera_height","pitch","forward_offset"].includes(key)?"side":key==="optical_y"||key==="opacity"?"image":"top");};
     el.addEventListener("focus",focus);slider.addEventListener("focus",focus);
     slider.addEventListener("input",()=>{el.value=slider.value;el.dispatchEvent(new Event("input",{bubbles:true}));});
   }
@@ -165,7 +175,7 @@
     const message=!g.ok?g.reason:!enabled||p.opacity===0?"Guide hidden":
       g.previewKind==="reverse"?"Reverse · guide hidden":
       g.previewKind==="reference"?"Reference corridor · "+g.referenceReason+" · "+(g.center.at(-1).z-g.center[0].z).toFixed(3)+" m visible span (nominal "+(p.maximum_speed*p.lookahead).toFixed(3)+" m)":
-      g.previewKind==="unavailable"?"No visible forward ground · check camera angle":
+      g.previewKind==="unavailable"?(g.referenceReason||"No visible forward ground")+" · check camera angle / lookahead":
       g.truncated?"Path limited to 90°":"";
     if(notice.textContent!==message)notice.textContent=message;
     notice.hidden=!message;

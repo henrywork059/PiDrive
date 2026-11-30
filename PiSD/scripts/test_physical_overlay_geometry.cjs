@@ -47,8 +47,13 @@ console.log("Physical V1 analytic, clipping, scale and extreme cases:",count);
 for(const [s,t,motor] of [[0,0,{}],[1,0,{allow_pivot_turn:true}],[0,.05,{}],[1,1,{}],[-1,1,{}],[1,1,{allow_pivot_turn:true}]]){
   const q=G.calibrationGeometry(p,640,480,s,t,motor);
   assert.ok(q.ok);
-  assert.ok(G.paths(q).surface,JSON.stringify({s,t,motor,kind:q.previewKind}));
-  assert.ok(["trajectory","reference"].includes(q.previewKind));
+  if(q.previewKind==="unavailable"){
+    assert.ok(q.v>0&&q.referenceReason==="Trajectory outside camera view");
+    assert.equal(G.paths(q).surface,"");
+  }else{
+    assert.ok(G.paths(q).surface,JSON.stringify({s,t,motor,kind:q.previewKind}));
+    assert.ok(["trajectory","reference"].includes(q.previewKind));
+  }
 }
 assert.equal(G.calibrationGeometry(p,640,480,0,0,{}).previewKind,"reference");
 assert.equal(G.calibrationGeometry(p,640,480,0,-.05,{}).previewKind,"reverse");
@@ -137,3 +142,31 @@ assert.ok(movingRest.previewKind==="trajectory");
 assert.ok(movingRest.projected.surfaceParts.length);
 assert.equal(G.confirmedGeometry(restBase,426,240,-.4,-.4,-.4).previewKind,"reverse");
 console.log("Rest reference sensitivity and saved calibration parity passed");
+
+/* Never substitute an off-screen moving trajectory with a stationary strip. */
+const slow=G.calibrationGeometry(restBase,426,240,0,.05,{});
+assert.equal(slow.previewKind,"unavailable");
+assert.equal(slow.referenceReason,"Trajectory outside camera view");
+close(slow.center.at(-1).z,.08);
+assert.equal(G.paths(slow).surface,"");
+assert.equal(G.confirmedGeometry(restBase,426,240,.05,.05,.05).previewKind,"unavailable");
+const interval=G.forwardGroundInterval(restBase,G.intrinsics(restBase,426,240));
+assert.ok(interval.near>restBase.forward_offset&&interval.far===Infinity);
+const nearCamera=G.groundToCamera({x:0,z:interval.near},restBase);
+const intr=G.intrinsics(restBase,426,240);
+close(intr.cy+intr.fy*nearCamera.y/nearCamera.z,240,1e-8);
+for(const throttle of [.4,.6,1]){
+  const cmd={steering:0,throttle,left_intended:throttle,right_intended:throttle};
+  const st={...status,motor:{...status.motor,steering_mode:"turn_rate",last_command:cmd,last_intended_left:throttle,last_intended_right:throttle,last_left:throttle,last_right:throttle},settings:{manual_drive:{physical_overlay:restBase}}};
+  const actual=Live.project(st,426,240,cmd,true);
+  assert.equal(actual.previewKind,"trajectory");
+  assert.deepEqual(actual.paths,G.paths(G.calibrationGeometry(restBase,426,240,0,throttle,st.motor,st.camera)));
+  close(actual.center.at(-1).z,throttle*restBase.maximum_speed*restBase.lookahead);
+  for(const patch of [{corridor_width:.36},{maximum_speed:1.2},{lookahead:3}]){
+    const changed={...st,settings:{manual_drive:{physical_overlay:{...restBase,...patch}}}};
+    const next=Live.project(changed,426,240,cmd,true);
+    assert.ok(next.paths.surface!==actual.paths.surface);
+    assert.ok(Live.key(st,426,240,cmd,true)!==Live.key(changed,426,240,cmd,true));
+  }
+}
+console.log("Off-frame distinction, visible-ground interval and moving saved-setting sensitivity passed");

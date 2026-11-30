@@ -12,7 +12,7 @@
     const p=status?.settings?.manual_drive?.physical_overlay,cam=status?.camera,m=status?.motor||{};
     const motorKeys=["steering_direction","steering_mode","allow_pivot_turn","steer_mix","min_inside_speed","left_max_speed","left_bias","right_max_speed","right_bias","left_direction","right_direction"];
     return JSON.stringify([eligible(status),w,h,p,cam?.hflip,cam?.vflip,cam?.scaler_crop,command?.steering,command?.throttle,
-      confirmed?["confirmed",command?.left_intended,command?.right_intended,m.last_intended_left,m.last_intended_right,m.last_left,m.last_right,m.manual_lease_active,m.last_error_code,status?.safety?.latched,(status?.ai_mode||status?.ai)?.camera_frame_fault_latched,(status?.ai_mode||status?.ai)?.drive_output_enabled]:motorKeys.map(k=>m[k])]);
+      confirmed?["confirmed",Object.keys(m.last_command||{}).length===0,command?.left_intended,command?.right_intended,m.last_intended_left,m.last_intended_right,m.last_left,m.last_right,m.manual_lease_active,m.last_error_code,status?.safety?.latched,(status?.ai_mode||status?.ai)?.camera_frame_fault_latched,(status?.ai_mode||status?.ai)?.drive_output_enabled]:motorKeys.map(k=>m[k])]);
   }
   function project(status,w,h,command,confirmed=false){
     const empty={surface:"",left:"",right:"",center:""};

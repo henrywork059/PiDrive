@@ -125,7 +125,11 @@
       notice.dataset.tone=/unavailable|expired|timed out|stopped|Wait for|stale/i.test(value)?"warning":"neutral";
       predict.title=value||"Toggle live visual AI prediction (no motor authority)";
     }
+    let refusalTimer=null;
+    function cancelRefusal(){clearTimeout(refusalTimer);refusalTimer=null;predict.classList.remove("v17-refused-glow");}
+    function rejectPrediction(reason){clear(reason);if(document.hidden)return;predict.classList.add("v17-refused-glow");refusalTimer=setTimeout(cancelRefusal,1100);}
     function clear(reason=""){
+      cancelRefusal();
       generation++;active=false;clearTimeout(nextTimer);clearTimeout(requestTimer);clearTimeout(expiryTimer);
       controller?.abort();controller=null;lastSeq=0;
       svg.setAttribute("hidden","");predict.dataset.v17ManualPrediction="off";
@@ -144,15 +148,17 @@
         ai.running===false&&ai.drive_output_enabled===false&&!ai.camera_frame_fault_latched&&newEpoch!==null;
       const hz=Number(ai.settings?.update_hz);
       interval=Math.max(500,Number.isFinite(hz)&&hz>0?1000/hz:500);
-      if(active&&(!ready||newEpoch!==epoch||nextModel!==modelId))clear("Prediction stopped; enable again explicitly.");
-      if(unified)predict.disabled=!ready||document.body.dataset.v17AIOutputOpen==="true"||document.body.dataset.v17AIActivationPending==="true";
+      if(active&&(!ready||newEpoch!==epoch||nextModel!==modelId))rejectPrediction("Prediction stopped; enable again explicitly.");
+      // Idle visual-only button remains actionable for refusal feedback;
+      // transaction lock and readiness checks still prevent any request.
+      if(unified)predict.disabled=document.body.dataset.v17AIOutputOpen==="true"||document.body.dataset.v17AIActivationPending==="true";
       epoch=newEpoch;modelId=nextModel;
     }};
     async function sample(stamp){
       if(!active||stamp!==generation)return;
-      if(!ready||!online||document.hidden||frame.dataset.previewMode!=="live"||cameraNotice.dataset.state==="error"){clear("Prediction unavailable; enable again explicitly.");return;}
+      if(!ready||!online||document.hidden||frame.dataset.previewMode!=="live"||cameraNotice.dataset.state==="error"){rejectPrediction("Prediction unavailable; enable again explicitly.");return;}
       controller=new AbortController();
-      requestTimer=setTimeout(()=>clear("Prediction timed out; enable again explicitly."),1500);
+      requestTimer=setTimeout(()=>rejectPrediction("Prediction timed out; enable again explicitly."),1500);
       try{
         const res=await fetch("/api/ai/predict-once",{method:"POST",headers:{"Content-Type":"application/json","X-PiSD-Manual-Visual-Prediction":"1"},body:"{}",signal:controller.signal});
         const data=await res.json();if(stamp!==generation||!active)return;
@@ -160,13 +166,14 @@
         if(!res.ok||!data.ok||data.visual_only!==true||data.manual_visual_epoch!==epoch||data.model_id!==modelId||
            !Number.isInteger(data.source_frame_seq)||data.source_frame_seq<=lastSeq||
            ![raw?.steering,raw?.throttle].every(x=>typeof x==="number"&&Number.isFinite(x)&&Math.abs(x)<=1)){
-          clear(data.message||"Prediction stale or unavailable; enable again explicitly.");return;
+          rejectPrediction(data.message||"Prediction stale or unavailable; enable again explicitly.");return;
         }
         clearTimeout(requestTimer);controller=null;lastSeq=data.source_frame_seq;
         const physical=unified&&latestStatus?.runtime_mode==="emulator";
         if(physical){
           const g=window.PiSDV17LivePhysical.project(latestStatus,image.naturalWidth,image.naturalHeight,raw);
-          if(!g.ok||g.previewKind==="unavailable"){clear(g.reason||"Prediction unavailable: no visible forward ground.");return;}
+          if(!g.ok){rejectPrediction(g.reason||"Prediction unavailable.");return;}
+          // A genuine off-frame prediction is not a failed inference.
           movingReverse=g.previewKind==="reverse";
           for(const p of svg.querySelectorAll("path")){
             p.setAttribute("d",g.paths[p.dataset.part.replace("Path","")]);
@@ -174,7 +181,7 @@
           }
           svg.toggleAttribute("hidden",!guideVisible||movingReverse||g.opacity===0);
           predict.dataset.v17ManualPrediction="shown";
-          message(movingReverse?"AI prediction: reverse guide hidden.":g.previewKind==="reference"?"AI prediction reference, not motor command.":"AI prediction (raw model, not motor command).");
+          message(g.previewKind==="unavailable"?"AI prediction: trajectory outside camera view.":movingReverse?"AI prediction: reverse guide hidden.":g.previewKind==="reference"?"AI prediction reference, not motor command.":"AI prediction (raw model, not motor command).");
         }else{
           const fixed={path_length_scale:1,curve_strength:3.35,opacity:.94,path_width_scale:.34,turn_rate_visual_scale:2.2};
           const g=window.PiSDOverlayGeometry.roadGuideGeometry({...raw,settings:fixed,defaults:fixed,motorSettings:latestMotor});
@@ -184,23 +191,23 @@
           predict.dataset.v17ManualPrediction="shown";
           message(g.movingReverse?"AI prediction: reverse guide hidden.":"AI prediction (raw model, not motor command).");
         }
-        clearTimeout(expiryTimer);expiryTimer=setTimeout(()=>clear("Prediction expired; enable again explicitly."),1500);
+        clearTimeout(expiryTimer);expiryTimer=setTimeout(()=>rejectPrediction("Prediction expired; enable again explicitly."),1500);
         // Schedule only after completion. At most 2 requests/sec, also
         // respect a lower configured AI rate. No catch-up or retry bursts.
         nextTimer=setTimeout(()=>sample(stamp),interval);
-      }catch(_){if(stamp===generation)clear("Prediction unavailable; enable again explicitly.");}
+      }catch(_){if(stamp===generation)rejectPrediction("Prediction unavailable; enable again explicitly.");}
     }
     predict.addEventListener("click",()=>{
       if(active){clear();return;}
-      if(!ready||!online||frame.dataset.previewMode!=="live"||document.body.dataset.v17AIOutputOpen==="true"||document.body.dataset.v17AIActivationPending==="true"){clear("Wait for the live camera and load an idle AI model before prediction.");return;}
-      active=true;const stamp=++generation;lastSeq=0;
+      if(!ready||!online||frame.dataset.previewMode!=="live"||document.body.dataset.v17AIOutputOpen==="true"||document.body.dataset.v17AIActivationPending==="true"){rejectPrediction("Wait for the live camera and load an idle AI model before prediction.");return;}
+      cancelRefusal();active=true;const stamp=++generation;lastSeq=0;
       predict.dataset.v17ManualPrediction="pending";predict.setAttribute("aria-pressed","true");
       message("Starting visual prediction…");void sample(stamp);
     });
     for(const event of ["pagehide","blur","pisd:space-stop","pisd:v17-reset-input"])window.addEventListener(event,()=>clear());
     document.addEventListener("visibilitychange",()=>{if(document.hidden)clear();});
     byId(manual?"mdrvStopTop":"aiStopAll")?.addEventListener("click",()=>clear());
-    image.addEventListener("error",()=>clear("Camera preview unavailable; enable prediction again after recovery."));
+    image.addEventListener("error",()=>{if(active)rejectPrediction("Camera preview unavailable; enable prediction again after recovery.");else clear();});
     const observer=new MutationObserver(()=>{if(frame.dataset.previewMode!=="live")clear();});
     observer.observe(frame,{attributes:true,attributeFilter:["data-preview-mode"]});
     window.addEventListener("pagehide",()=>observer.disconnect());
@@ -279,7 +286,7 @@
         if(p.style.opacity!==alpha)p.style.opacity=alpha;
       }
       physicalGuide.toggleAttribute("hidden",!visible);
-      physicalMessage(g.previewKind==="unavailable"?"No visible forward ground":g.previewKind==="reference"&&visible?"Reference corridor: "+g.referenceReason:g.truncated&&visible?"90° path limit":"",g.previewKind==="unavailable"?"warning":"neutral");
+      physicalMessage(g.previewKind==="unavailable"?(g.referenceReason||"No visible forward ground"):g.previewKind==="reference"&&visible?"Reference corridor: "+g.referenceReason:g.truncated&&visible?"90° path limit":"",g.previewKind==="unavailable"?"warning":"neutral");
     }
     toggle?.addEventListener("click",()=>queueMicrotask(render));
     const paths={surfacePath:byId("aiOverlaySurface"),leftPath:byId("aiOverlayPathWide"),rightPath:byId("aiOverlayPathGuide"),centerPath:byId("aiOverlayPath")};

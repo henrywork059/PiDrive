@@ -229,7 +229,7 @@
   function refuse(button){
     clearRefusal();
     button.classList.add("v17-refused-glow");
-    refusalTimer=setTimeout(()=>clearRefusal(),800);
+    refusalTimer=setTimeout(()=>clearRefusal(),1100);
   }
   function cancelFeedback(){cancelGlow();clearRefusal();}
   for(const event of ["pisd:space-stop","pagehide","blur"])window.addEventListener(event,cancelFeedback);

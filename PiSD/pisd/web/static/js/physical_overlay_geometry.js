@@ -140,7 +140,7 @@
   }
   // Find the visible forward ground interval analytically, from the same
   // linear camera-frustum inequalities used for trajectory clipping.
-  function referenceStrip(p,k){
+  function forwardGroundInterval(p,k){
     const origin=Math.max(0,p.forward_offset);
     const a=groundToCamera({x:0,z:origin},p),b=groundToCamera({x:0,z:origin+1},p);
     let lo=0,hi=Infinity;
@@ -151,12 +151,18 @@
       if(slope>0)lo=Math.max(lo,edge);else hi=Math.min(hi,edge);
     }
     if(!Number.isFinite(lo)||hi<=lo+1e-9)return null;
+    return {near:origin+lo,far:origin+hi};
+  }
+  function referenceStrip(p,k){
+    const interval=forwardGroundInterval(p,k);
+    if(!interval)return null;
+    const {near,far}=interval;
     // A resting reference has no actual travel distance. Its configured
     // nominal visible-ground span is maximum speed × lookahead. Camera
     // height affects projection and visibility, never this span.
     const length=p.maximum_speed*p.lookahead;
-    const end=Number.isFinite(hi)?Math.min(hi,lo+length):lo+length;
-    const center=[{x:0,z:origin+lo,theta:0},{x:0,z:origin+end,theta:0}];
+    const end=Math.min(far,near+length);
+    const center=[{x:0,z:near,theta:0},{x:0,z:end,theta:0}];
     const left=center.map(q=>({x:-p.corridor_width/2,z:q.z})),right=center.map(q=>({x:p.corridor_width/2,z:q.z}));
     return {center,left,right};
   }
@@ -175,11 +181,11 @@
     }
     if(g.state==="forward"||g.state==="center_only"){
       const strip=projectStrip(g,p,g.k);
-      if(strip.projected.surfaceParts.length)return {...g,...strip,previewKind:"trajectory"};
+      // Never replace a moving path outside the image with a resting strip.
+      return {...g,...strip,previewKind:strip.projected.surfaceParts.length?"trajectory":"unavailable",
+        referenceReason:strip.projected.surfaceParts.length?undefined:"Trajectory outside camera view"};
     }
-    // A stationary/pivot command has no forward trajectory; an off-frame
-    // one has no visible surface. A clearly labelled straight reference is
-    // useful for calibration but is not a prediction of actual movement.
+    // Only stationary/pivot commands receive a nominal reference corridor.
     const reference=referenceStrip(p,g.k);
     const reason=g.state==="stationary"?"stationary":g.state==="pivot"?"pivot":"trajectory outside frame";
     if(reference){
@@ -223,5 +229,5 @@
       vanishing:visible?"M "+(vx-1.2)+" "+vy+" H "+(vx+1.2)+" M "+vx+" "+Math.max(0,vy-1.8)+" V "+Math.min(100,vy+1.8):"",
       visible};
   }
-  root.PiSDPhysicalGeometry={limits,mapCommand,validate,intrinsics,groundToCamera,trajectory,geometry,calibrationGeometry,confirmedGeometry,paths,perspectiveGrid};
+  root.PiSDPhysicalGeometry={limits,mapCommand,validate,intrinsics,groundToCamera,trajectory,geometry,calibrationGeometry,confirmedGeometry,paths,perspectiveGrid,forwardGroundInterval};
 })(typeof window!=="undefined"?window:globalThis);

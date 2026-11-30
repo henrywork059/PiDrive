@@ -1075,14 +1075,14 @@ body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage[data-v17-control-
 
 /* Owner correction: compact refused-action feedback, not a readiness signal.
    Red never changes the observed aria-pressed state or motor authority. */
-body.v17-cockpit-page .v17-driving-mode-button.v17-refused-glow {
-  border-color:#ff626e;color:#ff626e;background:#ff626e33;
-  animation:v17-refused-mode-glow 800ms ease-out;
+body.v17-cockpit-page :is(.v17-driving-mode-button,#v17CameraStage .v17-predict-button).v17-refused-glow {
+  border-color:#ff626e!important;color:#fff!important;background:#b92432!important;opacity:1!important;
+  animation:v17-refused-mode-glow 1100ms ease-out!important;
 }
 @keyframes v17-refused-mode-glow {
   0%,100% {box-shadow:0 0 0 #ff626e00}
-  25%,65% {box-shadow:0 0 15px 3px #ff626e99}
-  45% {box-shadow:0 0 3px #ff626e44}
+  20%,60% {box-shadow:0 0 0 3px #ff626e,0 0 23px 8px #ff626eb3}
+  40%,80% {box-shadow:0 0 0 2px #ff626e,0 0 8px 2px #ff626e77}
 }
 body.v17-cockpit-page #v17DrivingModeStatus.v17-visually-hidden,
 body.v17-cockpit-page .v17-live-physical-note.v17-visually-hidden {
@@ -1092,8 +1092,12 @@ body.v17-cockpit-page .v17-live-physical-note.v17-visually-hidden {
   clip-path:inset(50%)!important;white-space:nowrap!important;border:0!important;
 }
 @media(prefers-reduced-motion:reduce){
-  body.v17-cockpit-page .v17-driving-mode-button.v17-refused-glow {animation:none!important;box-shadow:0 0 0 2px #ff626e}
+  body.v17-cockpit-page :is(.v17-driving-mode-button,#v17CameraStage .v17-predict-button).v17-refused-glow {animation:none!important;box-shadow:0 0 0 2px #ff626e}
 }
 @media(forced-colors:active){
-  body.v17-cockpit-page .v17-driving-mode-button.v17-refused-glow {outline:2px dashed CanvasText;outline-offset:2px}
+  body.v17-cockpit-page :is(.v17-driving-mode-button,#v17CameraStage .v17-predict-button).v17-refused-glow {outline:2px dashed CanvasText;outline-offset:2px}
 }
+
+/* Equal header height; narrower screens retain wrapped controls. */
+body.v17-cockpit-page[data-v17-unified="true"] .v17-topbar .mdrv-actions :is(.v17-settings-link,#v17AIOutputOpen,#aiStopAll,#mdrvStopTop) {box-sizing:border-box!important;height:48px!important;min-height:48px!important;max-height:none!important;display:inline-flex!important;align-items:center;justify-content:center;padding-inline:16px!important;border-radius:12px!important;font-size:.9rem!important;line-height:1.2!important;white-space:nowrap}
+@media(max-width:520px){body.v17-cockpit-page[data-v17-unified="true"] .v17-topbar .mdrv-actions :is(.v17-settings-link,#v17AIOutputOpen,#aiStopAll,#mdrvStopTop){padding-inline:8px!important;font-size:.78rem!important;min-height:44px!important;height:44px!important}}

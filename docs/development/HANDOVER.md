@@ -190,3 +190,7 @@ From 77e71c6e on fix/v17-action-authorization: owner requested removal of normal
 ### 2026-11-30 — V17 stationary-reference calibration parity
 
 From 8d9d4c67 on fix/v17-action-authorization: reproduced owner screenshot discrepancy and actual minimum-length plateau, removed the reference length floor and changed default local simulated throttle to zero. Source geometry/adapter regression suite 157923 assertions PASS in isolated JS; real browser/persisted-settings and combined-main qualification pending. No schema, motor or physical renderer change. D07/D09 remain partial.
+
+### 2026-11-30 — V17 corridor sensitivity and rejection feedback follow-up
+
+Base b0551dec0 on fix/v17-action-authorization; live main 1925cf43. D04/D07/D09 partial: corrected misleading off-frame fallback, settings/live parity and ground-interval/diagram readouts; matching header heights and red failure presentation for prediction and mode. 156247 isolated JS assertions PASS, source syntax PASS; actual browser/saved settings restart, visual and mandatory CI qualification NOT RUN. Preserve safety and physical restrictions. No merge/promotion.

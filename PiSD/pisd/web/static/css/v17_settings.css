@@ -394,3 +394,7 @@ body.v17-settings-page #v17SaveHome {position:sticky;top:calc(var(--v17-settings
   body.v17-settings-page .v17-setting-row {grid-template-columns:minmax(0,1fr) minmax(75px,42%);padding:3px 4px;gap:5px}
   body.v17-settings-page #v17SaveHome {position:static}
 }
+
+body.v17-settings-page #v17CalFocus:empty {display:none}
+body.v17-settings-page #v17PhysicalDiagram [data-role="ground_hit"] {fill:#ffbd57;stroke:#17191d;stroke-width:1}
+body.v17-settings-page #v17PhysicalDiagram [data-role="ground_ray"] {stroke:#ffbd57;stroke-dasharray:3 3}
