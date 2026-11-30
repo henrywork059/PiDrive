@@ -301,7 +301,7 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
         try:
             prediction.click()
             expect(prediction).to_have_attribute("aria-pressed","false")
-            expect(prediction).to_have_class(re.compile(r"\\bv17-refused-glow\\b"))
+            expect(prediction).to_have_class(re.compile(r"\bv17-refused-glow\b"))
             expect(pad).to_be_hidden()
             page.keyboard.press("ArrowUp")
             page.wait_for_timeout(350)

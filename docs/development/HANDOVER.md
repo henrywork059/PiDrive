@@ -243,3 +243,7 @@ Base a6f788b; real CI 46466748957 job 142017391552 demonstrated SVG hidden attri
 ### 2026-12-01 — PR #140 shell cohort and visual epoch readback
 
 Base 71219e9; main 1925cf43. Three mandatory suites PASS, AI/replay and frame FAIL (exact logs inspected, see patch notes). Add visual epoch diagnostics and post-STOP readback parity check without accepting stale results; migrate shell cohort from split navigation to unified routes and guarded Settings. JS syntax PASS. Browser/Python validation and further legacy probes remain open; D01–D10 original denominator preserved; no merge/promotion.
+
+### 2026-12-01 — PR #140 refusal assertion and downstream capture fixture
+
+Base 3b017c2; main 1925cf43. AI/replay actual failure 46468716919 is overescaped regex; observed red class present. Fix assertion. Update downstream M03 and M04 for unified real controls, retain actual capture/ZIP/library/settings/STOP and geometry checks. Tests not executed locally; remaining M01 paired counts, M05/M06 migration, full CI and release gates OPEN. No merge/promotion.

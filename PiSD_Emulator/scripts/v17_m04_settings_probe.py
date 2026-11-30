@@ -200,10 +200,12 @@ def capture_v17_settings(browser,runtime,origin,output,revision):
         active_page=ctx.new_page()
         active_page.goto(origin+"/drive?mode=manual",wait_until="domcontentloaded")
         expect(active_page.locator("body")).to_have_attribute("data-pisd-v17-ready","true")
-        active_arm=active_page.locator("#mdrvArm")
-        active_arm.click()
+        # Startup may claim a neutral virtual lease; no hidden-checkbox
+        # click or motor request is synthesized by the test.
+        expect(active_page.locator("body")).to_have_attribute("data-v17-unified","true")
+        active_arm=active_page.locator("#aiEnableMotor")
         expect(active_arm).to_be_checked(timeout=10000)
-        active_page.locator("#mdrvDragPad").focus()
+        active_page.locator("#aiManualDrivePad").focus()
         with active_page.expect_response(lambda r:r.request.method=="POST" and r.url.endswith("/api/control/manual"),timeout=10000) as manual_command:
             active_page.keyboard.press("ArrowUp")
         assert manual_command.value.ok,manual_command.value.status
