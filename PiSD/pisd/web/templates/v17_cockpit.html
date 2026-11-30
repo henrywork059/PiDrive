@@ -25,7 +25,7 @@
       {% if v17_mode == 'manual' %}
       <button id="mdrvStopTop" class="mdrv-button mdrv-danger" type="button" title="Stop motor output. Camera and recording remain available.">STOP</button>
       {% else %}
-      <button id="v17AIOutputOpen" class="mdrv-button v17-ai-output-open" type="button" aria-controls="v17AIOutputPanel" aria-expanded="false">AI output</button>
+      <button id="v17AIOutputOpen" class="mdrv-button v17-ai-output-open" type="button" aria-controls="v17AIOutputPanel" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="10" cy="18" r="2"/></svg><span>AI settings</span></button>
       <button id="aiStopAll" class="mdrv-button mdrv-danger" type="button" title="Stop AI and motor output.">STOP</button>
       {% endif %}
     </nav>
@@ -48,8 +48,8 @@
   </main>
   {% if v17_mode == 'ai' %}
   <section id="v17AIOutputPanel" class="v17-ai-output-panel" aria-labelledby="v17AIOutputTitle" hidden>
-    <div class="v17-ai-output-head"><h2 id="v17AIOutputTitle">AI output</h2><button id="v17AIOutputClose" class="mdrv-button" type="button">Close</button></div>
-    <p class="v17-ai-output-note">Driving paused. Changes apply only after Save.</p>
+    <div class="v17-ai-output-head"><h2 id="v17AIOutputTitle">AI driving settings</h2><button id="v17AIOutputClose" class="mdrv-button" type="button">Close</button></div>
+    <p id="v17AIOutputSafetyNote" class="v17-ai-output-note">STOP acknowledgement required before editing.</p>
     <div class="v17-output-mode-group" role="group" aria-label="AI driving mode">
       <select id="v17OutputMode" data-output-field="output_mode" hidden aria-label="AI driving mode"><option value="steering_and_throttle">AI steering + AI throttle</option><option value="steering_manual_throttle">AI steering + manual throttle</option><option value="steering_only">AI steering + fixed throttle</option></select>
       <button type="button" data-output-mode="steering_and_throttle" aria-pressed="false"><strong>Steering + throttle</strong><small>AI controls both steering and speed.</small></button>

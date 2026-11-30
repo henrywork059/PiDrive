@@ -893,3 +893,11 @@ body.v17-cockpit-page #v17AIPrimaryAction svg {flex:none;width:18px;height:18px;
 body.v17-cockpit-page .v17-ai-activation-status {order:4;width:100%;font-size:.72rem;line-height:1.25;text-align:right;color:var(--v17-shell-muted);overflow-wrap:anywhere}
 body.v17-cockpit-page .v17-ai-activation-status[data-state="active"] {color:var(--v17-control-teal,var(--v17-shell-teal))}
 body.v17-cockpit-page .v17-ai-activation-status[data-state="unknown"] {color:var(--v17-control-amber,#ffbd57)}
+
+/* Discoverable AI settings entry; retain emergency STOP above the panel. */
+body.v17-cockpit-page #v17AIOutputOpen {display:inline-flex!important;align-items:center;justify-content:center;gap:6px;min-width:44px;white-space:nowrap;color:var(--v17-shell-teal,#57ffed)!important;border-color:var(--v17-shell-teal,#57ffed)!important}
+body.v17-cockpit-page #v17AIOutputOpen svg {width:18px;height:18px;flex:none;fill:var(--v17-shell-bg,#17191d);stroke:currentColor;stroke-width:1.7;stroke-linecap:round}
+body.v17-cockpit-page .v17-ai-output-panel {width:min(460px,calc(100vw - 20px))}
+body.v17-cockpit-page .v17-ai-output-panel button:disabled {opacity:.55;cursor:not-allowed}
+body.v17-cockpit-page .v17-output-mode-group button:focus-visible {outline:2px solid var(--v17-shell-teal);outline-offset:2px}
+body.v17-cockpit-page .v17-ai-output-panel #v17AIOutputStatus {min-height:1.3em}

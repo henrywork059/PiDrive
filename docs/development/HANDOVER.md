@@ -158,3 +158,5 @@ Continue PiDrive [workstream] from exact HEAD [SHA] on [branch/PR]. Verify live 
 - Follow-up: enforced zero acknowledgement before re-press; added focused manual-throttle negative and unit tests (not run). JS syntax checked; emulator integration and full CI remain unverified.
 
 - Owner requested AI Activate/Deactivate. Existing primary action remains visible, with explicit blocked/active/unknown state and neutral-fenced deactivation. Separate STOP unchanged. JS syntax only; browser and safety qualification outstanding. No merge/version change.
+
+- Owner reported missing AI settings update. Added explicit cockpit AI settings entry and deep links from AI Model/Driving, visible locked panel on STOP failure with retry, V17 asset revision and no-store HTML. Actual local cause unverified; JS syntax only, browser/runtime qualification outstanding. No merge/version change.

@@ -134,13 +134,23 @@ def create_app(
     @app.context_processor
     def inject_pisd_asset_helpers():
         def static_asset(filename: str) -> str:
+            # V17 candidates can change without a component version bump.
+            # Bind asset URLs to local file revision on these pages only.
+            if request.endpoint == "v17_drive" or (request.endpoint == "settings_tab" and request.args.get("layout") == "v17"):
+                try:
+                    revision = (WEB_STATIC_DIR / filename).stat()
+                    return url_for("static", filename=filename, v=__version__,
+                                   rev=f"{revision.st_mtime_ns:x}-{revision.st_size:x}")
+                except OSError:
+                    pass
             return url_for("static", filename=filename, v=__version__)
 
         return {"static_asset": static_asset, "pisd_version": __version__}
 
     @app.after_request
     def add_static_cache_headers(response):
-        if request.path.startswith("/testing/static/"):
+        if (request.path.startswith("/testing/static/") or request.endpoint == "v17_drive"
+                or (request.endpoint == "settings_tab" and request.args.get("layout") == "v17")):
             response.headers["Cache-Control"] = "no-store, max-age=0"
         return response
 

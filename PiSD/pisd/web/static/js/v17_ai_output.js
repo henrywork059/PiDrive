@@ -5,13 +5,14 @@
   if(!panel||!open)return;
   const stage=$("v17CameraStage"),close=$("v17AIOutputClose"),save=$("v17AIOutputSave"),reload=$("v17AIOutputReload"),status=$("v17AIOutputStatus");
   const fields=[...panel.querySelectorAll("[data-output-field]")];
-  let confirmed=null,busy=false,uncertain=false,opening=false;
+  let confirmed=null,busy=false,uncertain=false,opening=false,neutralConfirmed=false;
+  const safetyNote=$("v17AIOutputSafetyNote");
   const baseline=new Map();
   const read=el=>el.type==="checkbox"?el.checked:el.tagName==="SELECT"?el.value:el.value===""?undefined:Number(el.value);
   const draft=()=>Object.fromEntries(fields.filter(el=>JSON.stringify(read(el))!==baseline.get(el.dataset.outputField)).map(el=>["ai_mode."+el.dataset.outputField,read(el)]));
   function message(text,tone="neutral"){status.textContent=text;status.dataset.tone=tone;}
   function render(){
-    const locked=busy||uncertain||!confirmed;
+    const locked=busy||uncertain||!confirmed||!neutralConfirmed;
     fields.forEach(el=>el.disabled=locked);
     const mode=$("v17OutputMode").value;
     for(const button of panel.querySelectorAll("[data-output-mode]")){
@@ -25,8 +26,10 @@
       if(slider){slider.disabled=locked;if(el.value!=="")slider.value=el.value;}
     }
     save.disabled=locked||!Object.keys(draft()).length;
-    reload.disabled=busy;close.disabled=busy||uncertain;
+    reload.disabled=busy||opening;close.disabled=busy||opening||(neutralConfirmed&&uncertain);
+    reload.textContent=neutralConfirmed?"Reload":"Retry STOP";
     open.disabled=opening||busy;
+    safetyNote.textContent=neutralConfirmed?"Driving paused. Changes apply only after Save.":"STOP acknowledgement required before editing.";
   }
   async function api(path,body){
     const headers=body===undefined?{}:{"Content-Type":"application/json","X-PiSD-Settings-Transaction":"1"};
@@ -57,35 +60,45 @@
     }
   }
   async function load(confirmDiscard=false){
-    if(busy)return;
+    if(busy||!neutralConfirmed)return;
     if(confirmDiscard&&confirmed&&Object.keys(draft()).length&&!window.confirm("Discard AI output draft and reload saved settings?"))return;
     busy=true;render();message("Loading saved settings…");
     try{adopt(await api("/api/settings?layout=v17"));message("Saved settings loaded.");}
     catch(e){uncertain=true;message("Readback unavailable: "+e.message,"error");}
     finally{busy=false;render();}
   }
+  async function confirmNeutral(){
+    if(opening||busy)return;
+    opening=true;neutralConfirmed=false;render();
+    message("Confirming STOP…");
+    try{
+      const transition=window.PiSDV17Transition;
+      if(!transition||!await transition.pause()){
+        message("STOP not confirmed. Editing is locked. Retry STOP or use emergency STOP.","error");
+        return;
+      }
+      neutralConfirmed=true;confirmed=null;baseline.clear();uncertain=false;
+      await load();
+    }catch(e){message("STOP not confirmed: "+e.message,"error");}
+    finally{opening=false;render();close.focus();}
+  }
   async function showPanel(){
     if(opening||busy||!panel.hidden)return;
-    opening=true;render();
     document.body.dataset.v17AIOutputOpen="true";
     stage.inert=true;
-    try{
-      if(!await window.PiSDV17Transition.pause()){
-        delete document.body.dataset.v17AIOutputOpen;stage.inert=false;return;
-      }
-      confirmed=null;baseline.clear();uncertain=false;
-      panel.hidden=false;open.setAttribute("aria-expanded","true");
-      close.focus();await load();
-    }finally{opening=false;render();}
+    panel.hidden=false;open.setAttribute("aria-expanded","true");
+    confirmed=null;baseline.clear();uncertain=false;neutralConfirmed=false;
+    render();
+    await confirmNeutral();
   }
   function closePanel(){
-    if(busy||uncertain)return;
+    if(busy||opening||(neutralConfirmed&&uncertain))return;
     if(confirmed&&Object.keys(draft()).length&&!window.confirm("Discard unsaved AI output changes?"))return;
     panel.hidden=true;stage.inert=false;delete document.body.dataset.v17AIOutputOpen;
     open.setAttribute("aria-expanded","false");open.focus();
   }
   async function apply(){
-    if(busy||uncertain||!confirmed)return;
+    if(busy||uncertain||!confirmed||!neutralConfirmed)return;
     const changes=draft();
     for(const el of fields){
       if(Object.prototype.hasOwnProperty.call(changes,"ai_mode."+el.dataset.outputField)&&(!el.checkValidity()||read(el)===undefined)){
@@ -106,7 +119,7 @@
       message("Save not confirmed: "+e.message+(uncertain?" Reload before closing or retrying.":" Draft retained."),"error");
     }finally{busy=false;render();}
   }
-  open.onclick=showPanel;close.onclick=closePanel;reload.onclick=()=>load(true);save.onclick=apply;
+  open.onclick=showPanel;close.onclick=closePanel;reload.onclick=()=>neutralConfirmed?load(true):confirmNeutral();save.onclick=apply;
   fields.forEach(el=>el.addEventListener("input",()=>{message(Object.keys(draft()).length+" unsaved changes");render();}));
   for(const button of panel.querySelectorAll("[data-output-mode]"))button.onclick=()=>{
     $("v17OutputMode").value=button.dataset.outputMode;
@@ -123,6 +136,8 @@
   },true);
   window.addEventListener("beforeunload",e=>{if(!panel.hidden&&(busy||uncertain||confirmed&&Object.keys(draft()).length)){e.preventDefault();e.returnValue="";}});
   render();
+  // This deep link only opens the editor and requests STOP; never starts AI.
+  if(new URLSearchParams(location.search).get("output")==="1")void showPanel();
 })();
 
 /* Manual-throttle candidate: held input only, one sequential request at a time,

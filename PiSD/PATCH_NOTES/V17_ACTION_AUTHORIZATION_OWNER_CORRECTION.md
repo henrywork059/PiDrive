@@ -104,3 +104,7 @@ Mode selector distinguishes AI steering/AI throttle, AI steering/manual throttle
 ### Owner refinement: persistent AI Activate/Deactivate button
 
 Reuse V17 AI primary action above the joystick. Keep visible even when readiness blocks activation; concise status gives reason. Activate uses existing fresh authority and AI Start; Deactivate uses existing fenced neutral pause and status readback, including uncertain status recovery. Separate preview and emergency STOP controls remain. No auto-resume, new motion API or physical-manual-throttle permission. JavaScript syntax checked; actual browser, integration and safety qualification outstanding. No merge/version change.
+
+### Owner report: AI settings update not visible
+
+Verified the current branch contains three-mode AI driving editor; separate entry had no link from AI Model settings and initial failed neutral pause returned with the panel still hidden. Rename cockpit entry AI settings with glyph, link AI Model and Driving settings to the same guarded editor via /drive?mode=ai&output=1, show locked panel immediately with visible STOP acknowledgement/failure and retry, retain transaction and motor authorization. V17 page asset URLs include file mtime/size revision without version allocation; V17 HTML no-store. Actual local cause remains unverified (Classic/old checkout/cache/STOP failure possible). JS syntax checked; browser and runtime validation outstanding. No merge/version/physical activation.
