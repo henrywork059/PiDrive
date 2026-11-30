@@ -164,3 +164,5 @@ Continue PiDrive [workstream] from exact HEAD [SHA] on [branch/PR]. Verify live 
 - Owner approved unified driving cockpit: one AI controller/camera, manual input when idle, top-left prediction-only brain, two capture actions, bottom-centre three mode icons with guarded persisted selection, independent activation and STOP. Both old /drive mode URLs retained, Classic unchanged. JS syntax parsed; browser/recording/safety verification outstanding. No merge/version change.
 
 - Follow-up: retained original manual snapshot label/rate fallback, mode-confirmation gate and visible prediction errors. JavaScript syntax only; original safety/physical restrictions unchanged.
+
+- Owner replaced separate Activate AI with direct bottom-centre toggles. Confirmed active-state highlight, same mode stops, different mode uses neutral/CAS/fresh authority and readback; STOP/focus cancellation and stale poll guard. Existing safety and emulator-only manual throttle retained. JS syntax only; no runtime qualification or merge/version change.

@@ -32,7 +32,7 @@
   </header>
   <main id="v17CameraStage" class="v17-camera-stage" aria-label="Driving camera">
     <nav id="v17ModeNav" aria-label="Unified driving cockpit" hidden></nav>
-    <div id="v17DrivingModeDock" class="v17-driving-mode-dock" role="group" aria-label="AI driving mode">
+    <div id="v17DrivingModeDock" class="v17-driving-mode-dock" role="group" aria-label="Toggle AI driving mode">
       {% for value,label in [('steering_and_throttle','AI steering and throttle'),('steering_manual_throttle','AI steering, manual throttle'),('steering_only','AI steering, fixed throttle')] %}
       <button type="button" class="v17-driving-mode-button" data-drive-mode="{{ value }}" aria-label="{{ label }}" title="{{ label }}" aria-pressed="false" disabled>
         <svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><circle cx="10" cy="15" r="7"/><circle cx="10" cy="15" r="2"/><path d="M4 12h12M10 17v5"/>
@@ -47,7 +47,7 @@
     <div id="v17CameraActions" class="v17-camera-actions"></div>
     <div id="v17CorridorControls" class="v17-corridor-controls" role="group" aria-label="Driving corridor visibility"></div>
     <div id="v17AuthorityControls" class="v17-authority-controls">
-      {% if v17_mode == 'ai' %}<button id="v17AIPrimaryAction" class="mdrv-button mdrv-primary v17-ai-primary-action" type="button" disabled data-action="drive" data-ai-state="unknown" aria-describedby="v17AIActivationStatus"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v9M7 5.8a8 8 0 1 0 10 0"/></svg><span id="v17AIActivationLabel">Activate AI</span></button><span id="v17AIActivationStatus" class="v17-ai-activation-status" role="status">Checking AI status…</span>{% endif %}
+
     </div>
     <div id="v17JoystickDock" class="v17-joystick-dock">
       {% if v17_mode == 'ai' %}
