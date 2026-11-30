@@ -28,9 +28,60 @@ def capture_v17_settings(browser,runtime,origin,output,revision):
         for name in ("AI Model","Camera","Overlays","Driving","Recording","Saved Data","Diagnostics"):
             select(name);expect(page.locator("[data-settings-category='"+name+"']")).to_be_visible()
         select("Driving");speed=page.locator('[data-field="manual_drive.speed"]')
+        layout=page.evaluate("""() => {
+          const grid=document.querySelector('[data-settings-category="Driving"] .st-form-grid');
+          const mode=grid.querySelector('[data-field="ai_mode.output_mode"]');
+          const css=getComputedStyle(mode);
+          const canvas=document.createElement('canvas');
+          const context=canvas.getContext('2d');
+          context.font=css.font;
+          const labelWidth=context.measureText(mode.selectedOptions[0].text).width+42;
+          return {
+            columns:getComputedStyle(grid).gridTemplateColumns.trim().split(/\\s+/).length,
+            columnWidths:getComputedStyle(grid).gridTemplateColumns.trim().split(/\\s+/).map(value=>parseFloat(value)),
+            modeText:mode.selectedOptions[0].text,
+            modeTextWidth:labelWidth,
+            modeControlWidth:mode.clientWidth,
+            categoryTargets:[...document.querySelectorAll('.v17-settings-categories button')].map(b=>({
+              name:b.textContent.trim(),width:b.getBoundingClientRect().width,height:b.getBoundingClientRect().height
+            })),
+            clippedLabels:[...grid.querySelectorAll('label')].filter(label=>label.scrollWidth>label.clientWidth+1).map(label=>label.textContent.trim())
+          };
+        }""")
+        assert 1 <= layout["columns"] <= 4, layout
+        assert all(width>=250 for width in layout["columnWidths"]), layout
+        assert layout["modeTextWidth"]<=layout["modeControlWidth"], layout
+        assert all(t["height"]>=44 and t["width"]>=44 for t in layout["categoryTargets"]),layout
+        assert not layout["clippedLabels"],layout
+        report["checks"].append({"case":"desktop_settings_geometry","viewport":[1440,900],**layout})
+        original_theme=page.locator("body").get_attribute("data-pisd-theme")
+        for theme in ("dark","light","contrast"):
+            page.locator("body").evaluate("(body,theme)=>body.dataset.pisdTheme=theme",theme)
+            theme_file=output/f"v17-m04-settings-theme-{theme}.png"
+            page.screenshot(path=str(theme_file))
+            report["checks"].append({"case":"theme_render","theme":theme,"file":theme_file.name,"sha256":hashlib.sha256(theme_file.read_bytes()).hexdigest()})
+        page.locator("body").evaluate("(body,theme)=>{if(theme===null)delete body.dataset.pisdTheme;else body.dataset.pisdTheme=theme}",original_theme)
         original=float(before["manual_drive"]["speed"]);new=.31 if original!=.31 else .32
         mark=len(requests)
         speed.fill(str(new));expect(page.locator("#v17DraftCount")).to_have_text("1 unsaved changes")
+        expect(page.locator("#v17Apply")).to_be_enabled()
+        original_theme=page.locator("body").get_attribute("data-pisd-theme")
+        for theme in ("dark","light","contrast"):
+            page.locator("body").evaluate("(body,theme)=>body.dataset.pisdTheme=theme",theme)
+            contrast=page.locator("#v17Apply").evaluate("""button => {
+              const luminance=value=>{
+                const c=value.match(/[\\d.]+/g).slice(0,3).map(channel=>{
+                  channel=Number(channel)/255;
+                  return channel<=.04045?channel/12.92:Math.pow((channel+.055)/1.055,2.4);
+                });
+                return .2126*c[0]+.7152*c[1]+.0722*c[2];
+              };
+              const style=getComputedStyle(button),fg=luminance(style.color),bg=luminance(style.backgroundColor);
+              return {foreground:style.color,background:style.backgroundColor,ratio:(Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05)};
+            }""")
+            assert contrast["ratio"]>=4.5,(theme,contrast)
+            report["checks"].append({"case":"apply_button_contrast","theme":theme,**contrast})
+        page.locator("body").evaluate("(body,theme)=>{if(theme===null)delete body.dataset.pisdTheme;else body.dataset.pisdTheme=theme}",original_theme)
         page.locator("#v17Discard").click();expect(speed).to_have_value(str(original))
         # Reset from a changed draft even if the saved value is already default.
         speed.fill(str(new));page.locator("#v17Reset").click()
@@ -62,6 +113,9 @@ def capture_v17_settings(browser,runtime,origin,output,revision):
         for w,h in ((1440,900),(390,844)):
             page.set_viewport_size({"width":w,"height":h})
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1")
+            stop=page.locator("#v17SettingsStop").bounding_box()
+            assert stop and stop["width"]>=44 and stop["height"]>=44,(w,h,stop)
+            assert page.locator("[data-settings-category='Driving']").is_visible()
             p=output/f"v17-m04-settings-{w}.png";page.screenshot(path=str(p))
             report["checks"].append({"case":"viewport","size":[w,h],"file":p.name,"sha256":hashlib.sha256(p.read_bytes()).hexdigest()})
         # Exercise real service failure/rollback/retry from the browser.
@@ -137,6 +191,58 @@ def capture_v17_settings(browser,runtime,origin,output,revision):
         page.locator("#v17Reload").click();expect(page.locator("#v17SettingsStatus")).to_contain_text("Saved settings loaded")
         expect(speed).to_have_value(str(rival))
         report["checks"].append({"case":"concurrent_client_conflict_reload"})
+        select("Driving")
+        correction_link=page.locator("a[data-v17-stop-transition='classic']").filter(has_text="Advanced correction")
+        expect(correction_link).to_be_visible()
+        # A second real V17 context creates virtual manual output so this
+        # Classic handoff exercises the settings page's STOP guard while
+        # output is active, not only in the neutral case.
+        active_page=ctx.new_page()
+        active_page.goto(origin+"/drive?mode=manual",wait_until="domcontentloaded")
+        expect(active_page.locator("body")).to_have_attribute("data-pisd-v17-ready","true")
+        active_arm=active_page.locator("#mdrvArm")
+        active_arm.click()
+        expect(active_arm).to_be_checked(timeout=10000)
+        active_page.locator("#mdrvDragPad").focus()
+        with active_page.expect_response(lambda r:r.request.method=="POST" and r.url.endswith("/api/control/manual"),timeout=10000) as manual_command:
+            active_page.keyboard.press("ArrowUp")
+        assert manual_command.value.ok,manual_command.value.status
+        active_motor=runtime.status()["engine"]["motor"]
+        assert any(abs(active_motor[k])>.001 for k in ("left_intended","right_intended")),active_motor
+        classic_stop={"events":[]}
+        def capture_classic_stop(route):
+            event={"url_before_navigation":page.url}
+            response=route.fetch()
+            event["status"]=int(response.status)
+            try:event["payload"]=response.json()
+            except Exception as exc:event["json_error"]=str(exc)
+            classic_stop["events"].append(event)
+            route.fulfill(response=response)
+        page.route("**/api/control/stop",capture_classic_stop)
+        try:
+            correction_link.click()
+            page.wait_for_url(origin+"/ai-mode#aiCorrectionTab",timeout=15000)
+        finally:
+            page.unroute("**/api/control/stop",capture_classic_stop)
+        events=[event for event in classic_stop["events"] if "/settings?layout=v17" in event.get("url_before_navigation","")]
+        assert events,classic_stop
+        stop_result=events[0].get("payload",{})
+        assert events[0].get("status")==200 and stop_result.get("ok") is True,events[0]
+        assert stop_result["motor"]["manual_lease_active"] is False,stop_result["motor"]
+        assert all(abs(float(stop_result["motor"].get(k,1)))<=1e-6 for k in ("last_intended_left","last_intended_right","last_left","last_right")),stop_result["motor"]
+        assert stop_result["ai"]["running"] is False and stop_result["ai"]["drive_output_enabled"] is False,stop_result["ai"]
+        expect(active_arm).not_to_be_checked(timeout=10000)
+        expect(page.locator("#aiCorrectionTab")).to_be_visible()
+        expect(page.locator("#aiCorrectionTab")).to_have_attribute("aria-selected","true")
+        expect(page.locator("#aiCorrectionTab")).to_be_focused()
+        expect(page.locator("#aiCorrectionPane")).to_be_visible()
+        expect(page.locator("#aiCorrectionPad")).to_be_visible()
+        expect(page.locator("#aiEnableMotor")).not_to_be_checked()
+        neutral()
+        report["checks"].append({"case":"advanced_correction_classic_destination","stop_acknowledged":True,
+            "active_virtual_output_stopped":True,"correction_tab_selected":True,
+            "correction_controls_visible":True,"motor_authority":False})
+        active_page.close()
         neutral();assert not errors,errors
     finally:
         if api.get(origin+"/api/recording/status").json()["recording"].get("active_session"):

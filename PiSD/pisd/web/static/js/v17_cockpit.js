@@ -1,7 +1,5 @@
-/* V17 shared shell. Reuse the original DOM and controller.
- * Navigation waits for the existing backend STOP acknowledgement.
- * No automatic arm, settings write or additional idle polling.
- */
+/* V17 shared camera-first presentation. Controllers keep their original IDs
+ * and bindings; only the live frame, input pad and approved controls move. */
 (() => {
   "use strict";
   const mode = document.body.dataset.pisdV17;
@@ -11,27 +9,45 @@
   const shell = byId(manual ? "manualDriveShell" : "aiModeShell");
   const panel = byId(manual ? "manualDriveCameraPanel" : "aiPreviewPanel");
   const frame = byId(manual ? "mdrvPreviewFrame" : "aiPreviewFrame");
+  const stage = byId("v17CameraStage");
   const image = frame?.querySelector("img");
   const header = document.querySelector(".mdrv-topbar");
   const reason = byId(manual ? "mdrvReadyReason" : "aiReadyReason")?.closest(".pisd-readiness-reason");
-  if (!shell || !panel || !frame || !image || !header || !reason) return;
+  if (!shell || !panel || !frame || !image || !header || !reason || !stage) return;
 
-  // Move existing nodes before page-specific controllers bind. IDs, labels,
-  // overlays, focusable controls and state readers remain the original nodes.
-  shell.prepend(panel);
-  panel.prepend(frame);
+  // Retain only the decoded frame in the shared presentation. Every moving
+  // control below is the original node, so the existing controller remains
+  // the sole owner of pointer, keyboard, capture and API events.
+  stage.append(frame);
+  frame.querySelector(".mdrv-drive-overlay")?.setAttribute("aria-live", "off");
   const readiness = document.createElement("div");
   readiness.className = "v17-readiness";
   readiness.setAttribute("role", "status");
   readiness.setAttribute("aria-live", "polite");
   readiness.append(reason);
-  panel.prepend(readiness);
+  header.querySelector(".v17-ready-slot")?.append(readiness);
+  const live = byId(manual ? "mdrvLiveCamera" : "aiLive");
+  if (live) byId("v17CameraActions").append(live);
+  const pad = byId(manual ? "mdrvDragPad" : "aiManualDrivePad");
+  const consent = manual ? byId("mdrvArm")?.closest(".mdrv-arm") : byId("aiEnableMotor")?.closest(".ai-shared-drive-controls");
+  if (consent) byId("v17AuthorityControls").append(consent);
+  if (pad) {
+    pad.setAttribute("aria-label", "Driving joystick. Left and right steer; up is forward throttle; down is reverse throttle. Release to stop. Arrow keys use the same controls; Space sends STOP.");
+    pad.setAttribute("aria-describedby", "v17JoystickHelp");
+    byId("v17JoystickDock").append(pad);
+    const help=document.createElement("span");
+    help.id="v17JoystickHelp";
+    help.className="v17-visually-hidden";
+    help.textContent="Arrow Up and Down adjust throttle. Hold Left or Right to steer; release to return to centre. Space sends STOP. Touch or drag the joystick; release to stop. Motor authority requires the explicit confirmation above.";
+    byId("v17JoystickDock").append(help);
+  }
 
   // M03: move the original controls, never clone or rebind an action.
   // Keep the camera image and its overlay as the original siblings.
   const record = byId(manual ? "mdrvRecordToggle" : "aiRecordToggle");
   const snapshot = byId(manual ? "mdrvCaptureFrame" : "aiSaveSnapshot");
   const indicator = byId(manual ? "mdrvRecordingIndicator" : "aiRecordingState");
+  const captureStatus = byId(manual ? "mdrvCaptureNotice" : "aiRecordingNotice");
   // Explicit opt-in, bounded sequential visual preview. No inference
   // timer or request exists while off. Never write actuator or AI history.
   const predict = manual ? document.createElement("button") : byId("aiPredictOnce");
@@ -50,7 +66,7 @@
     const notice=document.createElement("span");notice.className="v17-manual-prediction-status";
     notice.setAttribute("role","status");notice.hidden=true;
     let generation=0,nextTimer=null,requestTimer=null,expiryTimer=null,latestMotor={},online=false,controller=null;
-    let active=false,epoch=null,modelId=null,lastSeq=0,interval=500,ready=false;
+    let active=false,epoch=null,modelId=null,lastSeq=0,interval=500,ready=false,guideVisible=true,movingReverse=false;
     function message(value){if(notice.textContent!==value)notice.textContent=value;notice.hidden=!value;}
     function clear(reason=""){
       generation++;active=false;clearTimeout(nextTimer);clearTimeout(requestTimer);clearTimeout(expiryTimer);
@@ -58,7 +74,11 @@
       svg.setAttribute("hidden","");predict.dataset.v17ManualPrediction="off";
       predict.setAttribute("aria-pressed","false");message(reason);
     }
-    window.PiSDV17ManualPrediction={observe(status,offline){
+    window.PiSDV17ManualPrediction={setVisible(value){
+      guideVisible=Boolean(value);
+      const hasPath=Boolean(svg.querySelector("path")?.getAttribute("d"));
+      svg.toggleAttribute("hidden",!active||!guideVisible||!hasPath||movingReverse);
+    },observe(status,offline){
       const ai=status?.ai_mode||{};
       latestMotor=status?.motor||{};online=!offline;
       const newEpoch=Number.isInteger(ai.manual_visual_epoch)?ai.manual_visual_epoch:null;
@@ -87,8 +107,9 @@
         clearTimeout(requestTimer);controller=null;lastSeq=data.source_frame_seq;
         const fixed={path_length_scale:1,curve_strength:3.35,opacity:.94,path_width_scale:.34,turn_rate_visual_scale:2.2};
         const g=window.PiSDOverlayGeometry.roadGuideGeometry({...raw,settings:fixed,defaults:fixed,motorSettings:latestMotor});
+        movingReverse=g.movingReverse===true;
         for(const p of svg.querySelectorAll("path"))p.setAttribute("d",g[p.dataset.part]);
-        svg.toggleAttribute("hidden",g.movingReverse);
+        svg.toggleAttribute("hidden",!guideVisible||movingReverse);
         predict.dataset.v17ManualPrediction="shown";
         message(g.movingReverse?"AI prediction: reverse guide hidden.":"AI prediction (raw model, not motor command).");
         clearTimeout(expiryTimer);expiryTimer=setTimeout(()=>clear("Prediction expired; enable again explicitly."),1500);
@@ -117,13 +138,22 @@
     const ns="http://www.w3.org/2000/svg";
     const overlay=frame.querySelector(".mdrv-drive-overlay");
     const toggle=byId("aiOverlayToggle");
-    if(toggle){toggle.title="Show or hide confirmed motor-command guide (not measured motion)";toggle.textContent="Actual guide: "+(toggle.getAttribute("aria-pressed")==="true"?"On":"Off");}
+    if(toggle){
+      toggle.classList.add("v17-corridor-toggle","v17-command-guide-toggle");
+      toggle.setAttribute("aria-label","Show or hide the confirmed-command corridor; this is not measured motion.");
+      toggle.title="Show or hide the corridor from the last confirmed motor command. This is not measured motion.";
+      toggle.textContent="Actual guide: "+(toggle.getAttribute("aria-pressed")==="true"?"On":"Off");
+    }
     // Independent raw prediction visibility. Keep existing actual-command
     // toggle and the original overlay container available for compatibility.
     const rawToggle=document.createElement("button");
-    rawToggle.type="button";rawToggle.className="mdrv-button v17-ai-guide-toggle";
-    rawToggle.textContent="AI guide: On";rawToggle.setAttribute("aria-pressed","true");
+    rawToggle.type="button";rawToggle.className="mdrv-button v17-ai-guide-toggle v17-corridor-toggle v17-raw-guide-toggle";
+    rawToggle.setAttribute("aria-pressed","true");
+    rawToggle.title="Show or hide the fresh raw AI prediction corridor. This is not a motor command.";
     toggle?.after(rawToggle);
+    const corridorControls=byId("v17CorridorControls");
+    if(toggle)corridorControls.append(toggle);
+    corridorControls.append(rawToggle);
     const rawGuide=document.createElementNS(ns,"svg");
     rawGuide.setAttribute("viewBox","0 0 100 100");rawGuide.setAttribute("preserveAspectRatio","none");
     rawGuide.setAttribute("aria-hidden","true");rawGuide.setAttribute("hidden","");
@@ -136,6 +166,12 @@
     const paths={surfacePath:byId("aiOverlaySurface"),leftPath:byId("aiOverlayPathWide"),rightPath:byId("aiOverlayPathGuide"),centerPath:byId("aiOverlayPath")};
     const fixed={path_length_scale:1,curve_strength:3.35,opacity:.94,path_width_scale:.34,turn_rate_visual_scale:2.2};
     let last=null,offline=true,showRaw=true,stopBarrier=false;
+    function renderRawToggle(){
+      const state=showRaw?"On":"Off";
+      rawToggle.textContent="AI guide: "+state;
+      rawToggle.setAttribute("aria-label","AI guide: "+state+". Raw AI prediction corridor, not a motor command.");
+    }
+    renderRawToggle();
     function valid(c){return [c?.steering,c?.throttle].every(x=>typeof x==="number"&&Number.isFinite(x)&&Math.abs(x)<=1);}
     const curveLabel=byId("aiOverlayCurveLabel"),modeLabel=byId("aiOverlayMode");
     function label(text,mode){if(curveLabel&&curveLabel.textContent!==text)curveLabel.textContent=text;if(modeLabel&&modeLabel.textContent!==mode)modeLabel.textContent=mode;}
@@ -166,13 +202,38 @@
       }
       last=status;offline=lost;render();
     }};
-    rawToggle.addEventListener("click",()=>{showRaw=!showRaw;rawToggle.setAttribute("aria-pressed",String(showRaw));rawToggle.textContent="AI guide: "+(showRaw?"On":"Off");render();});
+    rawToggle.addEventListener("click",()=>{showRaw=!showRaw;rawToggle.setAttribute("aria-pressed",String(showRaw));renderRawToggle();render();});
     for(const e of ["pagehide","blur","pisd:space-stop","pisd:v17-reset-input"])window.addEventListener(e,()=>{offline=true;hide();});
     document.addEventListener("visibilitychange",()=>{if(document.hidden){offline=true;hide();}});
     byId("aiStopAll")?.addEventListener("click",()=>{stopBarrier=true;offline=true;hide();});
     window.addEventListener("pisd:space-stop",()=>{stopBarrier=true;hide();});
     const observer=new MutationObserver(render);observer.observe(frame,{attributes:true,attributeFilter:["data-preview-mode"]});
     window.addEventListener("pagehide",()=>observer.disconnect());
+  }
+  if(manual){
+    const actualToggle=byId("mdrvOverlayToggle");
+    if(actualToggle){
+      actualToggle.classList.add("v17-corridor-toggle","v17-command-guide-toggle");
+      actualToggle.setAttribute("aria-label","Show or hide the confirmed-command corridor; this is not measured motion.");
+      actualToggle.title="Show or hide the corridor from the confirmed manual command. This is not measured motion.";
+      byId("v17CorridorControls").append(actualToggle);
+    }
+    const guideToggle=document.createElement("button");
+    guideToggle.type="button";guideToggle.className="mdrv-button v17-ai-guide-toggle v17-corridor-toggle v17-raw-guide-toggle";
+    guideToggle.setAttribute("aria-label","Show or hide the raw AI prediction corridor. This is not a motor command.");
+    guideToggle.setAttribute("aria-pressed","true");guideToggle.textContent="AI guide";
+    guideToggle.title="Show or hide the fresh raw AI prediction corridor. This is not a motor command.";
+    byId("v17CorridorControls").append(guideToggle);
+    guideToggle.addEventListener("click",()=>{
+      const shown=guideToggle.getAttribute("aria-pressed")==="true";
+      guideToggle.setAttribute("aria-pressed",String(!shown));
+      stage.dataset.v17ManualGuideVisible=String(!shown);
+      window.PiSDV17ManualPrediction?.setVisible(!shown);
+    });
+  }
+  if(!manual){
+    const rearm=byId("aiSafetyRearm");
+    if(rearm)byId("v17AuthorityControls").append(rearm);
   }
   let placeCapture = () => {};
   let captureObserver = null;
@@ -203,6 +264,15 @@
     };
     const steer = makeValue("S"), throttle = makeValue("T");
     dock.append(buttons,readout);
+    if(captureStatus){
+      captureStatus.classList.add("v17-capture-status");
+      captureStatus.setAttribute("role","status");
+      captureStatus.setAttribute("aria-live","polite");
+      captureStatus.setAttribute("aria-atomic","true");
+      if(record)record.setAttribute("aria-describedby",[indicator.id,captureStatus.id].filter(Boolean).join(" "));
+      if(snapshot)snapshot.setAttribute("aria-describedby",captureStatus.id);
+      dock.append(captureStatus);
+    }
     if(manual&&predict._v17Notice)dock.append(predict._v17Notice);
     indicator.classList.add("v17-capture-indicator");
     indicator.setAttribute("role","status");
@@ -234,10 +304,8 @@
     captureObserver = new ResizeObserver(placeCapture);
     captureObserver.observe(frame);
   }
-  const classicToggle = byId("drivingCockpitToggle");
-  if (classicToggle) classicToggle.hidden = true; // reversible via Classic layout
   const nav = byId("v17ModeNav");
-  // Separate link keeps M01 mode navigation and its three-link contract intact.
+  // Settings sits beside the two-mode selector, not inside it.
   const settingsLink = document.createElement("a");
   settingsLink.className = "pisd-front-link v17-settings-link";
   settingsLink.href = "/settings?layout=v17&return=" + mode;
@@ -272,6 +340,16 @@
     navigate: url => window.location.assign(url),
   });
   window.PiSDV17Transition = transition;
+  const guardedNavigationMessage = "Use a normal click to let PiSD confirm STOP before switching pages.";
+  const isUnmodifiedPrimaryClick = event => event.type === "click" && event.button === 0 &&
+    !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+  function blockAlternativeNavigation(event) {
+    if (isUnmodifiedPrimaryClick(event)) return false;
+    event.preventDefault();
+    feedback.hidden = false;
+    feedback.textContent = guardedNavigationMessage;
+    return true;
+  }
   let armReplay = false;
   arm?.addEventListener("change", async event => {
     if (armReplay) return;
@@ -299,7 +377,11 @@
   document.addEventListener("visibilitychange", () => { if (document.hidden) transition.abandon(); });
   window.addEventListener("blur", () => transition.abandon());
   for (const link of [...nav.querySelectorAll("a"), ...header.querySelectorAll("a.pisd-front-link")]) {
+    for (const type of ["auxclick", "contextmenu", "dragstart"]) {
+      link.addEventListener(type, blockAlternativeNavigation);
+    }
     link.addEventListener("click", event => {
+      if (blockAlternativeNavigation(event)) return;
       event.preventDefault();
       if (link.getAttribute("aria-current") === "page") return;
       void transition.switchTo(link.href);

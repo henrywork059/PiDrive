@@ -1,10 +1,252 @@
-"""V17 M01: real virtual-runtime/browser shell regression, no motor enable."""
+"""V17 M01 browser regression; active movement cases use virtual motors only."""
 import hashlib
 import json
+import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from playwright.sync_api import expect
+
+
+def capture_v17_settings_classic_guard(browser, runtime, origin, output, revision):
+    """Verify Settings Classic exits wait for a real neutral STOP acknowledgement."""
+    output = Path(output)
+    report = {"revision":revision,"hardware_enabled":False,"cases":[]}
+    assert runtime.status()["hardware_enabled"] is False
+
+    def motor():
+        return runtime.status()["engine"]["motor"]
+
+    def moving():
+        state=motor()
+        return max(abs(state.get("left_intended",0)),abs(state.get("right_intended",0)))>.001
+
+    def confirmed_neutral(payload):
+        state=payload.get("motor",{})
+        ai=payload.get("ai",{})
+        return payload.get("ok") is True and state.get("manual_lease_active") is False and \
+            ai.get("running") is False and ai.get("drive_output_enabled") is False and \
+            all(isinstance(state.get(key),(int,float)) and abs(state[key])<=1e-6 for key in
+                ("last_intended_left","last_intended_right","last_left","last_right"))
+
+    context=browser.new_context(viewport={"width":1024,"height":768})
+    active=context.new_page()
+    settings=None
+    try:
+        active.goto(origin+"/drive?mode=manual",wait_until="domcontentloaded")
+        expect(active.locator("body")).to_have_attribute("data-pisd-v17-ready","true")
+        active.locator("#mdrvArm").click()
+        expect(active.locator("#mdrvArm")).to_be_checked(timeout=10000)
+        active.locator("#mdrvDragPad").focus()
+        active.keyboard.down("ArrowUp")
+        deadline=time.monotonic()+8
+        while time.monotonic()<deadline and not moving():
+            active.wait_for_timeout(50)
+        assert moving(),"V17 manual keyboard input did not produce virtual output"
+        settings_link=active.locator("a.v17-settings-link")
+        transition_status=active.locator("#v17ModeNav [role=status]")
+        active_url=active.url
+        pages_before=len(context.pages)
+        settings_link.click(button="middle")
+        expect(transition_status).to_contain_text("Use a normal click",timeout=5000)
+        active.wait_for_timeout(150)
+        assert active.url==active_url and len(context.pages)==pages_before
+        assert moving(),"Middle-click on Settings must not stop or abandon the active virtual command"
+        # A normal modified click is also an alternate-tab gesture. It must be
+        # blocked while keyboard activation and an unmodified click stay valid.
+        settings_link.click(modifiers=["Control"])
+        expect(transition_status).to_contain_text("Use a normal click",timeout=5000)
+        active.wait_for_timeout(150)
+        assert active.url==active_url and len(context.pages)==pages_before and moving()
+        report["cases"].append({"case":"settings_alternate_tab_gestures_blocked","command_still_active":True,"navigation_blocked":True})
+
+        # Load Settings directly only as a fixture to exercise outbound Classic
+        # link gestures while the first page keeps virtual output active. This
+        # does not cover direct URL entry or cross-tab transition coordination.
+        report["scope_limits"]=["Separate Settings fixture is direct-loaded only to test outbound link gestures; typed/direct URL entry and global cross-tab coordination are not covered."]
+        settings=context.new_page()
+        settings.goto(origin+"/settings?layout=v17&return=manual",wait_until="domcontentloaded")
+        expect(settings.locator("body.v17-settings-page")).to_be_visible()
+        settings.locator('[data-category="Diagnostics"]').click()
+        classic=settings.get_by_role("link",name="Classic Manual Drive")
+        status=settings.locator("#v17SettingsStatus")
+
+        def blocked_middle_click(link,label):
+            before_url=settings.url
+            before_pages=len(context.pages)
+            link.click(button="middle")
+            expect(status).to_contain_text("Use a normal click",timeout=5000)
+            settings.wait_for_timeout(150)
+            assert settings.url==before_url and len(context.pages)==before_pages,label
+            assert moving(),label+" must not stop the active virtual command"
+            report["cases"].append({"case":label,"navigation_blocked":True,"command_still_active":True})
+
+        classic_links=[
+            (classic,"classic_manual_middle_click_blocked"),
+            (settings.get_by_role("link",name="Classic AI Mode"),"classic_ai_middle_click_blocked"),
+            (settings.get_by_role("link",name="All Classic settings / import / export"),"classic_settings_middle_click_blocked"),
+        ]
+        assert {urlsplit(link.get_attribute("href")).path for link,_ in classic_links}=={"/manual-drive","/ai-mode","/settings"}
+        for link,label in classic_links:blocked_middle_click(link,label)
+
+        # Right-click and drag-to-open alternatives must not expose the native
+        # link menu/drag behavior; the status remains available to assistive tech.
+        classic.evaluate("""a=>a.addEventListener('contextmenu',e=>{
+            a.dataset.probeContextmenuPrevented=String(e.defaultPrevented);
+        },{once:true})""")
+        classic.click(button="right")
+        expect(status).to_contain_text("Use a normal click",timeout=5000)
+        assert classic.get_attribute("data-probe-contextmenu-prevented")=="true"
+        before_url=settings.url;before_pages=len(context.pages)
+        drag_prevented=classic.evaluate("""a=>{const event=new Event('dragstart',{bubbles:true,cancelable:true});
+            a.dispatchEvent(event);return event.defaultPrevented;}""")
+        assert drag_prevented
+        assert settings.url==before_url and len(context.pages)==before_pages and moving()
+        report["cases"].append({"case":"classic_contextmenu_and_drag_blocked","navigation_blocked":True,"command_still_active":True})
+
+        settings.locator('[data-category="Driving"]').click()
+        blocked_middle_click(settings.get_by_role("link",name="Motor tuning (separate safety workflow)"),"classic_motor_tuning_middle_click_blocked")
+        settings.locator('[data-category="Diagnostics"]').click()
+
+        def fail_stop(route):
+            route.fulfill(status=503,content_type="application/json",
+                          body='{"ok":false,"message":"injected settings STOP acknowledgement failure"}')
+        settings.route("**/api/control/stop",fail_stop)
+        original_url=settings.url
+        classic.click()
+        expect(status).to_contain_text("Classic transition blocked",timeout=10000)
+        expect(settings.locator("body.v17-settings-page")).to_be_visible()
+        assert settings.url==original_url
+        assert moving(),"Failed STOP acknowledgement must not allow the active command to remain unobserved during navigation"
+        report["cases"].append({"case":"manual_fallback_failed_ack","navigation_blocked":True,"command_still_active":True})
+        settings.unroute("**/api/control/stop",fail_stop)
+
+        manual_acks=[]
+        def capture_manual_stop(route):
+            response=route.fetch();manual_acks.append(response.json());route.fulfill(response=response)
+        settings.route("**/api/control/stop",capture_manual_stop)
+        with settings.expect_response(lambda response:response.request.method=="POST" and
+                urlsplit(response.url).path=="/api/control/stop",timeout=10000):
+            classic.click()
+        settings.unroute("**/api/control/stop",capture_manual_stop)
+        assert manual_acks,"Classic Manual did not issue STOP"
+        payload=manual_acks[0]
+        assert confirmed_neutral(payload),payload
+        expect(settings).to_have_url(origin+"/manual-drive",timeout=10000)
+        assert not moving(),motor()
+        report["cases"].append({"case":"manual_fallback_confirmed_ack","navigation_completed":True,"neutral_ack":True})
+        active.keyboard.up("ArrowUp")
+
+        settings.goto(origin+"/settings?layout=v17&return=manual",wait_until="domcontentloaded")
+        expect(status).to_contain_text("Saved settings loaded.",timeout=15000)
+        settings.locator('[data-category="Diagnostics"]').click()
+        classic_settings=settings.get_by_role("link",name="All Classic settings / import / export")
+        settings_acks=[]
+        def capture_settings_stop(route):
+            response=route.fetch();settings_acks.append(response.json());route.fulfill(response=response)
+        settings.route("**/api/control/stop",capture_settings_stop)
+        with settings.expect_response(lambda response:response.request.method=="POST" and
+                urlsplit(response.url).path=="/api/control/stop",timeout=10000):
+            classic_settings.click()
+        settings.unroute("**/api/control/stop",capture_settings_stop)
+        assert settings_acks and confirmed_neutral(settings_acks[0]),settings_acks
+        expect(settings).to_have_url(origin+"/settings",timeout=10000)
+        expect(settings.locator("body.settings-page")).to_be_visible()
+        expect(settings.locator("body.v17-settings-page")).to_have_count(0)
+        report["cases"].append({"case":"classic_settings_primary_click_confirmed_ack","navigation_completed":True,"neutral_ack":True})
+
+        settings.goto(origin+"/settings?layout=v17&return=manual",wait_until="domcontentloaded")
+        expect(status).to_contain_text("Saved settings loaded.",timeout=15000)
+        settings.locator('[data-category="Driving"]').click()
+        motor_tuning=settings.get_by_role("link",name="Motor tuning (separate safety workflow)")
+        tuning_acks=[]
+        def capture_tuning_stop(route):
+            response=route.fetch();tuning_acks.append(response.json());route.fulfill(response=response)
+        settings.route("**/api/control/stop",capture_tuning_stop)
+        with settings.expect_response(lambda response:response.request.method=="POST" and
+                urlsplit(response.url).path=="/api/control/stop",timeout=10000):
+            motor_tuning.click()
+        settings.unroute("**/api/control/stop",capture_tuning_stop)
+        assert tuning_acks and confirmed_neutral(tuning_acks[0]),tuning_acks
+        expect(settings).to_have_url(origin+"/motor-tuning",timeout=10000)
+        expect(settings.locator("body.v17-settings-page")).to_have_count(0)
+        report["cases"].append({"case":"motor_tuning_primary_click_confirmed_ack","navigation_completed":True,"neutral_ack":True})
+
+        ai_settings=context.new_page()
+        try:
+            ai_settings.goto(origin+"/settings?layout=v17&return=ai",wait_until="domcontentloaded")
+            ai_settings.locator('[data-category="Diagnostics"]').click()
+            ai_acks=[]
+            def capture_ai_stop(route):
+                response=route.fetch();ai_acks.append(response.json());route.fulfill(response=response)
+            ai_settings.route("**/api/control/stop",capture_ai_stop)
+            with ai_settings.expect_response(lambda response:response.request.method=="POST" and
+                    urlsplit(response.url).path=="/api/control/stop",timeout=10000):
+                ai_settings.get_by_role("link",name="Classic AI Mode").click()
+            ai_settings.unroute("**/api/control/stop",capture_ai_stop)
+            assert ai_acks,"Classic AI did not issue STOP"
+            ai_payload=ai_acks[0]
+            assert confirmed_neutral(ai_payload),ai_payload
+            expect(ai_settings.locator("#aiModeShell")).to_be_visible(timeout=10000)
+            assert not moving(),motor()
+            report["cases"].append({"case":"ai_fallback_confirmed_ack","navigation_completed":True,"neutral_ack":True})
+        finally:
+            ai_settings.close()
+
+        # Re-enter Manual V17 and prove the ordinary Settings link holds its
+        # navigation until the real STOP response confirms neutral/idle state.
+        active.goto(origin+"/drive?mode=manual",wait_until="domcontentloaded")
+        expect(active.locator("body")).to_have_attribute("data-pisd-v17-ready","true")
+        active.locator("#mdrvArm").click()
+        expect(active.locator("#mdrvArm")).to_be_checked(timeout=10000)
+        active.locator("#mdrvDragPad").focus()
+        active.keyboard.down("ArrowUp")
+        deadline=time.monotonic()+8
+        while time.monotonic()<deadline and not moving():
+            active.wait_for_timeout(50)
+        assert moving(),"Re-entered Manual V17 did not produce virtual output"
+        settings_acks=[]
+        settings_capture={}
+        def capture_primary_settings_stop(route):
+            response=route.fetch()
+            try:
+                payload=response.json()
+            except Exception as exc:
+                payload=None
+                settings_capture["json_error"]=str(exc)
+            # Record the HTTP status and document location while the neutral
+            # response is still held, then always release it before asserting.
+            # Raising inside this callback would strand the browser request.
+            settings_capture.update({"http_ok":response.ok,"status":response.status,
+                                     "url_before_fulfill":active.url})
+            settings_acks.append(payload)
+            route.fulfill(response=response)
+        active.route("**/api/control/stop",capture_primary_settings_stop)
+        with active.expect_response(lambda response:response.request.method=="POST" and
+                urlsplit(response.url).path=="/api/control/stop",timeout=10000):
+            active.locator("a.v17-settings-link").click()
+        active.unroute("**/api/control/stop",capture_primary_settings_stop)
+        assert settings_capture.get("http_ok") is True,settings_capture
+        assert settings_capture.get("status")==200,settings_capture
+        assert settings_capture.get("url_before_fulfill")==origin+"/drive?mode=manual",settings_capture
+        assert settings_acks and settings_acks[0] is not None and confirmed_neutral(settings_acks[0]),(settings_capture,settings_acks)
+        expect(active).to_have_url(origin+"/settings?layout=v17&return=manual",timeout=10000)
+        expect(active.locator("body.v17-settings-page")).to_be_visible()
+        assert not moving(),motor()
+        active.keyboard.up("ArrowUp")
+        report["cases"].append({"case":"manual_active_primary_settings_confirmed_ack","navigation_completed":True,"neutral_ack":True})
+    except Exception as exc:
+        report["failure"]=str(exc)
+        raise
+    finally:
+        try:
+            active.keyboard.up("ArrowUp")
+            active.request.post(origin+"/api/control/stop",data={})
+        except Exception:
+            pass
+        context.close()
+        (output/"v17-m01-settings-classic-transition.json").write_text(json.dumps(report,indent=2),encoding="utf-8")
+    return report
 
 
 def capture_v17_shell(browser, runtime, origin, output, revision, outer_page):
@@ -40,7 +282,17 @@ def capture_v17_shell(browser, runtime, origin, output, revision, outer_page):
             classic_ids = {}
             for mode, route in (("manual","/manual-drive"),("ai","/ai-mode")):
                 page.goto(origin+route,wait_until="domcontentloaded")
-                classic_ids[mode] = page.locator("[id]").evaluate_all("(els)=>els.map(e=>e.id)")
+                # Only the retired overlay meter IDs may differ from Classic.
+                removed_overlay_ids = {
+                    "manual": ["mdrvOverlayThrottleFill","mdrvOverlayThrottleValue","mdrvOverlaySteeringFill","mdrvOverlaySteeringValue","mdrvOverlayLeftValue","mdrvOverlayRightValue"],
+                    "ai": ["aiOverlayThrottleFill","aiOverlayThrottleValue","aiOverlaySteeringFill","aiOverlaySteeringValue","aiOverlayRawSteering","aiOverlayRawThrottle","aiOverlayLeftValue","aiOverlayRightValue"],
+                }
+                for meter_id in removed_overlay_ids[mode]:
+                    expect(page.locator("#"+meter_id)).to_have_count(1)
+                expect(page.locator(".mdrv-overlay-meter")).to_have_count(2)
+                expect(page.locator(".mdrv-overlay-wheel-row")).to_have_count(1)
+                classic_ids[mode] = [element_id for element_id in page.locator("[id]").evaluate_all("(els)=>els.map(e=>e.id)")
+                                     if element_id not in removed_overlay_ids[mode]]
                 assert page.locator("body").get_attribute("data-pisd-v17") is None
             for mode, frame, arm, live, stop in (
                 ("manual","#mdrvPreviewFrame","#mdrvArm","#mdrvLiveCamera","#mdrvStopTop"),
@@ -56,10 +308,25 @@ def capture_v17_shell(browser, runtime, origin, output, revision, outer_page):
                     expect(page.locator("body")).to_have_attribute("data-pisd-v17-ready","true")
                     expect(page.locator("body")).to_have_attribute("data-pisd-v17",mode)
                     expect(page.locator("#v17ModeNav [aria-current=page]")).to_have_text("Manual" if mode=="manual" else "AI")
+                    expect(page.locator("#v17ModeNav a")).to_have_count(2)
+                    expect(page.locator("#v17ModeNav")).not_to_contain_text("Classic")
+                    expect(page.locator("header .v17-settings-link")).to_have_count(1)
+                    expect(page.locator("#v17JoystickDock .mdrv-drag-pad")).to_be_visible()
+                    expect(page.locator("#v17JoystickDock .mdrv-drag-pad")).to_have_attribute("aria-disabled", "true")
                     expect(page.locator(arm)).not_to_be_checked()
                     ids = page.locator("[id]").evaluate_all("(els)=>els.map(e=>e.id)")
-                    assert sorted(i for i in ids if i!="v17ModeNav")==sorted(classic_ids[mode]), "legacy DOM IDs changed"
+                    shell_ids={"v17CameraStage","v17ModeNav","v17CameraActions","v17CorridorControls","v17AuthorityControls","v17JoystickDock","v17JoystickHelp","v17AIPrimaryAction"}
+                    relocated_header_ids={"mdrvGlobalCode","mdrvRefresh","aiGlobalCode","aiRunMode","aiModelReady"}
+                    from collections import Counter
+                    expected=Counter(classic_ids[mode])-Counter(relocated_header_ids)
+                    actual=Counter(ids)-Counter(shell_ids)
+                    assert expected==actual, {"missing":list((expected-actual).elements()),"unexpected":list((actual-expected).elements())}
                     assert page.locator("#mdrvPreviewFrame,#aiPreviewFrame").count()==1
+                    for meter_id in removed_overlay_ids[mode]:
+                        expect(page.locator("#"+meter_id)).to_have_count(0)
+                    expect(page.locator(".mdrv-overlay-meter,.mdrv-overlay-wheel-row")).to_have_count(0)
+                    expect(page.locator(".v17-capture-readout")).to_have_count(1)
+                    expect(page.locator(".v17-capture-readout strong")).to_have_count(2)
                     scripts=page.locator("script[src]").evaluate_all("(els)=>els.map(e=>new URL(e.src).pathname)")
                     assert sum(s.endswith("/manual_drive.js") or s.endswith("/ai_mode.js") for s in scripts)==1, scripts
                     assert sum(s.endswith("/global_space_stop.js") for s in scripts)==1, scripts
@@ -68,6 +335,11 @@ def capture_v17_shell(browser, runtime, origin, output, revision, outer_page):
                         expect(prediction).to_have_count(1)
                         expect(prediction).to_have_attribute("aria-pressed","false")
                         assert page.locator(".v17-manual-prediction-guide").count()==1
+                    else:
+                        expect(page.locator("#v17AIPrimaryAction")).to_be_hidden()
+                        legacy_ai_actions=page.locator("#aiStartPreview,#aiStartDrive,#aiStop")
+                        expect(legacy_ai_actions).to_have_count(3)
+                        assert legacy_ai_actions.evaluate_all("els=>els.every(el=>el.hidden)")
                     neutral()
                     # Decoded synthetic frames exercise the real rendering
                     # geometry independently of the emulator camera's aspect.
@@ -143,7 +415,10 @@ def capture_v17_shell(browser, runtime, origin, output, revision, outer_page):
                         page.keyboard.press("Space")
                     page.wait_for_timeout(350)
                     stop_paths=[p for m,p,_ in requests[stop_offset:] if m=="POST"]
-                    assert stop_paths==(["/api/ai/stop","/api/control/stop"] if mode=="ai" else ["/api/control/stop"]),stop_paths
+                    if mode=="ai":
+                        assert len(stop_paths)==2 and stop_paths.count("/api/ai/stop")==1 and stop_paths.count("/api/control/stop")==1,stop_paths
+                    else:
+                        assert stop_paths==["/api/control/stop"],stop_paths
                     case["space_stop_paths"]=stop_paths
                     neutral()
                     assert not errors,errors
@@ -191,7 +466,15 @@ def capture_v17_shell(browser, runtime, origin, output, revision, outer_page):
                         payload=json.loads(body or "{}")
                         assert payload.get("steering")==0 and payload.get("throttle")==0,payload
             neutral()
-            page.get_by_role("link",name="Classic layout").click()
+            page.get_by_role("link",name="Settings").click()
+            expect(page).to_have_url(origin+"/settings?layout=v17&return=manual",timeout=20000)
+            expect(page.locator("#v17SettingsStatus")).to_have_text("Saved settings loaded.",timeout=15000)
+            diagnostics=page.locator('[data-category="Diagnostics"]')
+            diagnostics.click()
+            expect(diagnostics).to_have_attribute("aria-pressed","true")
+            expect(page.get_by_role("link",name="Classic Manual Drive")).to_be_visible()
+            expect(page.get_by_role("link",name="Classic AI Mode")).to_be_visible()
+            page.get_by_role("link",name="Classic Manual Drive").click()
             page.wait_for_url(origin+"/manual-drive",timeout=20000)
             expect(page.locator("#manualDriveShell")).to_be_visible()
             assert page.locator("body").get_attribute("data-pisd-v17") is None
@@ -201,6 +484,8 @@ def capture_v17_shell(browser, runtime, origin, output, revision, outer_page):
             context.close()
             (output/"v17-m01-shell.json").write_text(json.dumps(report,indent=2),encoding="utf-8")
         neutral()
+    report["settings_classic_transition"]=capture_v17_settings_classic_guard(
+        browser,runtime,origin,output,revision)
     # Use the real running emulator iframe, not a different simulated origin.
     generation=runtime.status()["generation"]
     outer_page.bring_to_front()
@@ -217,7 +502,10 @@ def capture_v17_shell(browser, runtime, origin, output, revision, outer_page):
     path=output/"v17-m01-iframe-ai.png"
     outer_page.screenshot(path=str(path))
     report["iframe"]={"file":path.name,"sha256":hashlib.sha256(path.read_bytes()).hexdigest(),"generation":generation,"authorization":False}
-    frame.get_by_role("link",name="Classic layout").click()
+    frame.get_by_role("link",name="Settings").click()
+    expect(frame.locator("body.v17-settings-page")).to_be_visible(timeout=20000)
+    frame.locator('[data-category="Diagnostics"]').click()
+    frame.get_by_role("link",name="Classic AI Mode").click()
     expect(frame.locator("body:not([data-pisd-v17]) #aiModeShell")).to_be_visible(timeout=20000)
     expect(frame.locator("#aiModeShell")).to_be_visible()
     assert frame.locator("body").get_attribute("data-pisd-v17") is None

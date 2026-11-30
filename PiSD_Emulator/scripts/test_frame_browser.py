@@ -28,6 +28,7 @@ from v17_m03_capture_probe import capture_v17_capture
 from v17_m04_settings_probe import capture_v17_settings
 from v17_m05_calibration_probe import capture_v17_calibration
 from v17_m06_physical_probe import capture_v17_physical
+from v17_dc5_evidence_index import write_evidence_index
 
 
 def free_port():
@@ -120,9 +121,27 @@ class FrameTest(unittest.TestCase):
                                                          "theme":mode,"viewport":[width,height],"runtime":"offline"})
                     page.set_viewport_size(initial_viewport)
                     page.locator("#pisdPort").fill(str(pisd_port))
+                    # Fresh browser profile defaults to the actual V17 cockpit.
+                    expect(page.locator("#interfaceLayout")).to_have_value("cockpit")
                     page.locator("#startButton").click()
                     frame = page.frame_locator("#pisdFrame")
-                    expect(frame.locator("#manualDriveShell")).to_be_visible(timeout=20000)
+                    expect(frame.locator("body")).to_have_attribute("data-pisd-v17-ready", "true", timeout=20000)
+                    expect(frame.locator("body")).to_have_attribute("data-pisd-v17", "manual")
+                    expect(page.locator("#interfaceLayout")).to_be_disabled()
+                    expect(page.locator("#openManual")).to_have_attribute("href", pisd + "/drive?mode=manual")
+                    self.assertFalse(runtime.status()["hardware_enabled"])
+                    self.assertFalse(runtime.status()["gpio_access"])
+                    page.locator("#stopButton").click()
+                    expect(page.locator("#interfaceLayout")).to_be_enabled(timeout=20000)
+                    page.locator("#interfaceLayout").select_option("classic")
+                    page.reload()
+                    expect(page.locator("#interfaceLayout")).to_have_value("classic")
+                    expect(page.locator("#interfaceLayout")).to_be_enabled()
+                    page.locator("#pisdPort").fill(str(pisd_port))
+                    page.locator("#startButton").click()
+                    # Preserve every existing Classic regression below.
+                    expect(frame.locator("body:not([data-pisd-v17]) #manualDriveShell")).to_be_visible(timeout=20000)
+                    expect(page.locator("#openManual")).to_have_attribute("href", pisd + "/manual-drive")
                     response = page.request.get(pisd + "/manual-drive")
                     self.assertEqual(response.headers["content-security-policy"], "frame-ancestors " + control)
                     self.assertNotIn("x-frame-options", response.headers)
@@ -353,6 +372,11 @@ class FrameTest(unittest.TestCase):
                                                 os.environ.get("PISD_EMULATOR_EVIDENCE_REVISION"))
                         capture_v17_physical(browser, runtime, pisd, evidence_dir,
                                              os.environ.get("PISD_EMULATOR_EVIDENCE_REVISION"))
+                        write_evidence_index(
+                            evidence_dir,
+                            os.environ.get("PISD_EMULATOR_EVIDENCE_REVISION"),
+                            hardware_enabled=runtime.status()["hardware_enabled"],
+                        )
                 finally:
                     browser.close()
             runtime.close()

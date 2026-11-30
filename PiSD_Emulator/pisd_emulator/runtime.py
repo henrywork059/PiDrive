@@ -410,6 +410,7 @@ class PiSDRuntime:
             "version": self.pisd_version,
             "url": f"http://127.0.0.1:{port}/" if running else "",
             "manual_drive_url": f"http://127.0.0.1:{port}/manual-drive" if running else "",
+            "cockpit_url": f"http://127.0.0.1:{port}/drive?mode=manual" if running else "",
             "port": port,
             "host": "127.0.0.1",
             "hardware_enabled": False,
