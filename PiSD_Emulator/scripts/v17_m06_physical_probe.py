@@ -24,36 +24,52 @@ def capture_v17_physical(browser,runtime,origin,output,revision):
     try:
         page.goto(origin+"/settings?layout=v17&return=manual",wait_until="domcontentloaded")
         expect(page.locator("#v17SettingsStatus")).to_contain_text("Saved settings loaded")
-        select_overlay();expect(field("engine")).to_have_value('"legacy"')
-        expect(page.locator("#v17PhysicalDiagram")).to_be_hidden()
-        mark=len(requests)
-        field("engine").select_option('"physical_v1"')
+        select_overlay()
+        # Physical V1 is now the owner-selected sole calibration preview.
+        # The configured engine remains preserved; physical use is still
+        # gated independently of this emulator-only workspace.
+        expect(field("engine")).to_have_count(0)
         expect(page.locator("#v17PhysicalDiagram")).to_be_visible()
-        expect(page.locator("#v17CalGeometryStatus")).to_contain_text("Experimental V1")
-        field("camera_height").fill(".31")
+        expect(page.locator("#v17CalNote")).to_contain_text("Experimental")
+        expect(page.locator("#v17CalGeometryStatus")).to_contain_text("Configured")
+        mark=len(requests)
+        page.locator("#v17CalShow").check()
+        field("camera_height").fill("0.31")
         page.locator("#v17CalLive").click()
         expect(page.locator("#v17CalImage")).to_be_visible(timeout=15000)
         for s,t in ((0,.4),(-.3,.4),(.3,.4),(0,0),(.5,-.4),(.1,.6)):
             page.locator("#v17CalSteering").fill(str(s));page.locator("#v17CalThrottle").fill(str(t))
             result=page.evaluate("""({s,t,p,motor,camera})=>{
                 const image=document.getElementById('v17CalImage');
-                const g=PiSDPhysicalGeometry.geometry(p,image.naturalWidth,image.naturalHeight,s,t,motor,camera);
+                const g=PiSDPhysicalGeometry.calibrationGeometry(p,image.naturalWidth,image.naturalHeight,s,t,motor,camera);
                 const paths=PiSDPhysicalGeometry.paths(g);
                 return {inputs:{p,w:image.naturalWidth,h:image.naturalHeight,s,t,motor,camera},g,paths,actual:Object.fromEntries([...document.querySelectorAll('#v17PhysicalGuide path')].map(x=>[x.dataset.physical,x.getAttribute('d')]))};
             }""",{"s":s,"t":t,"p":{**before["manual_drive"]["physical_overlay"],"camera_height":.31},"motor":before["motor"],"camera":before["camera"]})
             assert result["g"]["ok"] and result["paths"]==result["actual"]
-            if t<=0:assert not result["paths"]["surface"] and not result["paths"]["center"]
+            if t<0:
+                assert result["g"]["previewKind"]=="reverse"
+                assert not result["paths"]["surface"] and not result["paths"]["center"]
+                expect(page.locator("#v17PhysicalGuide")).to_have_attribute("hidden","")
+            elif t==0:
+                assert result["g"]["previewKind"]=="reference",result
+                assert result["paths"]["surface"] and result["paths"]["center"]
+                assert abs(result["g"]["referenceNominalSpan"]-.25*result["inputs"]["p"]["maximum_speed"]*result["inputs"]["p"]["lookahead"])<1e-9
+                expect(page.locator("#v17PhysicalProjectionNotice")).to_contain_text("Reference corridor")
+            elif result["g"]["previewKind"]=="unavailable":
+                assert not result["paths"]["surface"] and result["g"]["referenceReason"]=="Trajectory outside camera view"
+                expect(page.locator("#v17PhysicalProjectionNotice")).to_contain_text("outside")
+            else:
+                assert result["g"]["previewKind"]=="trajectory" and result["paths"]["surface"]
+                expect(page.locator("#v17PhysicalGuide")).not_to_have_attribute("hidden","")
             if (s,t)==(.1,.6):
                 assert all(result["paths"][k] for k in ("center","left","right","surface"))
-                expect(page.locator("#v17PhysicalProjectionNotice")).to_contain_text("Projected corridor visible")
-            elif t>0 and not result["paths"]["center"]:
-                expect(page.locator("#v17PhysicalProjectionNotice")).to_contain_text("outside")
             report["checks"].append({"case":"physical_geometry","s":s,"t":t,"notice":page.locator("#v17PhysicalProjectionNotice").inner_text(),**result})
         # Range inputs reject leading-dot values; use canonical numeric strings.
         page.locator("#v17CalThrottle").fill("0.6");page.locator("#v17CalSteering").fill("0.1")
         # Exercise every physical field; keep all draft changes local.
         pairs=(("camera_height",.35),("pitch",15),("horizontal_fov",70),("forward_offset",.15),("optical_y",.2),
                ("wheel_track",.24),("corridor_width",.22),("turn_correction",1.2),("maximum_speed",1.1),("lookahead",1.5),("opacity",.6))
+        page.locator('details[data-advanced="true"] > summary').click()
         for key,value in pairs:
             el=field(key);prior=el.input_value()
             slider=page.locator('[data-physical-slider="manual_drive.physical_overlay.'+key+'"]')
@@ -64,7 +80,7 @@ def capture_v17_physical(browser,runtime,origin,output,revision):
             expect(page.locator("#v17CalDiagramTitle")).to_have_text(tab.title()+" geometry")
             if key=="optical_y":
                 page.locator('[data-physical-tab="side"]').click()
-                rays=page.locator("#v17PhysicalDiagram [data-role$=ray]").evaluate_all("els=>els.map(e=>Math.atan2(Number(e.getAttribute('y2'))-Number(e.getAttribute('y1')),Number(e.getAttribute('x2'))-Number(e.getAttribute('x1')))*180/Math.PI)")
+                rays=page.locator("#v17PhysicalDiagram [data-role='fov_edge']").evaluate_all("els=>els.map(e=>Math.atan2(Number(e.getAttribute('y2'))-Number(e.getAttribute('y1')),Number(e.getAttribute('x2'))-Number(e.getAttribute('x1')))*180/Math.PI)")
                 assert len(rays)==2
                 k=page.evaluate("""p=>PiSDPhysicalGeometry.intrinsics(p,document.getElementById('v17CalImage').naturalWidth,document.getElementById('v17CalImage').naturalHeight)""",{**before["manual_drive"]["physical_overlay"],"optical_y":value})
                 assert abs(rays[0]-(before["manual_drive"]["physical_overlay"]["pitch"]-k["topAngle"]))<1e-7
@@ -73,7 +89,20 @@ def capture_v17_physical(browser,runtime,origin,output,revision):
             report["checks"].append({"case":"slider_pair","key":key,"numeric":float(el.input_value()),"slider":float(slider.input_value()),"focus_tab":tab})
             el.fill(prior)
         assert all(page.locator('#v17PhysicalGuide [data-physical="'+k+'"]').get_attribute("d") for k in ("center","left","right","surface"))
-        expect(page.locator("#v17PhysicalProjectionNotice")).to_contain_text("Projected corridor visible")
+        expect(page.locator("#v17PhysicalGuide")).not_to_have_attribute("hidden","")
+        # Exercise the actual resting guide, not only moving inputs.
+        page.locator("#v17CalZero").click()
+        def surface():return page.locator('#v17PhysicalGuide [data-physical="surface"]').get_attribute("d")
+        baseline=surface()
+        assert baseline
+        for key in ("corridor_width","maximum_speed","lookahead"):
+            el=field(key);prior=el.input_value()
+            el.fill(str(float(prior)*.5))
+            assert surface() and surface()!=baseline,(key,prior)
+            el.fill(prior)
+            assert surface()==baseline,key
+        report["checks"].append({"case":"stationary_parameter_sensitivity","parameters":["corridor_width","maximum_speed","lookahead"],"restored_path":True})
+        page.locator("#v17CalThrottle").fill("0.6");page.locator("#v17CalSteering").fill("0.1")
         for tab in ("side","top","image"):
             page.locator('[data-physical-tab="'+tab+'"]').click()
             expect(page.locator("#v17CalDiagramTitle")).to_have_text(tab.title()+" geometry")
@@ -96,24 +125,32 @@ def capture_v17_physical(browser,runtime,origin,output,revision):
         assert api.get(origin+"/api/settings").json()["settings"]==before
         neutral()
         with page.expect_request(lambda r:r.method=="POST" and r.url.endswith("/api/settings/apply")) as sent:page.locator("#v17Apply").click()
-        assert sent.value.post_data_json["changes"]=={"manual_drive.physical_overlay.engine":"physical_v1","manual_drive.physical_overlay.camera_height":.31}
+        expected_changes={"manual_drive.physical_overlay.camera_height":.31}
+        if not before["manual_drive"]["overlay"]["enabled"]:
+            expected_changes["manual_drive.overlay.enabled"]=True
+        assert sent.value.post_data_json["changes"]==expected_changes
         expect(page.locator("#v17SettingsStatus")).to_contain_text("Applied and read back")
-        after=deepcopy(before);after["manual_drive"]["physical_overlay"].update(engine="physical_v1",camera_height=.31)
+        after=deepcopy(before);after["manual_drive"]["physical_overlay"]["camera_height"]=.31
+        after["manual_drive"]["overlay"]["enabled"]=True
         assert api.get(origin+"/api/settings").json()["settings"]==after
         page.reload(wait_until="domcontentloaded");expect(page.locator("#v17SettingsStatus")).to_contain_text("Saved settings loaded")
-        select_overlay();expect(field("engine")).to_have_value('"physical_v1"');expect(field("camera_height")).to_have_value("0.31")
-        field("engine").select_option('"legacy"');expect(page.locator("#v17PhysicalDiagram")).to_be_hidden()
-        page.locator("#v17Discard").click();expect(field("engine")).to_have_value('"physical_v1"')
+        select_overlay();expect(field("engine")).to_have_count(0);expect(field("camera_height")).to_have_value("0.31")
+        expect(page.locator("#v17PhysicalDiagram")).to_be_visible()
+        field("camera_height").fill("0.35")
+        page.locator("#v17Discard").click();expect(field("camera_height")).to_have_value("0.31")
+        assert api.get(origin+"/api/settings").json()["settings"]==after
         neutral();assert not errors,errors
         report["checks"].append({"case":"draft_apply_reload_discard","changes":sent.value.post_data_json["changes"]})
         # Replay immutable serialized inputs after all draft changes.
         cases=json.loads(json.dumps([c for c in report["checks"] if c.get("case")=="physical_geometry"],allow_nan=False))
-        replay=page.evaluate("cases=>cases.map(c=>{const i=c.inputs;return PiSDPhysicalGeometry.paths(PiSDPhysicalGeometry.geometry(i.p,i.w,i.h,i.s,i.t,i.motor,i.camera))})",cases)
+        replay=page.evaluate("cases=>cases.map(c=>{const i=c.inputs;return PiSDPhysicalGeometry.paths(PiSDPhysicalGeometry.calibrationGeometry(i.p,i.w,i.h,i.s,i.t,i.motor,i.camera))})",cases)
         assert len(cases)==len(replay)==6 and all(c["actual"]==r for c,r in zip(cases,replay))
         report["checks"].append({"case":"serialized_replay","passed":len(replay)})
     finally:
         current=api.get(origin+"/api/settings").json()["settings"]
         changes={"manual_drive.physical_overlay."+k:v for k,v in before["manual_drive"]["physical_overlay"].items() if current["manual_drive"]["physical_overlay"].get(k)!=v}
+        if current["manual_drive"]["overlay"]["enabled"]!=before["manual_drive"]["overlay"]["enabled"]:
+            changes["manual_drive.overlay.enabled"]=before["manual_drive"]["overlay"]["enabled"]
         if changes:
             r=api.post(origin+"/api/settings/apply",headers={"X-PiSD-Settings-Transaction":"1"},data={"expected":current,"changes":changes});assert r.ok,r.text()
         restored=api.get(origin+"/api/settings").json()["settings"];assert restored==before

@@ -255,3 +255,7 @@ Base a6b5ec9, main 1925cf43. Exact AI/replay failure 46469376081 at retired Manu
 ### 2026-12-01 — Motor tuning guarded transition locator
 
 From 6b4df97, fix the two Motor tuning accessible-name selectors against live template; exact predecessor a6b5ec9 frame job 142026759094 observed timeout after unified shell cohort. Retain navigation and active-output/STOP assertions. Prior exact regression/native/diagnostic PASS; full successor CI unverified. Main 1925cf43; PR #140 unmerged; no release change.
+
+### 2026-12-01 — Physical calibration probe reconciliation
+
+Base e88232f; main 1925cf43; PR #140. Reconcile M06 browser expectations with actual sole calibration renderer, compact reference, reverse/clipping and draft/save controls. Retain 6 cases, 11 pairs, numerical rays, mobile STOP, replay and settings roundtrip; add 3 stationary sensitivity checks. Source-only, not run. M05 historical legacy obligations and M01 matched measurement reconciliation remain open; no changed thresholds, version, merge or stable promotion.
