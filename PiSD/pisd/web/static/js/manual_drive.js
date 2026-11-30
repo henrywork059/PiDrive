@@ -115,7 +115,7 @@
   const folderReader = window.PiSDRecordingReader.createReader();
   const PREVIEW_STALE_MS = 2500;
   const PREVIEW_METRICS_MS = 850;
-  const PREVIEW_IDLE_SRC = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1280 720'%3E%3Crect width='1280' height='720' fill='%23020617'/%3E%3Ctext x='640' y='340' fill='%2394a3b8' font-family='Arial,sans-serif' font-size='42' text-anchor='middle'%3EPreview idle%3C/text%3E%3Ctext x='640' y='398' fill='%2364748b' font-family='Arial,sans-serif' font-size='26' text-anchor='middle'%3EPress Start live%3C/text%3E%3C/svg%3E";
+  const PREVIEW_IDLE_SRC = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1280 720'%3E%3Crect width='1280' height='720' fill='%23020617'/%3E%3Ctext x='640' y='340' fill='%2394a3b8' font-family='Arial,sans-serif' font-size='42' text-anchor='middle'%3EPreview idle%3C/text%3E%3Ctext x='640' y='398' fill='%2364748b' font-family='Arial,sans-serif' font-size='26' text-anchor='middle'%3EPress Start live%3C/text%3E%3C/svg%3E".replace('Press Start live', document.body.dataset.pisdV17 === 'manual' ? 'Connecting camera' : 'Press Start live');
   let currentPreviewMode = "idle";
   let overlaySettings = { ...DEFAULTS.overlay };
   let latestMotorSettings = { ...DEFAULT_MOTOR_SETTINGS };
@@ -138,6 +138,7 @@
     readinessOffline = offline;
     window.PiSDV17CapturePlacement?.observeMotor(status, offline);
     window.PiSDV17ManualPrediction?.observe(status, offline);
+    window.PiSDV17PhysicalManual?.observe(status, offline);
     const readiness = window.PiSDOperatingReadiness.projectReadiness(status, {
       screen: 'manual', confirmed: Boolean(arm?.checked), offline
     });
@@ -719,6 +720,8 @@
   }
 
   function drawIntendedPath(throttle, steering) {
+    // The isolated candidate owns confirmed-command rendering exclusively.
+    if (document.body.dataset.v17PhysicalCandidate === 'true') return;
     if (!overlayPath) return;
     const safeThrottle = clamp(throttle, -1, 1, 0);
     const safeSteering = clamp(steering, -1, 1, 0);
@@ -795,7 +798,8 @@
     overlaySettings.enabled = Boolean(enabled);
     if (!previewFrame || !overlayToggle) return;
     previewFrame.classList.toggle('mdrv-overlay-enabled', overlaySettings.enabled);
-    overlayToggle.textContent = overlaySettings.enabled ? 'Overlay: On' : 'Overlay: Off';
+    const guideLabel = document.body.dataset.pisdV17 === 'manual' ? 'Command guide: ' : 'Overlay: ';
+    overlayToggle.textContent = guideLabel + (overlaySettings.enabled ? 'On' : 'Off');
     overlayToggle.setAttribute('aria-pressed', overlaySettings.enabled ? 'true' : 'false');
     overlayToggle.dataset.state = overlaySettings.enabled ? 'on' : 'off';
     if (persist) persistOverlaySettingsSoon();
@@ -1123,6 +1127,7 @@
   function updateLock() {
     const enabled = Boolean(arm?.checked);
     pad?.classList.toggle('is-locked', !enabled);
+    pad?.setAttribute('aria-disabled', String(!enabled));
     if (safetyText) safetyText.textContent = enabled
       ? 'Drag within the pad to drive. Release to stop. Keep the wheels lifted until calibration is complete.'
       : 'Drag pad is locked until motor output is enabled. STOP is always active.';
@@ -1633,11 +1638,17 @@
     bindKeyboardDrive();
   }
 
-  setPreviewIdle('Preview idle. Press Start live.');
+  setPreviewIdle(window.PiSDV17CameraPreview ? 'Connecting camera…' : 'Preview idle. Press Start live.');
   setKnob(0, 0);
   setDriveState(STOP_COMMAND, STOP_OUTPUT, 'stopped');
   renderStatus(initialStatus);
   bind();
+  if (window.PiSDV17CameraPreview) {
+    void window.PiSDV17CameraPreview.start(initialStatus.camera, async () => {
+      const { response, payload } = await api('POST', '/api/camera/start', {}, 'camera');
+      return response.ok ? payload : null;
+    }, livePreview);
+  }
   window.setInterval(pollOperatingReadiness, 1400);
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) pollOperatingReadiness();

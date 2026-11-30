@@ -162,7 +162,7 @@ class AIBrowserScenario(unittest.TestCase):
                         # AI state and from actual motor/recording labels.
                         page.goto(url+"/drive?mode=manual",wait_until="domcontentloaded")
                         expect(page.locator("body")).to_have_attribute("data-pisd-v17-ready","true")
-                        page.locator("#mdrvLiveCamera").click()
+                        expect(page.locator("#mdrvLiveCamera")).to_have_count(0)
                         expect(page.locator("#mdrvPreviewFrame")).to_have_attribute("data-preview-mode","live")
                         wait(lambda:camera.get_jpeg_frame_info()[1]>0)
                         page.wait_for_timeout(1100)
@@ -211,6 +211,41 @@ class AIBrowserScenario(unittest.TestCase):
                             self.assertEqual((ai._manual_correction,ai._manual_correction_at),before_correction)
                         self.assertEqual(motor.status()["last_command"],before_motor)
                         self.assertTrue(zero(runtime))
+                        reverse_sample_pending={"value":True}
+                        reverse_toggle_check={}
+                        def inject_reverse_visual_sample(route):
+                            response=route.fetch()
+                            if reverse_sample_pending["value"]:
+                                payload=response.json()
+                                payload["raw_prediction"]={**payload["raw_prediction"],"throttle":-.8}
+                                reverse_sample_pending["value"]=False
+                                route.fulfill(response=response,json=payload)
+                            else:
+                                route.fulfill(response=response)
+                        page.route("**/api/ai/predict-once",inject_reverse_visual_sample)
+                        try:
+                            with page.expect_response(lambda r:r.url.endswith("/api/ai/predict-once") and r.request.method=="POST",timeout=8000) as reverse_response:
+                                page.wait_for_timeout(100)
+                            reverse=reverse_response.value.json()
+                            self.assertAlmostEqual(reverse["raw_prediction"]["throttle"],-.8,places=5)
+                            expect(guide).to_be_hidden()
+                            guide_toggle=page.locator(".v17-ai-guide-toggle")
+                            guide_toggle.click()
+                            expect(guide_toggle).to_have_attribute("aria-pressed","false")
+                            expect(guide).to_be_hidden()
+                            guide_toggle.click()
+                            expect(guide_toggle).to_have_attribute("aria-pressed","true")
+                            expect(guide).to_be_hidden()
+                            with page.expect_response(lambda r:r.url.endswith("/api/ai/predict-once") and r.request.method=="POST",timeout=8000) as forward_response:
+                                page.wait_for_timeout(100)
+                            forward=forward_response.value.json()
+                            self.assertGreater(forward["source_frame_seq"],reverse["source_frame_seq"])
+                            expect(guide).to_be_visible()
+                            reverse_toggle_check={"reverse_source_frame_seq":reverse["source_frame_seq"],
+                                "forward_source_frame_seq":forward["source_frame_seq"],"hidden_after_toggle_off_on":True,
+                                "visible_after_fresh_forward_sample":True}
+                        finally:
+                            page.unroute("**/api/ai/predict-once",inject_reverse_visual_sample)
                         page.locator("#mdrvOverlayToggle").click()
                         expect(page.locator("#mdrvOverlayToggle")).to_have_attribute("aria-pressed","false")
                         expect(guide).to_be_visible()
@@ -262,7 +297,7 @@ class AIBrowserScenario(unittest.TestCase):
                                 self.assertEqual((label["steering"],label["throttle"]),(cmd.get("steering",0),cmd.get("throttle",0)))
                                 self.assertEqual((label["steering"],label["throttle"]),(0,0))
                                 with Image.open(io.BytesIO(z.read(prefix+"/"+label["frame"]))) as im:im.verify()
-                        (evidence/"v17-m07-manual-prediction.json").write_text(json.dumps({"revision":os.environ.get("GITHUB_SHA"),"hardware_enabled":False,"raw":data["raw_prediction"],"source_frame_sequences":seqs,"isolated_ai_history":True,"unchanged_motor_command":True,"neutral":zero(runtime),"independent_actual_toggle":True,"off_requests":len(idle_requests),"browser_stop_cancelled":True,"recording_frames":len(labels),"recording_sha256":digest(dest),"screenshot_sha256":screenshots["v17-m07-manual-prediction"]},indent=2))
+                        (evidence/"v17-m07-manual-prediction.json").write_text(json.dumps({"revision":os.environ.get("GITHUB_SHA"),"hardware_enabled":False,"raw":data["raw_prediction"],"source_frame_sequences":seqs,"reverse_toggle_check":reverse_toggle_check,"isolated_ai_history":True,"unchanged_motor_command":True,"neutral":zero(runtime),"independent_actual_toggle":True,"off_requests":len(idle_requests),"browser_stop_cancelled":True,"recording_frames":len(labels),"recording_sha256":digest(dest),"screenshot_sha256":screenshots["v17-m07-manual-prediction"]},indent=2))
                         # Deliberately block one visual inference, then exercise
                         # real HTTP handlers on independent Flask clients.
                         import threading
@@ -302,6 +337,55 @@ class AIBrowserScenario(unittest.TestCase):
                         self.assertFalse(ai.status()["running"])
                         self.assertTrue(zero(runtime))
                         (evidence/"v17-m07-visual-concurrency.json").write_text(json.dumps({"revision":os.environ.get("GITHUB_SHA"),"hardware_enabled":False,"second_prediction_status":busy[0],"ai_start_status":start[0],"stop_before_inference_release_status":stopped[0],"late_visual_status":discarded[0],"neutral":zero(runtime)},indent=2))
+                        # Single-engine emulator-only candidate: actual model prediction,
+                        # no legacy geometry loaded, independent guide visibility and STOP.
+                        page.goto(url+"/drive?mode=manual&overlay=physical_v1",wait_until="domcontentloaded")
+                        expect(page.locator("body")).to_have_attribute("data-v17-physical-candidate","true")
+                        self.assertTrue(page.evaluate("typeof PiSDPhysicalGeometry==='object' && typeof PiSDOverlayGeometry==='undefined'"))
+                        if page.locator("#mdrvLiveCamera").count():
+                            page.locator("#mdrvLiveCamera").click()
+                        expect(page.locator("#mdrvPreviewFrame")).to_have_attribute("data-preview-mode","live",timeout=15000)
+                        page.wait_for_function("document.querySelector('#mdrvPreview').naturalWidth>0 && document.querySelector('#mdrvPreview').src.includes('/video_feed')")
+                        button=page.get_by_role("button",name="Toggle AI prediction")
+                        with page.expect_response(lambda r:r.url.endswith("/api/ai/predict-once") and r.request.method=="POST",timeout=15000) as physical_prediction:
+                            button.click()
+                        prediction=physical_prediction.value.json()
+                        self.assertTrue(prediction["ok"],prediction)
+                        guide=page.locator(".v17-manual-prediction-guide")
+                        expect(guide).to_be_visible(timeout=10000)
+                        self.assertTrue(guide.locator('[data-part="centerPath"]').get_attribute("d"))
+                        self.assertTrue(zero(runtime))
+                        page.locator("#mdrvStopTop").click()
+                        expect(guide).to_be_hidden()
+                        self.assertTrue(zero(runtime))
+                        page.get_by_role("navigation",name="Driving cockpit mode").get_by_role("link",name="AI",exact=True).click()
+                        expect(page.locator("body")).to_have_attribute("data-v17-physical-candidate","true")
+                        expect(page.locator("body")).to_have_attribute("data-pisd-v17","ai")
+                        self.assertTrue(page.evaluate("typeof PiSDPhysicalGeometry==='object' && typeof PiSDOverlayGeometry==='undefined'"))
+                        if page.locator("#aiLive").count():
+                            page.locator("#aiLive").click()
+                        expect(page.locator("#aiPreviewFrame")).to_have_attribute("data-preview-mode","live",timeout=15000)
+                        primary=page.locator("#v17AIPrimaryAction")
+                        expect(primary).to_have_text("Start AI preview",timeout=15000)
+                        primary.click()
+                        wait(lambda:ai.status()["running"] and not ai.status()["drive_output_enabled"] and zero(runtime))
+                        raw_guide=page.locator(".v17-ai-raw-guide")
+                        expect(raw_guide).to_be_visible(timeout=15000)
+                        self.assertTrue(raw_guide.locator('[data-part="centerPath"]').get_attribute("d"))
+                        page.locator(".v17-raw-guide-toggle").click()
+                        expect(raw_guide).to_be_hidden()
+                        page.locator(".v17-raw-guide-toggle").click()
+                        expect(raw_guide).to_be_visible()
+                        page.locator("#aiStopAll").click()
+                        expect(raw_guide).to_be_hidden()
+                        wait(lambda:not ai.status()["running"] and zero(runtime))
+                        notice=page.locator(".v17-physical-candidate-status")
+                        expect(notice).to_contain_text("Command neutral; guide hidden",timeout=15000)
+                        expect(notice).to_contain_text("AI: no fresh prediction")
+                        self.assertTrue(raw_guide.locator("path").evaluate_all("els=>els.every(e=>!e.getAttribute('d'))"))
+                        expect(page.locator("#aiOverlayPathSvg")).to_have_attribute("visibility","hidden")
+                        p=evidence/"v17-physical-driving-candidate.png";page.screenshot(path=str(p),full_page=True)
+                        (evidence/"v17-physical-driving-candidate.json").write_text(json.dumps({"revision":os.environ.get("GITHUB_SHA"),"hardware_enabled":False,"manual_raw":True,"ai_raw":True,"legacy_engine_loaded":False,"stop":True,"neutral":zero(runtime),"screenshot":p.name,"sha256":digest(p)},indent=2))
                         # M04: real generated Keras model via the new workspace.
                         page.goto(url+"/settings?layout=v17&return=ai",wait_until="domcontentloaded")
                         expect(page.locator("#v17SettingsStatus")).to_contain_text("Saved settings loaded",timeout=15000)

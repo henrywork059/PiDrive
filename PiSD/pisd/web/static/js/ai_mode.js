@@ -12,12 +12,12 @@
     'aiThrottleSmoothOut', 'aiSaveConfig', 'aiLimiterTab', 'aiCorrectionTab', 'aiManualDriveTab', 'aiAssistTab', 'aiLimiterPane', 'aiCorrectionPane', 'aiManualDrivePane', 'aiAssistPane', 'aiManualMix', 'aiManualMixOut',
     'aiCorrectionPad', 'aiCorrectionKnob', 'aiCorrectionStatus', 'aiManualSteeringOut', 'aiManualThrottleOut', 'aiManualMixReadout',
     'aiManualDriveSpeed', 'aiManualDriveSpeedOut', 'aiManualDrivePad', 'aiManualDriveKnob', 'aiManualDriveStatus', 'aiManualDriveSteeringOut', 'aiManualDriveThrottleOut', 'aiManualDriveStop', 'aiAssistMix', 'aiAssistMixOut', 'aiAssistMixReadout', 'aiAssistPad', 'aiAssistKnob', 'aiAssistStatus', 'aiAssistManualSteeringOut', 'aiAssistModelSteeringOut', 'aiAssistOutputSteeringOut', 'aiAssistThrottleOut', 'aiAssistStop',
-    'aiStartPreview', 'aiStartDrive', 'aiStop', 'aiSafetyRearm', 'aiStopAll', 'aiRawSteering', 'aiRawThrottle', 'aiMixedSteering', 'aiMixedThrottle',
+    'aiStartPreview', 'aiStartDrive', 'aiStop', 'aiSafetyRearm', 'aiStopAll', 'v17AIPrimaryAction', 'aiRawSteering', 'aiRawThrottle', 'aiMixedSteering', 'aiMixedThrottle',
     'aiSafeSteering', 'aiSafeThrottle', 'aiManualCorrectionState', 'aiLeftMotor', 'aiRightMotor', 'aiInferenceMs', 'aiLoopHz', 'aiDriveOutputState', 'aiFrameSeq', 'aiRefreshStatus', 'aiRefreshErrors', 'aiLog', 'aiLastErrorLog'
   ];
   ids.forEach((id) => { els[id] = document.getElementById(id); });
 
-  const IDLE_PREVIEW_SRC = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1280 720'%3E%3Crect width='1280' height='720' fill='%23020617'/%3E%3Ctext x='640' y='340' fill='%2394a3b8' font-family='Arial,sans-serif' font-size='42' text-anchor='middle'%3EAI preview idle%3C/text%3E%3Ctext x='640' y='398' fill='%2364748b' font-family='Arial,sans-serif' font-size='26' text-anchor='middle'%3EStart live, then run AI preview%3C/text%3E%3C/svg%3E";
+  const IDLE_PREVIEW_SRC = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1280 720'%3E%3Crect width='1280' height='720' fill='%23020617'/%3E%3Ctext x='640' y='340' fill='%2394a3b8' font-family='Arial,sans-serif' font-size='42' text-anchor='middle'%3EAI preview idle%3C/text%3E%3Ctext x='640' y='398' fill='%2364748b' font-family='Arial,sans-serif' font-size='26' text-anchor='middle'%3EStart live, then run AI preview%3C/text%3E%3C/svg%3E".replace('Start live, then run AI preview', document.body.dataset.pisdV17 === 'ai' ? 'Connecting camera' : 'Start live, then run AI preview');
   const AI_OVERLAY_SETTINGS = {
     path_length_scale: 1.0,
     // PiSD_0_5_9: mirror Manual Drive's road-edge overlay guide.
@@ -40,6 +40,7 @@
   let statusTimer = null;
   let statusPollInFlight = false;
   let aiRunning = false;
+  let v17AIActionPending = null;
   let recordingRunning = Boolean(initial.recording?.running);
   let confirmedRecording = null;
   const recordingGate = window.PiSDRecordingReader.createRecordingGate();
@@ -53,6 +54,7 @@
   let readinessOffline = false;
   function renderOperatingReadiness(status = lastReadinessStatus, offline = readinessOffline) {
     readinessOffline = offline;
+    lastReadinessStatus = status || lastReadinessStatus;
     window.PiSDV17CapturePlacement?.observeMotor(status, offline);
     window.PiSDV17AIDualGuide?.observe(status, offline);
     const readiness = window.PiSDOperatingReadiness.projectReadiness(status, {
@@ -80,6 +82,7 @@
       const text = readiness.isVerified ? value : 'Unverified';
       if (element && element.textContent !== text) element.textContent = text;
     }
+    updateV17AIControls(lastAIStatus);
   }
   async function pollOperatingReadiness() {
     // An active AI run already polls the full status every 250 ms.
@@ -101,7 +104,9 @@
   }
   let aiMotorEnableInitialised = false;
   let latestMotorSettings = { ...DEFAULT_MOTOR_SETTINGS };
-  let outputPanelMode = 'manual';
+  const correctionDestination = document.body.dataset.pisdV17 !== 'ai' && window.location.hash === '#aiCorrectionTab';
+  let correctionDestinationActive = correctionDestination;
+  let outputPanelMode = correctionDestination ? 'correction' : 'manual';
   let correctionPanelActive = outputPanelMode === 'correction';
   let correctionDragging = false;
   let correctionSteering = 0;
@@ -349,7 +354,14 @@
     setRange('aiThrottleSmooth', 'aiThrottleSmoothOut', config.throttle_smoothing ?? 0.25, 2, { force });
     setPercentRange('aiManualMix', 'aiManualMixOut', config.manual_mix_percent ?? 50, { force });
     if (!['manual', 'assist'].includes(outputPanelMode)) {
-      setOutputPanel(Boolean(config.manual_correction_enabled) ? 'correction' : 'limiter', false);
+      if (correctionDestinationActive) {
+        // Honor the explicit Settings deep link during refreshes, even when
+        // the saved correction preference is disabled. A user-selected tab
+        // clears this route override.
+        setOutputPanel('correction', false);
+      } else {
+        setOutputPanel(Boolean(config.manual_correction_enabled) ? 'correction' : 'limiter', false);
+      }
     }
   }
 
@@ -518,6 +530,7 @@
   function renderAI(ai = {}, options = {}) {
     lastAIStatus = ai || {};
     aiRunning = Boolean(ai.running);
+    updateV17AIControls(ai);
     const raw = ai.last_raw_prediction || {};
     const mixed = ai.last_corrected_command || ai.last_mixed_command || {};
     const safe = ai.last_safe_command || {};
@@ -1286,8 +1299,62 @@
       : mode === 'snapshot'
         ? 'Snapshot preview loaded. Run AI preview/predict once to update the AI model overlay.'
         : mode === 'error'
-          ? 'Camera preview unavailable. Check camera, then Start live again.'
-          : 'Preview is idle. Start live first, then use AI preview to see the model-predicted safe path overlay before enabling AI drive.';
+          ? (window.PiSDV17CameraPreview ? 'Camera preview unavailable. Check Camera settings and reload.' : 'Camera preview unavailable. Check camera, then Start live again.')
+          : (window.PiSDV17CameraPreview ? 'Connecting camera. AI preview and drive require separate actions.' : 'Preview is idle. Start live first, then use AI preview to see the model-predicted safe path overlay before enabling AI drive.');
+    updateV17AIControls(lastAIStatus);
+  }
+
+  function updateV17AIControls(ai = lastAIStatus || {}) {
+    if (document.body.dataset.pisdV17 !== 'ai') return;
+    const idle = ai.running !== true;
+    const camera = lastReadinessStatus?.camera || {};
+    const safety = lastReadinessStatus?.safety || {};
+    const cameraReady = camera.running === true && Number(camera.frame_seq || 0) > 0 &&
+      els.aiPreviewFrame?.dataset.previewMode === 'live' && !document.hidden;
+    const readinessAllowsDrive = ai.model_ready === true && cameraReady &&
+      safety.latched !== true && ai.camera_frame_fault_latched !== true && !readinessOffline;
+    const safeToStart = idle && readinessAllowsDrive;
+    const authorized = driveConfirmationEnabled();
+    const canDrive = safeToStart;
+    const action = idle ? (authorized ? 'drive' : 'preview') : 'stop';
+    const transitionState = document.body.dataset.pisdV17Transition;
+    const transitionBlocksStart = action !== 'stop' && ['pending', 'failed', 'locked'].includes(transitionState);
+    const label = action === 'drive' ? 'Start AI drive' : action === 'preview' ? 'Start AI preview' : 'Stop AI';
+    if (els.v17AIPrimaryAction) {
+      els.v17AIPrimaryAction.hidden = idle && !safeToStart;
+      els.v17AIPrimaryAction.disabled = (idle && !safeToStart) || transitionBlocksStart || Boolean(v17AIActionPending);
+      els.v17AIPrimaryAction.dataset.action = action;
+      const visibleLabel = v17AIActionPending ? (v17AIActionPending === 'stop' ? 'Stopping AI…' : 'Starting AI…') : label;
+      els.v17AIPrimaryAction.textContent = visibleLabel;
+      els.v17AIPrimaryAction.setAttribute('aria-label', visibleLabel);
+      els.v17AIPrimaryAction.setAttribute('aria-busy', String(Boolean(v17AIActionPending)));
+      els.v17AIPrimaryAction.title = v17AIActionPending ? 'Waiting for the current AI action to be acknowledged.' : transitionBlocksStart
+        ? 'Start is blocked until the STOP transition is confirmed.' : action === 'preview'
+        ? 'Start AI preview only; motor output remains disabled.'
+        : action === 'drive'
+          ? 'Start AI driving with the explicitly confirmed motor authority.'
+          : 'Stop the current AI run; it will not restart automatically.';
+    }
+    // The shared action above dispatches through these original handlers.
+    // Keep their nodes for controller compatibility, but do not present a
+    // second set of Start/Stop controls in the V17 cockpit.
+    if (els.aiStartPreview) { els.aiStartPreview.hidden = true; els.aiStartPreview.disabled = !safeToStart; }
+    if (els.aiStartDrive) { els.aiStartDrive.hidden = true; els.aiStartDrive.disabled = !safeToStart || !authorized; }
+    if (els.aiStop) els.aiStop.hidden = true;
+    if (els.aiSafetyRearm) els.aiSafetyRearm.hidden = ai.camera_frame_fault_latched !== true;
+    const consent = els.aiEnableMotor?.closest('.ai-shared-drive-controls');
+    // Keep explicit motor consent available during an active, unarmed AI
+    // preview so the operator can take manual control. AI drive, a safety
+    // latch, stale camera fault, or unavailable readiness never exposes the
+    // consent flow. The server authority fence still rejects the first
+    // takeover input while AI drive owns output.
+    const previewAllowsManualConsent = ai.running === true && ai.mode === 'preview' &&
+      ai.drive_output_enabled === false && readinessAllowsDrive;
+    if (consent) consent.hidden = !(canDrive || previewAllowsManualConsent);
+    if (els.aiManualDrivePad) {
+      els.aiManualDrivePad.classList.toggle('is-locked', !authorized);
+      els.aiManualDrivePad.setAttribute('aria-disabled', String(!authorized));
+    }
   }
 
   async function saveConfig(options = {}) {
@@ -1457,7 +1524,10 @@
 
   function showRecordingNotice(message) {
     const notice = document.getElementById('aiRecordingNotice');
-    if (notice) notice.textContent = message;
+    if (notice) {
+      notice.textContent = message;
+      notice.dataset.state = /not confirmed|failed|error|unavailable/i.test(message) ? 'error' : 'ok';
+    }
   }
 
   async function saveAISnapshot() {
@@ -1609,10 +1679,10 @@
   }
 
   function bindCorrectionPad() {
-    if (els.aiLimiterTab) els.aiLimiterTab.addEventListener('click', () => setOutputPanel('limiter', true));
-    if (els.aiCorrectionTab) els.aiCorrectionTab.addEventListener('click', () => setOutputPanel('correction', true));
-    if (els.aiManualDriveTab) els.aiManualDriveTab.addEventListener('click', () => setOutputPanel('manual', true));
-    if (els.aiAssistTab) els.aiAssistTab.addEventListener('click', () => setOutputPanel('assist', true));
+    if (els.aiLimiterTab) els.aiLimiterTab.addEventListener('click', () => { correctionDestinationActive = false; setOutputPanel('limiter', true); });
+    if (els.aiCorrectionTab) els.aiCorrectionTab.addEventListener('click', () => { correctionDestinationActive = false; setOutputPanel('correction', true); });
+    if (els.aiManualDriveTab) els.aiManualDriveTab.addEventListener('click', () => { correctionDestinationActive = false; setOutputPanel('manual', true); });
+    if (els.aiAssistTab) els.aiAssistTab.addEventListener('click', () => { correctionDestinationActive = false; setOutputPanel('assist', true); });
     // R35: ARIA tablist uses arrow/Home/End navigation. Activation goes through
     // the same existing click handler; no new motor or authorization path.
     const outputTabs = [els.aiManualDriveTab, els.aiAssistTab, els.aiCorrectionTab, els.aiLimiterTab].filter(Boolean);
@@ -1657,6 +1727,12 @@
     if (els.aiManualDrivePad) {
       els.aiManualDrivePad.addEventListener('pointerdown', (event) => {
         if (!manualDrivePanelActive()) return;
+        if (document.body.dataset.pisdV17 === 'ai' && !fullManualOutputEnabled()) {
+          event.preventDefault();
+          setManualDriveKnob(0, 0);
+          updateManualDriveStatus('Joystick locked. Confirm motor output before using fresh input.', 'locked');
+          return;
+        }
         event.preventDefault();
         manualDriveDragging = true;
         els.aiManualDrivePad.setPointerCapture(event.pointerId);
@@ -1856,6 +1932,27 @@
     els.aiStartPreview?.addEventListener('click', () => startAI('preview'));
     els.aiStartDrive?.addEventListener('click', () => startAI('drive'));
     els.aiStop?.addEventListener('click', stopAI);
+    els.v17AIPrimaryAction?.addEventListener('click', async () => {
+      updateV17AIControls(lastAIStatus);
+      if (els.v17AIPrimaryAction.hidden || els.v17AIPrimaryAction.disabled || v17AIActionPending) return;
+      const action = els.v17AIPrimaryAction.dataset.action;
+      if (action === 'stop' && lastAIStatus?.running === true) {
+        v17AIActionPending = 'stop';
+        updateV17AIControls(lastAIStatus);
+        try { await stopAI(); }
+        finally { v17AIActionPending = null; updateV17AIControls(lastAIStatus); }
+      } else if (action === 'drive' && driveConfirmationEnabled()) {
+        v17AIActionPending = 'start';
+        updateV17AIControls(lastAIStatus);
+        try { await startAI('drive'); }
+        finally { v17AIActionPending = null; updateV17AIControls(lastAIStatus); }
+      } else if (action === 'preview' && !driveConfirmationEnabled()) {
+        v17AIActionPending = 'start';
+        updateV17AIControls(lastAIStatus);
+        try { await startAI('preview'); }
+        finally { v17AIActionPending = null; updateV17AIControls(lastAIStatus); }
+      }
+    });
     els.aiSafetyRearm?.addEventListener('click', rearmCameraFault);
     els.aiStopAll?.addEventListener('click', async () => { await stopAI(); await api('/api/control/stop', { method: 'POST', body: {} }).catch(() => null); });
     els.aiRefreshStatus?.addEventListener('click', refreshStatus);
@@ -1865,12 +1962,16 @@
     els.aiManualDriveStop?.addEventListener('click', () => stopFullManualDrive('ai-manual-stop-button'));
     els.aiAssistStop?.addEventListener('click', () => stopAssistDrive('ai-assist-stop-button'));
     els.aiEnableMotor?.addEventListener('change', () => {
+      updateV17AIControls(lastAIStatus);
       renderOperatingReadiness();
       if (!els.aiEnableMotor.checked && manualDrivePanelActive()) stopFullManualDrive('ai-manual-disabled');
       if (!els.aiEnableMotor.checked && aiAssistPanelActive()) stopAssistDrive('ai-assist-disabled');
     });
     els.aiModelSelect?.addEventListener('change', () => renderOperatingReadiness());
     window.addEventListener('pisd:space-stop', () => {
+      // Invalidate a start that is still waiting for its config save. The
+      // shared V17 transition also fences and drains a start already sent.
+      v17AIActionPending = null;
       manualLease.cancel();
       correctionKeyboardSteering = 0;
       correctionKeyboardThrottle = 0;
@@ -1967,7 +2068,13 @@
   renderRecording(initial.recording || {});
   wireRanges();
   bind();
+  if (window.PiSDV17CameraPreview) {
+    void window.PiSDV17CameraPreview.start(initial.camera,
+      () => api('/api/camera/start', { method: 'POST', body: {} }),
+      () => setPreview('live', `/video_feed?t=${Date.now()}`));
+  }
   renderOperatingReadiness(initial, false);
+  if (correctionDestination) els.aiCorrectionTab?.focus();
   window.setInterval(pollOperatingReadiness, 1400);
   refreshModels().then(() => refreshStatus()).then(() => refreshAIRecordingFiles()).then(() => refreshLastErrors());
   pollOperatingReadiness();

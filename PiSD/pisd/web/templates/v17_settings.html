@@ -14,6 +14,14 @@
 <body class="settings-page v17-settings-page">
 <header class="st-topbar"><div><h1>Settings</h1><p>Driving stays paused until explicitly authorized again.</p></div>
 <nav class="st-actions" aria-label="Settings navigation"><a id="v17SettingsBack" class="pisd-front-link" href="{{ url_for('v17_drive',mode=return_mode) }}">Back to drive</a><button id="v17SettingsStop" class="st-button st-danger" type="button">STOP</button></nav></header>
+{% set choice_labels = {
+  'steering_and_throttle':'Steering + throttle', 'steering_only':'Steering only',
+  'turn_rate':'Turn rate', 'arcade_mix':'Arcade mix',
+  'physical_v1':'Physical V1 · experimental', 'legacy':'Legacy',
+  'centre-weighted':'Centre weighted', 'center-weighted':'Center weighted',
+  'high-quality':'High quality', 'high_quality':'High quality',
+  'rgb':'RGB', 'bgr':'BGR', 'auto':'Automatic', 'request':'Request', 'array':'Array'
+} %}
 <main class="v17-settings-main">
   <nav class="v17-settings-categories" aria-label="Settings categories">
     {% for category in settings_fields %}<button type="button" data-category="{{ category }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ category }}</button>{% endfor %}
@@ -91,7 +99,7 @@
       {% for path,label,kind,args in fields %}
         {% if path != 'manual_drive.physical_overlay.engine' %}
         <label {% if path.startswith('manual_drive.physical_overlay.') %}data-cal-engine="physical_v1" hidden{% elif path.startswith('manual_drive.overlay.') and path != 'manual_drive.overlay.enabled' %}data-cal-engine="legacy"{% endif %}>{{ label }}
-        {% if kind == 'choice' %}<select data-field="{{ path }}" data-kind="{{ kind }}">{% for choice in args %}<option value='{{ choice|tojson }}'>{{ choice }}</option>{% endfor %}</select>
+        {% if kind == 'choice' %}<select data-field="{{ path }}" data-kind="{{ kind }}">{% for choice in args %}<option value='{{ choice|tojson }}'>{{ choice_labels.get(choice, choice) }}</option>{% endfor %}</select>
         {% elif kind == 'bool' %}<input type="checkbox" data-field="{{ path }}" data-kind="{{ kind }}">
         {% elif kind == 'crop' %}<input type="text" data-field="{{ path }}" data-kind="{{ kind }}" placeholder="null or [0,0,640,480]" required>
         {% elif kind == 'finite' %}<input type="number" data-field="{{ path }}" data-kind="{{ kind }}" step="any" required>
@@ -116,7 +124,7 @@
         </div>
       </div>
       {% elif category == 'Driving' %}
-        <p>Motor authorization is never saved. Advanced correction and assist remain available in AI Mode.</p><a href="{{ url_for('motor_tuning') }}">Motor tuning (separate safety workflow)</a> · <a href="{{ url_for('v17_drive',mode='ai') }}#aiCorrectionTab">Advanced correction</a>
+        <p>Motor authorization is never saved. Advanced correction and assist remain available in Classic AI Mode.</p><a data-v17-stop-transition="classic" href="{{ url_for('motor_tuning') }}">Motor tuning (separate safety workflow)</a> · <a data-v17-stop-transition="classic" href="{{ url_for('ai_mode') }}#aiCorrectionTab">Advanced correction</a>
       {% elif category == 'Recording' %}
         <button id="v17Storage" type="button">Read recording and storage status</button><p>Recording uses the existing shared storage guard and root. No storage migration.</p>
       {% elif category == 'Saved Data' %}
@@ -156,7 +164,7 @@
         <p id="v17FilesNotice" class="mdrv-help" role="status" aria-live="polite">Select a recording session or snapshot day folder. Uses the same recording library as Manual Drive and AI Mode.</p>
       </section>
       {% elif category == 'Diagnostics' %}
-        <div class="v17-service-actions"><button id="v17Diagnostics" type="button">Refresh runtime</button><button id="v17Preflight" type="button">Preflight</button><button id="v17Errors" type="button">Errors</button><button id="v17Events" type="button">Recent events</button><button id="v17ExportDiagnostics" type="button">Export last response</button><a href="{{ url_for('settings_tab') }}">All Classic settings / import / export</a></div>
+        <div class="v17-service-actions"><button id="v17Diagnostics" type="button">Refresh runtime</button><button id="v17Preflight" type="button">Preflight</button><button id="v17Errors" type="button">Errors</button><button id="v17Events" type="button">Recent events</button><button id="v17ExportDiagnostics" type="button">Export last response</button><a data-v17-stop-transition="classic" href="{{ url_for('settings_tab') }}">All Classic settings / import / export</a><a class="pisd-front-link v17-classic-fallback-link" data-v17-stop-transition="classic" href="{{ url_for('manual_drive') }}">Classic Manual Drive</a><a class="pisd-front-link v17-classic-fallback-link" data-v17-stop-transition="classic" href="{{ url_for('ai_mode') }}">Classic AI Mode</a></div>
       {% endif %}
     </section>
     {% endfor %}

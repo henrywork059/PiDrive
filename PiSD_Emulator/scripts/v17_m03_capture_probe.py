@@ -2,13 +2,23 @@
 import hashlib
 import io
 import json
+import re
+import time
 import zipfile
 from pathlib import Path
 from PIL import Image
 from playwright.sync_api import expect
 
+def wait_for_route_callbacks(page,routes,expected=1,timeout_s=1.0):
+    """Pump Playwright until synchronous route handlers record requests."""
+    deadline=time.monotonic()+timeout_s
+    while len(routes)<expected and time.monotonic()<deadline:
+        page.wait_for_timeout(10)
+    assert len(routes)==expected,routes
+
 def capture_v17_capture(browser,runtime,origin,output,revision):
     output=Path(output)
+    output.mkdir(parents=True,exist_ok=True)
     report={'revision':revision,'hardware_enabled':False,'checks':[]}
     assert runtime.status()['hardware_enabled'] is False
     ctx=browser.new_context(viewport={'width':1440,'height':900},accept_downloads=True)
@@ -34,6 +44,19 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
             page.evaluate('window.scrollTo(0,0)')
             expect(page.locator(frame)).to_have_attribute('data-v17-capture-placement',expected)
             expect(page.locator(indicator)).to_have_attribute('data-v17-capture-state','active')
+            for selector in ('.mdrv-overlay-hud','.mdrv-overlay-meter','.mdrv-overlay-wheel-row'):
+                for element in page.locator(frame+' '+selector).all():
+                    expect(element).to_be_hidden()
+            command_toggle='#mdrvOverlayToggle' if mode=='manual' else '#aiOverlayToggle'
+            command=page.locator(command_toggle)
+            expect(command).to_have_attribute('aria-label', 'Show or hide the confirmed-command corridor; this is not measured motion.')
+            raw=page.locator('.v17-ai-guide-toggle')
+            assert re.search('raw AI prediction corridor',raw.get_attribute('aria-label') or '',re.I)
+            expect(raw).to_have_attribute('aria-pressed','true')
+            raw.click()
+            expect(raw).to_have_attribute('aria-pressed','false')
+            raw.click()
+            expect(raw).to_have_attribute('aria-pressed','true')
             page.wait_for_function("""s=>{const f=document.querySelector(s),i=f.querySelector('img'),o=f.querySelector('.mdrv-drive-overlay');
                 const a=i.getBoundingClientRect(),b=o.getBoundingClientRect();return a.height>0&&['x','y','width','height'].every(k=>Math.abs(a[k]-b[k])<=2)}""",arg=frame)
             info=page.evaluate("""({frame,indicator,record,snapshot,mode})=>{
@@ -68,11 +91,25 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
     try:
         assert not status()['running']
         page.goto(origin+'/drive?mode=manual',wait_until='domcontentloaded')
-        page.locator('#mdrvLiveCamera').click()
+        expect(page.locator('#mdrvLiveCamera')).to_have_count(0)
         expect(page.locator('#mdrvPreviewFrame')).to_have_attribute('data-preview-mode','live',timeout=15000)
         expect(page.locator('#mdrvRecordingIndicator')).to_have_attribute('data-v17-capture-state','off')
+        held=[]
+        page.route('**/api/recording/start',lambda route:held.append(route))
+        page.locator('#mdrvRecordToggle').click()
+        expect(page.locator('#mdrvRecordingIndicator')).to_have_attribute('data-v17-capture-state','pending')
+        wait_for_route_callbacks(page,held)
+        assert len(held)==1
+        held.pop().fulfill(status=503,content_type='application/json',body=json.dumps({'ok':False,'code':'PISD-REC-002','message':'Synthetic capture failure.'}))
+        page.unroute('**/api/recording/start')
+        expect(page.locator('#mdrvCaptureNotice')).to_contain_text('not confirmed',timeout=15000)
+        expect(page.locator('#mdrvCaptureNotice')).to_have_attribute('data-state','error')
+        expect(page.locator('#mdrvRecordingIndicator')).to_have_attribute('data-v17-capture-state','off',timeout=15000)
+        report['checks'].append({'case':'capture_pending_error_recovery'})
         page.locator('#mdrvRecordToggle').click()
         expect(page.locator('#mdrvRecordingIndicator')).to_have_attribute('data-v17-capture-state','active',timeout=15000)
+        expect(page.locator('#mdrvCaptureNotice')).to_be_visible()
+        expect(page.locator('#mdrvCaptureNotice')).to_contain_text('Recording start acknowledged.')
         state=status();sid=state['active_session']['session_id']
         page.wait_for_function("/REC [0-9]+:[0-9]{2}/.test(document.querySelector('#mdrvRecordingIndicator').textContent) && document.querySelector('#mdrvRecordingIndicator').textContent !== 'REC 00:00'",timeout=15000)
         placement('manual')
@@ -94,6 +131,7 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
         assert status()['active_session']['session_id']==sid
         page.locator('#aiSaveSnapshot').click()
         expect(page.locator('#aiRecordingNotice')).to_contain_text('Snapshot saved:',timeout=15000)
+        expect(page.locator('#aiRecordingNotice')).to_be_visible()
         expect(page.locator('#aiRecordingState')).to_have_attribute('data-v17-capture-state','active',timeout=15000)
         neutral()
         placement('ai')
@@ -118,36 +156,44 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
                 assert row['steering']==0 and row['throttle']==0
                 with Image.open(io.BytesIO(z.read(prefix+'/'+row['frame']))) as im: im.verify()
         report['checks'].append({'case':'finalised_zip','frames':len(rows),'file':p.name,'sha256':hashlib.sha256(data).hexdigest()})
+        # Create a snapshot in the cockpit, then use the V17 Settings > Saved Data
+        # controls for the shared recording-library filter/download/delete flow.
+        page.locator('#aiSaveSnapshot').click()
+        expect(page.locator('#aiRecordingNotice')).to_contain_text('Snapshot saved:',timeout=15000)
+        expect(page.locator('#aiRecordingNotice')).to_be_visible()
+        page.locator('a.v17-settings-link').click()
+        expect(page.locator('#v17SettingsStatus')).to_contain_text('Saved settings loaded.',timeout=15000)
+        page.get_by_role('navigation',name='Settings categories').get_by_role('button',name='Saved Data',exact=True).click()
+        expect(page.locator('#v17FilesPanel')).to_be_visible()
         # Exercise the existing saved-data UI, not merely the download API.
-        page.locator('#aiFileKind').select_option('recording')
-        page.locator('#aiRefreshFiles').click()
-        expect(page.locator('#aiFileSelect option[value="'+item['id']+'"]')).to_have_count(1,timeout=15000)
-        page.locator('#aiFileSelect').select_option(item['id'])
-        expect(page.locator('#aiDownloadZip')).to_be_enabled()
+        page.locator('#v17RefreshFiles').click()
+        expect(page.locator('#v17FileSelect option[value="'+item['id']+'"]')).to_have_count(1,timeout=15000)
+        page.locator('#v17FileKind').select_option('recording')
+        page.locator('#v17FileSelect').select_option(item['id'])
+        expect(page.locator('#v17DownloadZip')).to_be_enabled()
         with page.expect_download(timeout=15000) as event:
-            page.locator('#aiDownloadZip').click()
+            page.locator('#v17DownloadZip').click()
         downloaded=output/'v17-m03-browser-download.zip'
         event.value.save_as(str(downloaded))
         with zipfile.ZipFile(downloaded) as a, zipfile.ZipFile(io.BytesIO(data)) as b:
             assert a.testzip() is None
             assert {n:hashlib.sha256(a.read(n)).hexdigest() for n in a.namelist()}=={n:hashlib.sha256(b.read(n)).hexdigest() for n in b.namelist()}
-        page.locator('#aiFileKind').select_option('snapshot')
-        page.locator('#aiSaveSnapshot').click()
-        expect(page.locator('#aiRecordingNotice')).to_contain_text('Snapshot saved:',timeout=15000)
-        expect(page.locator('#aiFileSelect option').first).not_to_have_attribute('value','',timeout=15000)
-        page.locator('#aiFileKind').select_option('recording')
-        page.locator('#aiFileSelect').select_option(item['id'])
-        expect(page.locator('#aiDeleteFolder')).to_be_enabled()
-        page.locator('#aiDeleteFolder').click()
+        page.locator('#v17FileKind').select_option('snapshot')
+        page.locator('#v17RefreshFiles').click()
+        expect(page.locator('#v17FileSelect option').first).not_to_have_attribute('value','',timeout=15000)
+        page.locator('#v17FileKind').select_option('recording')
+        page.locator('#v17FileSelect').select_option(item['id'])
+        expect(page.locator('#v17DeleteFolder')).to_be_enabled()
+        page.locator('#v17DeleteFolder').click()
         confirm=page.get_by_role('group',name='Confirm destructive action')
         expect(confirm).to_contain_text(item['id'])
         confirm.get_by_role('button',name='Cancel').click()
         assert any(x['id']==item['id'] for x in api.get(origin+'/api/recording/items').json()['collections']['recordings'])
-        page.locator('#aiDeleteFolder').click()
+        page.locator('#v17DeleteFolder').click()
         with page.expect_response(lambda r:r.request.method=='POST' and r.url.endswith('/api/recording/delete')) as response:
             confirm.get_by_role('button',name='Delete permanently').click()
         assert response.value.ok and response.value.json()['ok']
-        expect(page.locator('#aiFileSelect option[value="'+item['id']+'"]')).to_have_count(0,timeout=15000)
+        expect(page.locator('#v17FileSelect option[value="'+item['id']+'"]')).to_have_count(0,timeout=15000)
         report['checks'].append({'case':'saved_data_ui_download_filter_cancel_confirm_delete','file':downloaded.name,'sha256':hashlib.sha256(downloaded.read_bytes()).hexdigest()})
         neutral(); assert not errors,errors
     finally:

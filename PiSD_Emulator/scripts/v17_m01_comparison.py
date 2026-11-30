@@ -91,18 +91,25 @@ def capture_v17_comparison(browser, runtime, origin, output, revision):
             neutral()
             started=time.monotonic()
             page.goto(origin+(route if classic else "/drive?mode="+mode),wait_until="domcontentloaded")
-            expect(page.locator(shell)).to_be_visible()
-            expect(page.locator(arm)).not_to_be_checked()
-            if not classic:
+            if classic:
+                expect(page.locator(shell)).to_be_visible()
+            else:
                 expect(page.locator("body")).to_have_attribute("data-pisd-v17-ready","true")
+                expect(page.locator("#v17CameraStage")).to_be_visible()
+                expect(page.locator(frame)).to_be_visible()
+            expect(page.locator(arm)).not_to_be_checked()
             row["navigation_to_shell_ms"]=(time.monotonic()-started)*1000
-            action=time.monotonic()
-            if page.locator(frame).get_attribute("data-preview-mode")!="live":
+            action=time.monotonic() if classic else started
+            if classic and page.locator(frame).get_attribute("data-preview-mode")!="live":
                 page.locator(live).click()
                 expect(page.locator(frame)).to_have_attribute("data-preview-mode","live",timeout=15000)
                 row["start_live_to_mode_ms"]=(time.monotonic()-action)*1000
             else:
+                if not classic:
+                    expect(page.locator(live)).to_have_count(0)
+                    expect(page.locator(frame)).to_have_attribute("data-preview-mode","live",timeout=15000)
                 row["start_live_to_mode_ms"]=None
+            row["live_action_origin"]="button" if classic else "navigation"
             decode=time.monotonic()
             page.wait_for_function("""s=>{const i=document.querySelector(s+' img');return i&&
                 i.naturalWidth===426&&i.naturalHeight===240&&
@@ -142,8 +149,8 @@ def capture_v17_comparison(browser, runtime, origin, output, revision):
             if not classic and sample==0:
                 # Named navigation, actual Tab order and focus-visible styling.
                 nav=page.get_by_role("navigation",name="Driving cockpit mode")
-                links=[nav.get_by_role("link",name=n,exact=True) for n in ("Manual","AI","Classic layout")]
-                assert nav.get_by_role("link").count()==3
+                links=[nav.get_by_role("link",name=n,exact=True) for n in ("Manual","AI")]
+                assert nav.get_by_role("link").count()==2
                 assert nav.locator('[aria-current="page"]').count()==1
                 links[0].focus()
                 page.keyboard.press("Shift+Tab")
@@ -161,8 +168,9 @@ def capture_v17_comparison(browser, runtime, origin, output, revision):
                     focus.append(info)
                 row["navigation_keyboard"]=focus
                 page.evaluate("document.activeElement?.blur();window.scrollTo(0,document.documentElement.scrollHeight)")
-                page.wait_for_function("scrollY>0")
-                row["stop_scrolled"]=check_stop(page,stop)
+                page.wait_for_function("scrollY===0")
+                assert page.evaluate("document.documentElement.scrollHeight <= innerHeight + 1"), "V17 viewport unexpectedly scrolls"
+                row["stop_no_scroll"]=check_stop(page,stop)
                 page.evaluate("window.scrollTo(0,0)")
                 row["stop_initial"]=check_stop(page,stop)
                 original=page.locator(frame).evaluate(GEOMETRY)

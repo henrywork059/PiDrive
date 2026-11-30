@@ -6,6 +6,13 @@ let cameraRefreshBusy = false;
 let frameIdentity = null;
 let pollBusy = false;
 let actionEpoch = 0;
+let actionBusy = false;
+const layoutKey = "pisd-emulator.interface-layout";
+let interfaceLayout = "cockpit";
+try {
+  if (localStorage.getItem(layoutKey) === "classic") interfaceLayout = "classic";
+} catch (_) { /* Browser storage may be unavailable. */ }
+$("interfaceLayout").value = interfaceLayout;
 
 async function api(path, body = undefined) {
   const response = await fetch(path, {
@@ -97,7 +104,11 @@ function render(data) {
   $("versionLabel").textContent = `PiSD ${data.version || "unknown"}`;
   $("runtimeUrl").textContent = online ? data.url : "Not running";
   $("openPisd").href = online ? data.url : "#";
-  $("openManual").href = online ? data.manual_drive_url : "#";
+  const driveUrl = interfaceLayout === "classic" ? data.manual_drive_url : data.cockpit_url;
+  $("openManual").href = online ? driveUrl : "#";
+  $("openManual").textContent = interfaceLayout === "classic" ? "Open Classic Manual Drive ↗" : "Open driving cockpit ↗";
+  $("pisdFrame").title = interfaceLayout === "classic" ? "Live PiSD Classic Manual Drive" : "Live PiSD driving cockpit";
+  $("interfaceLayout").disabled = online || actionBusy;
   $("workspacePath").textContent = data.workspace || "—";
   $("startButton").disabled = online;
   $("restartButton").disabled = !online;
@@ -142,10 +153,10 @@ function render(data) {
   }
   if (online) {
     $("frameEmpty").hidden = true;
-    const identity = `${data.generation}:${data.manual_drive_url}`;
+    const identity = `${data.generation}:${driveUrl}`;
     if (frameIdentity !== identity) {
       frameIdentity = identity;
-      $("pisdFrame").src = data.manual_drive_url;
+      $("pisdFrame").src = driveUrl;
     }
     $("pisdFrame").style.display = "block";
   } else {
@@ -203,6 +214,8 @@ async function refreshCamera() {
 
 async function runAction(action) {
   showError("");
+  actionBusy = true;
+  $("interfaceLayout").disabled = true;
   actionEpoch++;
   try {
     const data = await api(action, { port: Number($("pisdPort").value) });
@@ -210,7 +223,23 @@ async function runAction(action) {
     render(data);
   }
   catch (error) { showError(error.message); await poll(); }
+  finally {
+    actionBusy = false;
+    $("interfaceLayout").disabled = !state || Boolean(state.running);
+  }
 }
+
+$("interfaceLayout").addEventListener("change", (event) => {
+  if (!state || state.running || actionBusy) {
+    event.target.value = interfaceLayout;
+    return;
+  }
+  interfaceLayout = event.target.value === "classic" ? "classic" : "cockpit";
+  try {
+    localStorage.setItem(layoutKey, interfaceLayout);
+  } catch (_) { /* Selection still works for this page. */ }
+  render(state);
+});
 
 $("startButton").addEventListener("click", () => runAction("/api/runtime/start"));
 $("restartButton").addEventListener("click", () => runAction("/api/runtime/restart"));
