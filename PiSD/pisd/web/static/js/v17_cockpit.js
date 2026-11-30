@@ -5,6 +5,7 @@
   const mode = document.body.dataset.pisdV17;
   if (mode !== "manual" && mode !== "ai") return;
   const manual = mode === "manual";
+  const unified = document.body.dataset.v17Unified === "true";
   const byId = id => document.getElementById(id);
   const shell = byId(manual ? "manualDriveShell" : "aiModeShell");
   const panel = byId(manual ? "manualDriveCameraPanel" : "aiPreviewPanel");
@@ -71,7 +72,7 @@
   const consent = manual ? byId("mdrvArm")?.closest(".mdrv-arm") : byId("aiEnableMotor")?.closest(".ai-shared-drive-controls");
   // Retain controller state internally; do not render the legacy confirmation card.
   if (consent) consent.hidden = true;
-  if (!manual) {
+  if (!manual && !unified) {
     const previewAction = byId("aiStartPreview");
     if (previewAction) {
       previewAction.textContent = "Preview AI";
@@ -99,8 +100,8 @@
   const captureStatus = byId(manual ? "mdrvCaptureNotice" : "aiRecordingNotice");
   // Explicit opt-in, bounded sequential visual preview. No inference
   // timer or request exists while off. Never write actuator or AI history.
-  const predict = manual ? document.createElement("button") : null;
-  if(manual){
+  const predict = (manual||unified) ? document.createElement("button") : null;
+  if(predict){
     predict.type="button";predict.className="mdrv-button";predict.textContent="AI prediction";
     predict.dataset.v17ManualPrediction="off";predict.setAttribute("aria-pressed","false");
     const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg");
@@ -129,12 +130,12 @@
       svg.setAttribute("hidden","");predict.dataset.v17ManualPrediction="off";
       predict.setAttribute("aria-pressed","false");message(reason);
     }
-    window.PiSDV17ManualPrediction={setVisible(value){
+    window.PiSDV17ManualPrediction={stop:()=>clear(),isActive:()=>active,hasPending:()=>Boolean(controller),setVisible(value){
       guideVisible=Boolean(value);
       const hasPath=Boolean(svg.querySelector("path")?.getAttribute("d"));
       svg.toggleAttribute("hidden",!active||!guideVisible||!hasPath||movingReverse);
     },observe(status,offline){
-      const ai=status?.ai_mode||{};
+      const ai=status?.ai_mode||status?.ai||{};
       latestMotor=status?.motor||{};online=!offline;
       const newEpoch=Number.isInteger(ai.manual_visual_epoch)?ai.manual_visual_epoch:null;
       const nextModel=ai.model_id||null;
@@ -143,6 +144,7 @@
       const hz=Number(ai.settings?.update_hz);
       interval=Math.max(500,Number.isFinite(hz)&&hz>0?1000/hz:500);
       if(active&&(!ready||newEpoch!==epoch||nextModel!==modelId))clear("Prediction stopped; enable again explicitly.");
+      if(unified)predict.disabled=!ready||document.body.dataset.v17AIOutputOpen==="true"||document.body.dataset.v17AIActivationPending==="true";
       epoch=newEpoch;modelId=nextModel;
     }};
     async function sample(stamp){
@@ -175,14 +177,14 @@
     }
     predict.addEventListener("click",()=>{
       if(active){clear();return;}
-      if(!ready||!online||frame.dataset.previewMode!=="live"){clear("Wait for the live camera and load an idle AI model before prediction.");return;}
+      if(!ready||!online||frame.dataset.previewMode!=="live"||document.body.dataset.v17AIOutputOpen==="true"||document.body.dataset.v17AIActivationPending==="true"){clear("Wait for the live camera and load an idle AI model before prediction.");return;}
       active=true;const stamp=++generation;lastSeq=0;
       predict.dataset.v17ManualPrediction="pending";predict.setAttribute("aria-pressed","true");
       message("Starting visual prediction…");void sample(stamp);
     });
     for(const event of ["pagehide","blur","pisd:space-stop","pisd:v17-reset-input"])window.addEventListener(event,()=>clear());
     document.addEventListener("visibilitychange",()=>{if(document.hidden)clear();});
-    byId("mdrvStopTop")?.addEventListener("click",()=>clear());
+    byId(manual?"mdrvStopTop":"aiStopAll")?.addEventListener("click",()=>clear());
     const observer=new MutationObserver(()=>{if(frame.dataset.previewMode!=="live")clear();});
     observer.observe(frame,{attributes:true,attributeFilter:["data-preview-mode"]});
     window.addEventListener("pagehide",()=>observer.disconnect());
@@ -208,7 +210,14 @@
     toggle?.after(rawToggle);
     const corridorControls=byId("v17CorridorControls");
     if(toggle)corridorControls.append(toggle);
-    corridorControls.append(rawToggle);
+    if(!unified)corridorControls.append(rawToggle);
+    else {
+      rawToggle.remove();
+      predict.classList.add("v17-corridor-toggle","v17-raw-guide-toggle","v17-predict-button");
+      predict.setAttribute("aria-label","AI prediction only — no motor control");
+      corridorControls.append(predict);
+      corridorControls.append(predict._v17Notice);
+    }
     const rawGuide=document.createElementNS(ns,"svg");
     rawGuide.setAttribute("viewBox","0 0 100 100");rawGuide.setAttribute("preserveAspectRatio","none");
     rawGuide.setAttribute("aria-hidden","true");rawGuide.setAttribute("hidden","");
@@ -220,7 +229,7 @@
     const actual=byId("aiOverlayPathSvg")||overlay.querySelector("svg");
     const paths={surfacePath:byId("aiOverlaySurface"),leftPath:byId("aiOverlayPathWide"),rightPath:byId("aiOverlayPathGuide"),centerPath:byId("aiOverlayPath")};
     const fixed={path_length_scale:1,curve_strength:3.35,opacity:.94,path_width_scale:.34,turn_rate_visual_scale:2.2};
-    let last=null,offline=true,showRaw=true,stopBarrier=false;
+    let last=null,offline=true,showRaw=!unified,stopBarrier=false;
     function renderRawToggle(){
       const state=showRaw?"On":"Off";
       rawToggle.textContent="AI guide: "+state;
@@ -300,7 +309,7 @@
     const buttons = document.createElement("div");
     buttons.className = "v17-capture-actions";
     buttons.append(record,snapshot);
-    if (predict) {
+    if (predict && !unified) {
       predict.classList.add("v17-capture-button","v17-predict-button");
       predict.setAttribute("aria-label","Toggle AI prediction");
       predict.title = "Toggle live visual AI prediction (no motor authority)";
@@ -407,7 +416,7 @@
     },
     status: (state, message) => {
       document.body.dataset.pisdV17Transition = state;
-      nav.setAttribute("aria-busy", String(state === "pending"));
+      nav?.setAttribute("aria-busy", String(state === "pending"));
       // A confirmed transition needs no banner. Pending/unconfirmed STOP
       // remains visible until backend acknowledgement.
       showAuthorityWarning(state === "confirmed" ? "" : message);
@@ -501,7 +510,7 @@
   window.addEventListener("pagehide", abandon);
   document.addEventListener("visibilitychange", () => { if (document.hidden) abandon(); });
   window.addEventListener("blur", abandon);
-  for (const link of [...nav.querySelectorAll("a"), ...header.querySelectorAll("a.pisd-front-link")]) {
+  for (const link of [...(nav?.querySelectorAll("a")||[]), ...header.querySelectorAll("a.pisd-front-link")]) {
     for (const type of ["auxclick", "contextmenu", "dragstart"]) {
       link.addEventListener(type, blockAlternativeNavigation);
     }

@@ -55,6 +55,8 @@
   function renderOperatingReadiness(status = lastReadinessStatus, offline = readinessOffline) {
     readinessOffline = offline;
     lastReadinessStatus = status || lastReadinessStatus;
+    window.PiSDV17ManualPrediction?.observe(status, offline);
+    window.PiSDV17DrivingModes?.observe(status, offline);
     window.PiSDV17ManualThrottle?.observe(status, offline);
     window.PiSDV17CapturePlacement?.observeMotor(status, offline);
     window.PiSDV17AIDualGuide?.observe(status, offline);
@@ -829,6 +831,9 @@
   }
 
   function manualDrivePanelActive() {
+    if(document.body.dataset.v17Unified==="true" &&
+       (lastAIStatus?.drive_output_enabled===true||lastReadinessStatus?.ai_mode?.drive_output_enabled===true||
+        document.body.dataset.v17AIOutputOpen==="true"||document.body.dataset.v17AIActivationPending==="true"||readinessOffline))return false;
     return outputPanelMode === 'manual';
   }
 
@@ -1339,7 +1344,8 @@
       safety.latched !== true && ai.camera_frame_fault_latched !== true && !readinessOffline;
     const manualThrottleMode=ai.settings?.output_mode==="steering_manual_throttle";
     const emulatorOnlyBlocked=manualThrottleMode && (lastReadinessStatus?.runtime_mode!=="emulator" || lastReadinessStatus?.hardware_requested!==false);
-    const safeToStart = idle && readinessAllowsDrive && !emulatorOnlyBlocked;
+    const manualBusy=lastReadinessStatus?.motor?.manual_lease_active===true||manualDriveDragging||manualDriveKeyboardThrottle!==0||manualDriveKeyboardSteering!==0;
+    const safeToStart = idle && readinessAllowsDrive && !emulatorOnlyBlocked && !manualBusy;
     const authorized = driveConfirmationEnabled();
     const canRequest = Boolean(window.PiSDV17DriveAuthority?.canRequest(lastReadinessStatus, readinessOffline));
     const action = idle ? 'drive' : 'stop';
@@ -1360,6 +1366,7 @@
       const reason=unknown?'AI state unverified · Deactivate to confirm STOP':
         !idle?(ai.drive_output_enabled?'AI driving active':'AI preview active'):
         emulatorOnlyBlocked?'Manual throttle: emulator only':
+        manualBusy?'Release manual controls before activating':
         transitionBlocksStart?'Confirm STOP before activating':
         ai.model_ready!==true?'Load a ready AI model':
         !cameraReady?'Waiting for live camera':
@@ -1376,7 +1383,7 @@
     // Keep their nodes for controller compatibility, but do not present a
     // second set of Start/Stop controls in the V17 cockpit.
     if (els.aiStartPreview) {
-      els.aiStartPreview.hidden = !(idle && readinessAllowsDrive);
+      els.aiStartPreview.hidden = document.body.dataset.v17Unified==="true"||!(idle && readinessAllowsDrive);
       els.aiStartPreview.disabled = !(idle && readinessAllowsDrive) || transitionBlocksStart || Boolean(v17AIActionPending);
     }
     if (els.aiStartDrive) { els.aiStartDrive.hidden = true; els.aiStartDrive.disabled = !safeToStart || !authorized; }
@@ -1385,7 +1392,7 @@
     const consent = els.aiEnableMotor?.closest('.ai-shared-drive-controls');
     if (consent) consent.hidden = true;
     if (els.aiManualDrivePad) {
-      const available = authorized || canRequest;
+      const available = (authorized || canRequest)&&manualDrivePanelActive();
       els.aiManualDrivePad.classList.toggle('is-locked', !available);
       els.aiManualDrivePad.setAttribute('aria-disabled', String(!available));
     }
@@ -1579,7 +1586,8 @@
     v17Capture?.begin('snapshot');
     try {
       await api('/api/camera/start', { method: 'POST', body: {} }).catch(() => null);
-      const data = await api('/api/recording/capture', { method: 'POST', body: { label: 'ai_mode_capture', command_source: 'ai_safe_command', ...(v17Capture ? {command_source:'v17_actual_command'} : {}) } });
+      const manualCapture=document.body.dataset.v17Unified==="true"&&lastAIStatus?.drive_output_enabled===false;
+      const data = await api('/api/recording/capture', { method: 'POST', body: { label: manualCapture?'manual_drive_capture':'ai_mode_capture', command_source: 'ai_safe_command', ...(v17Capture ? {command_source:'v17_actual_command'} : {}) } });
       if (data.ok !== true) throw new Error('Recording acknowledgement missing.');
       if (v17Capture && !(data.record?.frame_id && data.record?.relative_file)) throw new Error('Capture file identity missing.');
       renderRecording(data.recording || {});
@@ -1619,8 +1627,9 @@
         log('AI recording stopped.', data.stopped_session || data.recording || {});
       } else {
         await api('/api/camera/start', { method: 'POST', body: {} }).catch(() => null);
-        const fps = clamp(Number(els.aiUpdateHz?.value || 20), 0.2, 30, 20);
-        const data = await api('/api/recording/start', { method: 'POST', body: { label: 'ai_mode', fps, command_source: 'ai_safe_command', ...(v17Capture ? {command_source:'v17_actual_command'} : {}) } });
+        const manualCapture=document.body.dataset.v17Unified==="true"&&lastAIStatus?.drive_output_enabled===false;
+        const fps = manualCapture?clamp(Number(lastReadinessStatus?.settings?.manual_drive?.recording_fps),.2,30,20):clamp(Number(els.aiUpdateHz?.value || 20), 0.2, 30, 20);
+        const data = await api('/api/recording/start', { method: 'POST', body: { label: manualCapture?'manual_drive':'ai_mode', fps, command_source: 'ai_safe_command', ...(v17Capture ? {command_source:'v17_actual_command'} : {}) } });
         if (data.ok !== true) throw new Error('Recording acknowledgement missing.');
         renderRecording(data.recording || {});
         if (v17Capture && v17Capture.phase() !== 'active') throw new Error('Active recording session not confirmed.');
@@ -2009,13 +2018,15 @@
         finally { v17AIActionPending = null; updateV17AIControls(observed()); }
       } else if (action === 'drive' && event.isTrusted) {
         v17AIActionPending = 'start';
+        document.body.dataset.v17AIActivationPending="true";
+        window.PiSDV17ManualPrediction?.stop();
         updateV17AIControls(lastAIStatus);
         try {
           if (!driveConfirmationEnabled() &&
               !await window.PiSDV17DriveAuthority?.request(event,lastReadinessStatus,readinessOffline)) return;
           if (!driveConfirmationEnabled() || document.hidden) return;
           await startAI('drive');
-        } finally { v17AIActionPending = null; await refreshStatus(); updateV17AIControls(observed()); }
+        } finally { v17AIActionPending = null; delete document.body.dataset.v17AIActivationPending; await refreshStatus(); updateV17AIControls(observed()); }
       }
     });
     els.aiSafetyRearm?.addEventListener('click', rearmCameraFault);

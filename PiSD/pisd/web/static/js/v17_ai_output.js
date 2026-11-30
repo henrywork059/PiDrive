@@ -202,8 +202,80 @@
     if(!ready&&eligible&&(desired!==0||sent!==0)){emergency();}
     if(!ready)reset();
     eligible=ready;selected=next;
-    document.body.dataset.v17ManualThrottleSelected=String(selected);
-    pad.hidden=!selected;pad.setAttribute("aria-disabled",String(!eligible));
-    if(old)old.hidden=selected;
+    const unified=document.body.dataset.v17Unified==="true";
+    const active=unified?Boolean(next&&ai.drive_output_enabled===true):selected;
+    document.body.dataset.v17ManualThrottleSelected=String(active);
+    pad.hidden=!active;pad.setAttribute("aria-disabled",String(!eligible));
+    if(old)old.hidden=unified?Boolean(ai.drive_output_enabled===true):selected;
   }};
+})();
+
+/* Unified cockpit mode shortcuts. They select a persisted configuration,
+   never authorize motors or start AI. Same guarded CAS contract as editor. */
+(()=>{
+  "use strict";
+  const dock=document.getElementById("v17DrivingModeDock");if(!dock)return;
+  const buttons=[...dock.querySelectorAll("[data-drive-mode]")],notice=document.getElementById("v17DrivingModeStatus");
+  const open=document.getElementById("v17AIOutputOpen"),stage=document.getElementById("v17CameraStage");
+  let observed=null,offline=true,busy=false,mode=null,uncertain=false;
+  const names={steering_and_throttle:"AI throttle",steering_manual_throttle:"Manual throttle",steering_only:"Fixed throttle"};
+  function message(s,tone="neutral"){if(notice.textContent!==s)notice.textContent=s;notice.dataset.tone=tone;}
+  function render(){
+    const panelOpen=document.body.dataset.v17AIOutputOpen==="true";
+    const ai=observed?.ai_mode||observed?.ai||{};
+    for(const button of buttons){
+      const selected=!uncertain&&button.dataset.driveMode===mode;
+      button.setAttribute("aria-pressed",String(selected));
+      button.disabled=busy||offline||panelOpen||document.body.dataset.v17AIActivationPending==="true"||!names[mode]||ai.running===true||ai.drive_output_enabled===true||observed?.motor?.manual_lease_active!==false;
+    }
+  }
+  async function api(path,body){
+    const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),10000);
+    try{
+      const res=await fetch(path,{method:body===undefined?"GET":"POST",cache:"no-store",signal:abort.signal,
+        headers:body===undefined?{}:{"Content-Type":"application/json","X-PiSD-Settings-Transaction":"1"},
+        body:body===undefined?undefined:JSON.stringify(body)});
+      const data=await res.json();if(!res.ok||data.ok!==true)throw Error(data.message||"Request failed");
+      return data;
+    }finally{clearTimeout(timer);}
+  }
+  window.PiSDV17DrivingModes={observe(status,lost){
+    observed=status;offline=lost;
+    if(!busy){
+      const ai=status?.ai_mode||status?.ai||{},actual=ai.settings?.output_mode;
+      if(!lost&&names[actual]){mode=actual;uncertain=false;}
+      else uncertain=true;
+      if(!uncertain&&notice.dataset.tone!=="error")message(names[mode]);
+      if(uncertain)message("Mode unverified","warning");
+    }
+    render();
+  }};
+  for(const button of buttons)button.addEventListener("click",async event=>{
+    if(!event.isTrusted||button.disabled||busy||button.dataset.driveMode===mode)return;
+    const requested=button.dataset.driveMode;
+    busy=true;document.body.dataset.v17AIOutputOpen="true";stage.inert=true;open.disabled=true;
+    window.PiSDV17ManualPrediction?.stop();render();message("Confirming STOP…");
+    try{
+      if(!await window.PiSDV17Transition.pause())throw Error("STOP not confirmed");
+      const before=await api("/api/settings?layout=v17");
+      if(!before.settings?.ai_mode)throw Error("Settings readback missing");
+      message("Saving mode…");
+      const result=await api("/api/settings/apply",{expected:before.settings,changes:{"ai_mode.output_mode":requested}});
+      const verified=await api("/api/settings?layout=v17");
+      if(JSON.stringify(result.settings)!==JSON.stringify(verified.settings)||verified.settings.ai_mode?.output_mode!==requested)throw Error("Mode readback differs");
+      mode=requested;uncertain=false;message(names[mode]+" selected","good");
+    }catch(e){uncertain=true;message("Mode not confirmed: "+e.message,"error");}
+    finally{
+      // Keep motion inhibited until a fresh status is obtained. A failed
+      // neutral transition remains independently locked by the fence.
+      try{
+        const fresh=await api("/api/ai/status");
+        observed=fresh;offline=false;
+        const actual=fresh.ai?.settings?.output_mode;
+        if(names[actual]){mode=actual;uncertain=false;}
+      }catch(_){offline=true;uncertain=true;}
+      busy=false;stage.inert=false;delete document.body.dataset.v17AIOutputOpen;open.disabled=false;render();
+    }
+  });
+  render();
 })();

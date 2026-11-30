@@ -901,3 +901,25 @@ body.v17-cockpit-page .v17-ai-output-panel {width:min(460px,calc(100vw - 20px))}
 body.v17-cockpit-page .v17-ai-output-panel button:disabled {opacity:.55;cursor:not-allowed}
 body.v17-cockpit-page .v17-output-mode-group button:focus-visible {outline:2px solid var(--v17-shell-teal);outline-offset:2px}
 body.v17-cockpit-page .v17-ai-output-panel #v17AIOutputStatus {min-height:1.3em}
+
+/* Unified cockpit: no page-mode switch, no duplicate prediction control. */
+body.v17-cockpit-page[data-v17-unified="true"] #v17ModeNav {display:none!important}
+body.v17-cockpit-page[data-v17-unified="true"] #v17CorridorControls {top:clamp(8px,1.2vw,16px)}
+body.v17-cockpit-page[data-v17-unified="true"] #v17CorridorControls .v17-manual-prediction-status {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);}
+body.v17-cockpit-page .v17-driving-mode-dock {position:absolute;z-index:14;left:50%;bottom:calc(12px + env(safe-area-inset-bottom));transform:translateX(-50%);display:grid;grid-template-columns:repeat(3,48px);justify-content:center;gap:6px;padding:7px;background:var(--v17-shell-bg,#17191d);border:1px solid var(--vd-line,#414b55);border-radius:12px}
+body.v17-cockpit-page .v17-driving-mode-button {width:48px;height:48px;display:grid;place-items:center;border-radius:9px;border:1px solid var(--vd-line,#414b55);background:var(--vd-soft,#292f39);color:var(--v17-shell-text,#edf1f7);padding:6px;cursor:pointer;transition:background-color 180ms,border-color 180ms,color 180ms}
+body.v17-cockpit-page .v17-driving-mode-button svg {width:30px;height:30px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+body.v17-cockpit-page .v17-driving-mode-button[aria-pressed="true"] {border-color:var(--v17-shell-teal,#57ffed);color:var(--v17-shell-teal,#57ffed);background:var(--v17-control-teal-bg,#203a38)}
+body.v17-cockpit-page .v17-driving-mode-button:disabled {opacity:.6;cursor:not-allowed}
+body.v17-cockpit-page .v17-driving-mode-button:focus-visible {outline:2px solid var(--v17-shell-teal);outline-offset:2px}
+body.v17-cockpit-page #v17DrivingModeStatus {grid-column:1/-1;font-size:.68rem;text-align:center;line-height:1.25;color:var(--v17-shell-muted,#aab3bf);max-width:156px;overflow-wrap:anywhere}
+body.v17-cockpit-page #v17DrivingModeStatus[data-tone="error"] {color:#ff8c93}
+body.v17-cockpit-page #v17DrivingModeStatus[data-tone="warning"] {color:#ffbd57}
+body.v17-cockpit-page[data-v17-unified="true"] #v17JoystickDock {bottom:calc(12px + env(safe-area-inset-bottom))}
+@media(max-width:620px){
+  body.v17-cockpit-page .v17-driving-mode-dock {bottom:calc(154px + env(safe-area-inset-bottom));grid-template-columns:repeat(3,44px);padding:5px}
+  body.v17-cockpit-page .v17-driving-mode-button {width:44px;height:44px}
+}
+@media(max-height:480px) and (min-width:621px){body.v17-cockpit-page .v17-driving-mode-dock{bottom:6px}}
+@media(prefers-reduced-motion:reduce){body.v17-cockpit-page .v17-driving-mode-button{transition:none}}
+@media(forced-colors:active){body.v17-cockpit-page .v17-driving-mode-button[aria-pressed="true"]{outline:2px solid Highlight}}

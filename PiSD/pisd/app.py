@@ -318,7 +318,8 @@ def create_app(
             return "Unknown driving mode.", 400
         return render_template(
             "v17_cockpit.html",
-            v17_mode=mode,
+            v17_mode="ai",  # Unified cockpit; both historical query values remain valid.
+            v17_unified=True,
             initial_status=build_status(),
         )
 
