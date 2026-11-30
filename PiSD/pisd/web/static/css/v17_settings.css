@@ -347,3 +347,50 @@ body.v17-settings-page #v17PhysicalTabs button:focus-visible {outline-offset:-3p
 body.v17-settings-page .v17-calibration-preview {align-self:start}
 @media(max-height:559px){body.v17-settings-page #v17PhysicalDiagram{--v17-diagram-height:clamp(88px,20dvh,120px)}}
 @media(max-width:520px){body.v17-settings-page .v17-grid-legend{gap:4px 8px}body.v17-settings-page .v17-calibration-actions{gap:4px}}
+
+/* V17 shared category workspace: compact groups, explicit service state,
+   and one visual language without changing backend field ownership. */
+body.v17-settings-page .v17-settings-content > [data-settings-category]:not([data-settings-category="Overlays"]) {
+  display:grid;gap:10px;padding:0!important;background:transparent!important;border:0!important;
+}
+body.v17-settings-page .v17-setting-group,body.v17-settings-page .v17-service-panel {
+  min-width:0;padding:12px;border:1px solid var(--st-border);background:var(--st-surface);border-radius:12px;
+}
+body.v17-settings-page .v17-setting-group summary,body.v17-settings-page #v17ResponseDetails summary {
+  cursor:pointer;min-height:36px;font-weight:700;font-size:.88rem;padding:6px 2px;
+}
+body.v17-settings-page .v17-group-dirty {float:right;font-size:.73rem;color:var(--st-accent);font-weight:500}
+body.v17-settings-page .v17-setting-rows {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:4px 16px}
+body.v17-settings-page .v17-setting-row {display:grid;grid-template-columns:minmax(0,1fr) minmax(105px,42%);gap:8px;align-items:center;padding:4px 8px;min-width:0;border-radius:6px}
+body.v17-settings-page .v17-setting-row label {font-size:.82rem;color:var(--st-text);overflow-wrap:anywhere}
+body.v17-settings-page .v17-setting-row :is(input:not([type="checkbox"]),select) {
+  background:var(--st-bg)!important;color:var(--st-text)!important;border:1px solid var(--st-border)!important;
+  border-radius:7px!important;width:100%;min-width:0;padding:6px 8px!important;font-size:.82rem;
+}
+body.v17-settings-page .v17-setting-row input[type="number"] {font-variant-numeric:tabular-nums;text-align:right}
+body.v17-settings-page .v17-setting-row[data-setting-kind="bool"] input {justify-self:end}
+body.v17-settings-page .v17-setting-row[data-changed="true"] {box-shadow:inset 2px 0 0 var(--st-accent)}
+body.v17-settings-page .v17-setting-row[data-invalid="true"] :is(input,select) {border-color:var(--v17-settings-error)!important}
+body.v17-settings-page .v17-service-panel h3 {font-size:.92rem;margin:0 0 8px}
+body.v17-settings-page .v17-service-note {color:var(--st-muted);font-size:.8rem;line-height:1.45;margin:8px 0}
+body.v17-settings-page .v17-service-actions label {display:grid;gap:4px;flex:1 1 180px;min-width:0;font-size:.8rem;color:var(--st-muted)}
+body.v17-settings-page .v17-service-actions .v17-wide-field {flex:1 0 100%}
+body.v17-settings-page .v17-service-actions :is(select,input) {max-width:100%;min-width:0;width:100%}
+body.v17-settings-page .v17-service-actions a {display:inline-flex;align-items:center;padding:8px 12px;min-height:44px;border:1px solid var(--st-border);border-radius:8px;color:var(--st-text)}
+body.v17-settings-page .v17-service-actions .v17-destructive {color:var(--v17-settings-error)!important;border-color:var(--v17-settings-error)!important}
+body.v17-settings-page .v17-service-summary {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));gap:6px;margin:10px 0 0}
+body.v17-settings-page .v17-service-summary div {background:var(--st-surface-2);border-radius:7px;padding:8px;min-width:0}
+body.v17-settings-page .v17-service-summary dt {font-size:.71rem;color:var(--st-muted)}
+body.v17-settings-page .v17-service-summary dd {margin:4px 0 0;font-size:.82rem;font-weight:650;overflow-wrap:anywhere}
+body.v17-settings-page #v17FilesPanel {background:var(--st-surface)!important;box-shadow:none!important;border-radius:12px!important}
+body.v17-settings-page #v17ResponseSource {font-size:.72rem;color:var(--st-muted);font-weight:400;overflow-wrap:anywhere}
+body.v17-settings-page .v17-settings-categories button {position:relative}
+body.v17-settings-page .v17-category-dirty {position:absolute;right:2px;top:2px;min-width:13px;padding:1px 3px;border-radius:7px;background:var(--st-accent);color:var(--v17-settings-on);font-size:9px;line-height:1.1;font-weight:750}
+body.v17-settings-page .v17-settings-categories[data-expanded="true"] .v17-category-dirty {position:static;margin-left:auto}
+body.v17-settings-page .v17-settings-categories[data-expanded="true"] button {padding-right:8px!important}
+body.v17-settings-page #v17SaveHome {position:sticky;top:calc(var(--v17-settings-header-height,58px) + 4px);z-index:15}
+@media(max-width:520px){
+  body.v17-settings-page .v17-setting-group,body.v17-settings-page .v17-service-panel {padding:8px}
+  body.v17-settings-page .v17-setting-row {grid-template-columns:minmax(0,1fr) minmax(75px,42%);padding:3px 4px;gap:5px}
+  body.v17-settings-page #v17SaveHome {position:static}
+}
