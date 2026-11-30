@@ -282,7 +282,17 @@ def capture_v17_shell(browser, runtime, origin, output, revision, outer_page):
             classic_ids = {}
             for mode, route in (("manual","/manual-drive"),("ai","/ai-mode")):
                 page.goto(origin+route,wait_until="domcontentloaded")
-                classic_ids[mode] = page.locator("[id]").evaluate_all("(els)=>els.map(e=>e.id)")
+                # Only the retired overlay meter IDs may differ from Classic.
+                removed_overlay_ids = {
+                    "manual": ["mdrvOverlayThrottleFill","mdrvOverlayThrottleValue","mdrvOverlaySteeringFill","mdrvOverlaySteeringValue","mdrvOverlayLeftValue","mdrvOverlayRightValue"],
+                    "ai": ["aiOverlayThrottleFill","aiOverlayThrottleValue","aiOverlaySteeringFill","aiOverlaySteeringValue","aiOverlayRawSteering","aiOverlayRawThrottle","aiOverlayLeftValue","aiOverlayRightValue"],
+                }
+                for meter_id in removed_overlay_ids[mode]:
+                    expect(page.locator("#"+meter_id)).to_have_count(1)
+                expect(page.locator(".mdrv-overlay-meter")).to_have_count(2)
+                expect(page.locator(".mdrv-overlay-wheel-row")).to_have_count(1)
+                classic_ids[mode] = [element_id for element_id in page.locator("[id]").evaluate_all("(els)=>els.map(e=>e.id)")
+                                     if element_id not in removed_overlay_ids[mode]]
                 assert page.locator("body").get_attribute("data-pisd-v17") is None
             for mode, frame, arm, live, stop in (
                 ("manual","#mdrvPreviewFrame","#mdrvArm","#mdrvLiveCamera","#mdrvStopTop"),
@@ -312,6 +322,11 @@ def capture_v17_shell(browser, runtime, origin, output, revision, outer_page):
                     actual=Counter(ids)-Counter(shell_ids)
                     assert expected==actual, {"missing":list((expected-actual).elements()),"unexpected":list((actual-expected).elements())}
                     assert page.locator("#mdrvPreviewFrame,#aiPreviewFrame").count()==1
+                    for meter_id in removed_overlay_ids[mode]:
+                        expect(page.locator("#"+meter_id)).to_have_count(0)
+                    expect(page.locator(".mdrv-overlay-meter,.mdrv-overlay-wheel-row")).to_have_count(0)
+                    expect(page.locator(".v17-capture-readout")).to_have_count(1)
+                    expect(page.locator(".v17-capture-readout strong")).to_have_count(2)
                     scripts=page.locator("script[src]").evaluate_all("(els)=>els.map(e=>new URL(e.src).pathname)")
                     assert sum(s.endswith("/manual_drive.js") or s.endswith("/ai_mode.js") for s in scripts)==1, scripts
                     assert sum(s.endswith("/global_space_stop.js") for s in scripts)==1, scripts
