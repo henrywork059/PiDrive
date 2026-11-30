@@ -130,3 +130,5 @@ Continue PiDrive [workstream] from exact HEAD [SHA] on [branch/PR]. Verify live 
 - Owner selected Graphite color/state refinement and expressive animation. Shared V17-only CSS, actual pending state attributes for capture and AI predict-once, fixed targets and immediate STOP/joystick. No merge, version allocation or promotion. Source-only; browser/contrast/focus/motion/accessibility qualification remains unverified.
 
 - Owner requested removal of routine capture textbox below S/T. V17 successful capture notices visually hidden, failure notices retained; no recording or control behavior change. Browser verification outstanding.
+
+- Owner capture feedback: fix CSS token specificity, neutral idle record / red confirmed recording, actual saved snapshot triggers 500ms teal checkmark pop and ring in both modes. No optimistic success, Classic unchanged. Source-only; browser and recording qualification outstanding. No merge/version change.

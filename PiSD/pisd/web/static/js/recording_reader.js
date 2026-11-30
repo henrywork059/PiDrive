@@ -119,7 +119,15 @@
     // Backend monotonic elapsed_seconds is authoritative. Between existing
     // status reads, interpolate briefly with the browser monotonic clock.
     // A hung/offline read must not leave a red recording timer advancing.
-    let sample = null, clockTimer = null;
+    let sample = null, clockTimer = null, snapshotTimer = null;
+    function clearSnapshotSuccess() {
+      if (snapshotTimer !== null) clearTimeout(snapshotTimer);
+      snapshotTimer = null;
+      if (snapshot) {
+        delete snapshot.dataset.v17SnapshotSuccess;
+        if (snapshot.getAttribute('aria-label') === 'Snapshot saved') snapshot.setAttribute('aria-label','Capture snapshot');
+      }
+    }
     const freshnessMs = 4200;
     function clearClock() {
       if (clockTimer !== null) clearTimeout(clockTimer);
@@ -160,13 +168,13 @@
       if (snapshot) {
         snapshot.disabled = !v.canSnapshot;
         snapshot.setAttribute('aria-busy', String(v.pendingAction === 'snapshot'));
-        snapshot.setAttribute('aria-label','Capture snapshot');
+        snapshot.setAttribute('aria-label', snapshot.dataset.v17SnapshotSuccess === 'true' ? 'Snapshot saved' : 'Capture snapshot');
         snapshot.title = 'Capture snapshot';
       }
     }
-    window.addEventListener('pagehide', () => { clearClock(); sample = null; state.unverified(); render(); });
+    window.addEventListener('pagehide', () => { clearSnapshotSuccess(); clearClock(); sample = null; state.unverified(); render(); });
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden) { clearClock(); sample = null; state.unverified(); render(); }
+      if (document.hidden) { clearSnapshotSuccess(); clearClock(); sample = null; state.unverified(); render(); }
     });
     render();
     return {...state,
@@ -180,7 +188,19 @@
         render();
       },
       unverified() { sample = null; state.unverified(); render(); },
-      begin(action) { const ok = state.begin(action); render(); return ok; },
+      begin(action) {
+        const ok = state.begin(action);
+        if (ok && action === 'snapshot') clearSnapshotSuccess();
+        render();
+        return ok;
+      },
+      snapshotSaved() {
+        if (!snapshot || document.hidden || state.view().pendingAction !== 'snapshot') return;
+        clearSnapshotSuccess();
+        snapshot.dataset.v17SnapshotSuccess = 'true';
+        snapshot.setAttribute('aria-label','Snapshot saved');
+        snapshotTimer = setTimeout(clearSnapshotSuccess, 500);
+      },
       finish() { state.finish(); render(); }};
   }
   root.PiSDRecordingReader = {createReader, describeRecording, retainConfirmedRecording, createRecordingGate, createCaptureState, createV17CaptureHUD};

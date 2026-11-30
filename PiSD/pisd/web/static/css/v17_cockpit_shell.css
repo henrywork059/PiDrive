@@ -655,11 +655,15 @@ body.v17-cockpit-page .v17-capture-indicator[hidden] { display: none !important;
     --v17-control-amber-bg: #fff0d3;
     --v17-control-red-bg: #fbe1e5;
   }
-  body.v17-cockpit-page :is(#v17CameraStage, .v17-topbar) :is(.v17-capture-button, .v17-corridor-toggle, .v17-settings-link, .v17-mode-nav a, #v17AIPrimaryAction, #aiStartPreview, #aiSafetyRearm) {
+  /* Defaults inherit from the container, so individual state selectors
+     can override tokens without competing with a higher-specificity reset. */
+  body.v17-cockpit-page :is(#v17CameraStage, .v17-topbar) {
     --control-ink: var(--v17-shell-text);
     --control-bg: var(--v17-control-surface);
     --control-border: var(--v17-control-line);
     --control-accent: var(--v17-control-teal);
+  }
+  body.v17-cockpit-page :is(#v17CameraStage, .v17-topbar) :is(.v17-capture-button, .v17-corridor-toggle, .v17-settings-link, .v17-mode-nav a, #v17AIPrimaryAction, #aiStartPreview, #aiSafetyRearm) {
     color: var(--control-ink) !important;
     background: var(--control-bg) !important;
     border-color: var(--control-border) !important;
@@ -676,7 +680,6 @@ body.v17-cockpit-page .v17-capture-indicator[hidden] { display: none !important;
     --control-accent: var(--v17-control-amber);
   }
   body.v17-cockpit-page #v17CameraStage .v17-record-button {
-    --control-ink: var(--v17-control-red);
     --control-accent: var(--v17-control-red);
   }
   body.v17-cockpit-page #v17CameraStage :is(.v17-command-guide-toggle[aria-pressed="true"],#v17AIPrimaryAction[data-action="drive"]) {
@@ -783,4 +786,43 @@ body.v17-cockpit-page .v17-capture-indicator[hidden] { display: none !important;
   body.v17-cockpit-page #v17CameraStage :is(.v17-capture-button,.v17-corridor-toggle)::before {
     transform: translate(-50%,-50%) !important;
   }
+}
+
+/* A confirmed snapshot receives a single 500ms acknowledgement.
+   It never fires on a click alone, a failed save, or a status poll. */
+body.v17-cockpit-page #v17CameraStage .v17-snapshot-button[data-v17-snapshot-success="true"] {
+  --v17-capture-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12 4 4L19 6'/%3E%3C/svg%3E");
+}
+@media (forced-colors: none) {
+  body.v17-cockpit-page #v17CameraStage .v17-snapshot-button[data-v17-snapshot-success="true"] {
+    color: var(--v17-control-teal) !important;
+    background: var(--v17-control-teal-bg) !important;
+    border-color: var(--v17-control-teal) !important;
+    transition: none !important;
+  }
+  body.v17-cockpit-page #v17CameraStage .v17-snapshot-button[data-v17-snapshot-success="true"]::before {
+    animation: v17-snapshot-pop 500ms cubic-bezier(.2,.7,.2,1) both;
+  }
+  body.v17-cockpit-page #v17CameraStage .v17-snapshot-button[data-v17-snapshot-success="true"]::after {
+    content: "";
+    position: absolute;
+    inset: 1px;
+    border: 2px solid var(--v17-control-teal);
+    border-radius: 50%;
+    pointer-events: none;
+    animation: v17-snapshot-wave 500ms ease-out both;
+  }
+}
+@keyframes v17-snapshot-pop {
+  0% { transform: translate(-50%,-50%) scale(.65); }
+  38% { transform: translate(-50%,-50%) scale(1.35); }
+  68% { transform: translate(-50%,-50%) scale(.92); }
+  100% { transform: translate(-50%,-50%) scale(1); }
+}
+@keyframes v17-snapshot-wave {
+  0% { transform: scale(.75); opacity: 1; }
+  100% { transform: scale(1.32); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  body.v17-cockpit-page #v17CameraStage .v17-snapshot-button[data-v17-snapshot-success="true"]::after { display: none; }
 }

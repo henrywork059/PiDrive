@@ -50,3 +50,7 @@ Unify visible V17 control colors across Manual/AI, neutral inactive controls, te
 ### Owner refinement: remove routine capture textbox
 
 Visually hide successful snapshot and recording acknowledgements in the V17 capture dock in both modes, retaining the existing accessible status text and diagnostic details. Error notices remain visible; S/T readouts, recording timer, capture controls and stored files unchanged. CSS-only; no browser tests executed.
+
+### Owner refinement: recording color and snapshot success feedback
+
+Correct the overly specific base control token reset by moving defaults to the stage/header containers; state-specific tokens now override inherited defaults. Idle recording icon uses neutral ink; confirmed active uses red square and red tint, with existing pending/unknown/disabled handling retained. Both real snapshot success branches trigger one 500ms teal checkmark pop and outward ring only after existing HTTP/payload and saved-file identity checks. No success effect on failed requests; reduced motion retains the static confirmation, and accessible success text remains. Existing fixed hit areas, recording timer, file persistence and motor safety unchanged. Source-only; no browser or regression tests run.

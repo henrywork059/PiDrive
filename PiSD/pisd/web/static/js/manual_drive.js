@@ -1444,6 +1444,7 @@
         renderRecording(payload.recording);
         const file = record.relative_file || record.file || '';
         showCaptureNotice(`Frame captured: ${record.frame_id || 'saved'} ${file ? '(' + shortPath(file) + ')' : ''}`, payload.code);
+        v17Capture?.snapshotSaved();
       } else {
         const code = !payload?.code || isOk(payload.code) ? 'PISD-REC-002' : payload.code;
         showCaptureNotice(`Capture failed: ${code}`, code);

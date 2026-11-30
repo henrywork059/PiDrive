@@ -1572,6 +1572,7 @@
       }
       const frame = data.record?.frame_id;
       showRecordingNotice(typeof frame === 'string' && frame ? 'Snapshot saved: ' + frame : 'Snapshot saved.');
+      v17Capture?.snapshotSaved();
       log('AI snapshot saved. Live stream kept running when already active.', data.record || data.recording || {});
       await refreshAIRecordingFiles();
     } catch (err) {
