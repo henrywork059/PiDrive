@@ -259,3 +259,7 @@ From 6b4df97, fix the two Motor tuning accessible-name selectors against live te
 ### 2026-12-01 — Physical calibration probe reconciliation
 
 Base e88232f; main 1925cf43; PR #140. Reconcile M06 browser expectations with actual sole calibration renderer, compact reference, reverse/clipping and draft/save controls. Retain 6 cases, 11 pairs, numerical rays, mobile STOP, replay and settings roundtrip; add 3 stationary sensitivity checks. Source-only, not run. M05 historical legacy obligations and M01 matched measurement reconciliation remain open; no changed thresholds, version, merge or stable promotion.
+
+### 2026-12-01 — Model library prediction journey
+
+From 6d3350c5; observed predecessor e88232f AI/replay 46470575195 failed on retired Settings prediction control after earlier migrated scenarios progressed. Preserve real upload/load/predict/delete sequence via supported cockpit and guarded Settings navigation. Source-only change, full exact CI/artifacts unverified; main 1925cf43 unchanged, PR #140 open. No release or version change.
