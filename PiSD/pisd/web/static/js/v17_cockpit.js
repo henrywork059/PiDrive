@@ -365,15 +365,26 @@
   feedback.setAttribute("role", "status");
   feedback.setAttribute("aria-live", "polite");
   feedback.hidden = true;
-  feedback.style.flexBasis = "100%";
-  nav.append(feedback);
+  // Keep the mode selector free of status lines. Surface exceptional
+  // feedback alongside existing readiness, not beneath Manual/AI.
+  feedback.className = "v17-authority-warning";
+  readiness.append(feedback);
+  function showAuthorityWarning(message) {
+    feedback.textContent = message || "";
+    feedback.hidden = !message;
+  }
+  const routineAuthorityMessages = new Set([
+    "Authority released; fresh acknowledgement required.",
+    "Authority released; verify backend motor state.",
+    "Space STOP confirmed; fresh acknowledgement required."
+  ]);
   const transition = window.PiSDV17TransitionFactory.create({
     fetchImpl: (...args) => window.fetch(...args),
     fenced: true,
     onAuthorityLost: message => {
       if (arm) { arm.checked = false; arm.disabled = false; }
       window.dispatchEvent(new Event("pisd:v17-reset-input"));
-      feedback.hidden = false; feedback.textContent = message;
+      if (!routineAuthorityMessages.has(message)) showAuthorityWarning(message);
     },
     disarm: () => {
       if (arm) { arm.checked = false; arm.disabled = true; }
@@ -383,8 +394,9 @@
     status: (state, message) => {
       document.body.dataset.pisdV17Transition = state;
       nav.setAttribute("aria-busy", String(state === "pending"));
-      feedback.hidden = false;
-      feedback.textContent = message;
+      // A confirmed transition needs no banner. Pending/unconfirmed STOP
+      // remains visible until backend acknowledgement.
+      showAuthorityWarning(state === "confirmed" ? "" : message);
     },
     navigate: url => window.location.assign(url),
   });
@@ -395,8 +407,7 @@
   function blockAlternativeNavigation(event) {
     if (isUnmodifiedPrimaryClick(event)) return false;
     event.preventDefault();
-    feedback.hidden = false;
-    feedback.textContent = guardedNavigationMessage;
+    showAuthorityWarning(guardedNavigationMessage);
     return true;
   }
   // Automatic neutral readiness is not authority. Only trusted, deliberate
@@ -432,10 +443,7 @@
         if (["locked","pending","failed"].includes(document.body.dataset.pisdV17Transition)) return false;
         arm.disabled = false;
         arm.checked = granted;
-        // Normal authority acknowledgement is internal; only refusal needs
-        // a visible message beneath the mode selector.
-        feedback.hidden = granted;
-        feedback.textContent = granted ? "" : "Authority refused; check readiness or STOP before retrying.";
+        showAuthorityWarning(granted ? "" : "Authority refused; check readiness or STOP before retrying.");
         if (granted) arm.dispatchEvent(new Event("change",{bubbles:true}));
         return granted;
       } finally {
@@ -450,7 +458,7 @@
     transition.clearAuthority();
     if (arm) arm.checked = false;
     window.dispatchEvent(new Event("pisd:v17-reset-input"));
-    feedback.hidden = false; feedback.textContent = "STOP requested; confirm backend status.";
+    showAuthorityWarning("STOP requested; confirm backend status.");
   });
   window.addEventListener("pagehide", () => transition.abandon());
   document.addEventListener("visibilitychange", () => { if (document.hidden) transition.abandon(); });

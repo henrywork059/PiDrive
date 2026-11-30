@@ -112,3 +112,5 @@ Continue PiDrive [workstream] from exact HEAD [SHA] on [branch/PR]. Verify live 
 - Owner requested no tests/checking for this edit. Existing checkbox-driven browser probes need adaptation and complete safety regression qualification before merge. D04 PARTIAL/UNVERIFIED, no design/owner/physical/release acceptance. See `PiSD/PATCH_NOTES/V17_ACTION_AUTHORIZATION_OWNER_CORRECTION.md`.
 
 - Follow-up owner refinement: suppress the successful authority acknowledgement line under the mode selector only; retain refusal and safety/transition feedback. Code-only, untested; no promotion or merge.
+
+- Follow-up UI refinement: routine release/confirmation messages suppressed; exceptional authority and STOP uncertainty feedback moved from the mode selector to the readiness header. Code-only, untested; existing browser status-location assertions need adaptation. No merge or promotion.

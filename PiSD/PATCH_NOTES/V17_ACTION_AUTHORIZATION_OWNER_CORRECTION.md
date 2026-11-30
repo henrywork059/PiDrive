@@ -14,3 +14,7 @@ Code-only, untested and unqualified. Existing browser tests that interact with t
 ### Owner UI refinement
 
 Remove the successful authority acknowledgement line beneath Manual/AI. Preserve refusal, STOP, transition, and authority-loss feedback; the existing fresh-input requirement and backend authority logic are unchanged. Code-only; not tested.
+
+### Owner refinement: remove routine mode-selector messages
+
+Remove the status node from the mode selector. Suppress routine release, confirmed STOP and confirmed transition messages; keep actual refusal, lost/unknown feedback and pending/unconfirmed STOP visible in the existing readiness header. No changes to authority, input reset, STOP, lease or recovery logic. Code-only; not tested. Existing browser assertions targeting the former navigation status location need adaptation.

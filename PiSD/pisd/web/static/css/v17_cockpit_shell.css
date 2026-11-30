@@ -576,3 +576,11 @@ body.v17-cockpit-page #v17CameraActions:not([hidden]) {
 body.v17-cockpit-page #v17CameraActions[hidden] { display: none !important; }
 
 body.v17-cockpit-page .v17-capture-status:empty { display: none !important; }
+
+/* Exceptional authority feedback belongs in the readiness header, never the mode nav. */
+body.v17-cockpit-page .v17-authority-warning {
+  display: block;
+  color: var(--v17-shell-text);
+  overflow-wrap: anywhere;
+}
+body.v17-cockpit-page .v17-authority-warning[hidden] { display: none !important; }
