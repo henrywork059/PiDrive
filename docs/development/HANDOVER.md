@@ -97,3 +97,13 @@ Continue PiDrive [workstream] from exact HEAD [SHA] on [branch/PR]. Verify live 
 - DC5 exact-head PASS: browser acceptance 46331818309, browser diagnostics 46331818322, AI/replay 46331818306, Windows Qt 46331818304, hardware-free regression 46331818316. RC06–08 46331818338 SKIPPED; performance qualification was not triggered for this DC5 candidate. Artifact 15338547174, SHA-256 `150aa4eb36f6626bce3fa8426a2474cd7f45a35aa3ddc9899589f55bf27417e7`, independently inspected: manifest/index bind to exact head with hardware disabled; 9 reports, 54 PNGs, and 4 ZIPs matched indexed hashes; PNG formats/dimensions and ZIP CRC/member lists verified; D01–D10 retained, D05 PARTIAL. The index organizes evidence but does not interpret pixels or establish design acceptance.
 - Local DC5 code-candidate checks: focused tests 9/9 PASS, Python compilation PASS, diff check PASS. Full local browser execution was unavailable because pinned Playwright was absent; exact combined-source GitHub CI above passed.
 - No physical tests, stable promotion, release, deployment, or owner acceptance. Next authorized work must address remaining D05/D06 evidence and owner design/functional acceptance; do not infer acceptance from the index or green scoped CI.
+
+## 7. Required completion addendum for new milestones (2026-11-29)
+
+Use [Functional completion](FUNCTIONAL_COMPLETION.md) for status semantics. Add this requirement-level table (replaces ambiguous complete/partial shorthand for new records, not historical records):
+
+| Original ID / owner source | Observable workflow and result | Implemented | Integrated | Software | Design/UX | Owner | Physical/release | Evidence / blocker |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| | | | | | | | | |
+
+Report separate counts with original denominator and unresolved IDs; justify N/A. Include actual before/after visual comparison and remaining requirements, source/tested SHA vs documentation HEAD, pending CI and independent useful work performed while it ran, and next substantial authorized batch. State whether further milestones are already authorized and whether a real blocker requires a decision. Do not infer owner acceptance, merge, promotion or deployment. Keep a single canonical progress tracker and link evidence rather than duplicate inconsistent status snapshots.
