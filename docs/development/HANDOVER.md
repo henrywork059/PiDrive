@@ -120,3 +120,5 @@ Continue PiDrive [workstream] from exact HEAD [SHA] on [branch/PR]. Verify live 
 - UI-only corridor icon refinement: center both glyphs; amber AI prediction guide uses a microchip symbol. Existing toggle semantics and safety unchanged. Untested; visual acceptance remains open.
 
 - UI follow-up: prediction action uses a centered microchip; common capture-action glyphs centered. No behavior change or visual qualification.
+
+- Owner selected PCB brain A1 for both AI guide and prediction action icons. Both CSS masks updated; centering and existing behavior preserved. Code-only; no visual acceptance, test execution, merge or version change.

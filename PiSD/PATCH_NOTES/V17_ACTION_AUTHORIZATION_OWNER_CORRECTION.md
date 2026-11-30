@@ -30,3 +30,7 @@ Center both corridor button glyphs using absolute 50%/50% positioning relative t
 ### Owner refinement: prediction action icon
 
 Replace the separate prediction action's asterisk with the same microchip glyph as the AI guide visibility control. Center the shared V17 capture-action pseudo-elements (record, snapshot and prediction) relative to their buttons; preserve their existing sizes, colors, accessibility fallback and handlers. CSS-only, untested.
+
+### Owner-selected PCB brain A1
+
+Replace both microchip masks with the selected A1 angular PCB brain outline, symmetric circuit traces and four outlined terminal nodes. Trace ends meet the nodes without filling their hollow centers. Preserve existing centering, sizes, active colors, accessibility fallback and functionality. CSS-only; no browser or regression tests run.
