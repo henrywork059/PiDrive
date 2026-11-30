@@ -51,13 +51,12 @@
         </div>
       </div>
       <div class="mdrv-row mdrv-compact-actions mdrv-preview-top-actions" aria-label="Manual preview actions">
-        <button id="mdrvLiveCamera" class="mdrv-button mdrv-primary mdrv-live-action" title="Start camera service and switch the preview image to MJPEG live stream.">Start live</button>
         <button id="mdrvCaptureFrame" class="mdrv-button mdrv-primary mdrv-snapshot-action" aria-describedby="mdrvCaptureNotice">Snapshot</button>
         <button id="mdrvRecordToggle" class="mdrv-button" aria-describedby="mdrvRecordingIndicator mdrvCaptureNotice">Record</button>
       </div>
       <div class="mdrv-recording-details" aria-label="Confirmed recording details"><span id="mdrvRecordingSession">Session: unknown</span></div>
       <div id="mdrvPreviewFrame" class="mdrv-preview-frame mdrv-overlay-enabled" data-preview-mode="idle" data-preview-state="idle">
-        <img id="mdrvPreview" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1280 720'%3E%3Crect width='1280' height='720' fill='%23020617'/%3E%3Ctext x='640' y='340' fill='%2394a3b8' font-family='Arial,sans-serif' font-size='42' text-anchor='middle'%3EPreview idle%3C/text%3E%3Ctext x='640' y='398' fill='%2364748b' font-family='Arial,sans-serif' font-size='26' text-anchor='middle'%3EPress Start live%3C/text%3E%3C/svg%3E" alt="PiSD live camera preview" data-preview-mode="idle">
+        <img id="mdrvPreview" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1280 720'%3E%3Crect width='1280' height='720' fill='%23020617'/%3E%3Ctext x='640' y='340' fill='%2394a3b8' font-family='Arial,sans-serif' font-size='42' text-anchor='middle'%3EPreview idle%3C/text%3E%3Ctext x='640' y='398' fill='%2364748b' font-family='Arial,sans-serif' font-size='26' text-anchor='middle'%3EConnecting camera%3C/text%3E%3C/svg%3E" alt="PiSD live camera preview" data-preview-mode="idle">
         <div id="mdrvDriveOverlay" class="mdrv-drive-overlay" aria-live="off">
           <div class="mdrv-overlay-hud mdrv-overlay-hud-top">
             <span>Road guide</span>
@@ -90,7 +89,7 @@
           </div>
         </div>
       </div>
-      <p id="mdrvCaptureNotice" class="mdrv-capture-notice" role="status" aria-live="polite">Camera idle. Start live before recording or taking a snapshot.</p>
+      <p id="mdrvCaptureNotice" class="mdrv-capture-notice" role="status" aria-live="polite"></p>
     </section>
 
     <section class="mdrv-panel mdrv-drive-panel" id="manualDrivePadPanel" data-panel-role="drive" data-panel-h-weight="1" data-panel-v-weight="2">

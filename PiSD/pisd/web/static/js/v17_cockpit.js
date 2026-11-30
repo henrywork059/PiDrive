@@ -26,8 +26,47 @@
   readiness.setAttribute("aria-live", "polite");
   readiness.append(reason);
   header.querySelector(".v17-ready-slot")?.append(readiness);
-  const live = byId(manual ? "mdrvLiveCamera" : "aiLive");
-  if (live) byId("v17CameraActions").append(live);
+  // One camera-only startup per cockpit document. A warm mode switch
+  // reuses the confirmed running service; a failed start never loops or arms.
+  const cameraNotice = byId("v17CameraActions");
+  cameraNotice.setAttribute("role", "status");
+  cameraNotice.setAttribute("aria-live", "polite");
+  function cameraMessage(message, state) {
+    cameraNotice.textContent = message;
+    cameraNotice.dataset.state = state;
+    cameraNotice.hidden = !message;
+  }
+  let cameraStarted = false;
+  window.PiSDV17CameraPreview = {
+    async start(camera, requestStart, attach) {
+      if (cameraStarted) return;
+      cameraStarted = true;
+      cameraMessage("Connecting camera…", "pending");
+      try {
+        if (camera?.running !== true) {
+          const result = await requestStart();
+          if (result?.ok !== true || result?.camera?.running !== true)
+            throw new Error("Camera startup not confirmed");
+        }
+        // Acknowledged service is not a decoded frame. Existing readiness
+        // and stream error handling still report actual camera health.
+        attach();
+        cameraMessage("", "attached");
+      } catch (_) {
+        cameraMessage("Camera unavailable. Check Camera settings and reload to retry.", "error");
+      }
+    }
+  };
+  image.addEventListener("error", () => {
+    if (frame.dataset.previewMode === "live" && !document.hidden)
+      cameraMessage("Camera stream unavailable. Check Camera settings and reload to retry.", "error");
+  });
+  image.addEventListener("load", () => {
+    if (frame.dataset.previewMode === "live" && !document.hidden &&
+        new URL(image.currentSrc || image.src, location.href).pathname === "/video_feed" &&
+        image.naturalWidth > 0 && cameraNotice.dataset.state === "error")
+      cameraMessage("", "attached");
+  });
   const pad = byId(manual ? "mdrvDragPad" : "aiManualDrivePad");
   const consent = manual ? byId("mdrvArm")?.closest(".mdrv-arm") : byId("aiEnableMotor")?.closest(".ai-shared-drive-controls");
   if (consent) byId("v17AuthorityControls").append(consent);
@@ -120,7 +159,7 @@
     }
     predict.addEventListener("click",()=>{
       if(active){clear();return;}
-      if(!ready||!online||frame.dataset.previewMode!=="live"){clear("Start live camera and load an idle AI model before prediction.");return;}
+      if(!ready||!online||frame.dataset.previewMode!=="live"){clear("Wait for the live camera and load an idle AI model before prediction.");return;}
       active=true;const stamp=++generation;lastSeq=0;
       predict.dataset.v17ManualPrediction="pending";predict.setAttribute("aria-pressed","true");
       message("Starting visual prediction…");void sample(stamp);
