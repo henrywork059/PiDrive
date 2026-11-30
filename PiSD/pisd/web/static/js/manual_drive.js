@@ -138,6 +138,7 @@
     readinessOffline = offline;
     window.PiSDV17CapturePlacement?.observeMotor(status, offline);
     window.PiSDV17ManualPrediction?.observe(status, offline);
+    window.PiSDV17PhysicalManual?.observe(status, offline);
     const readiness = window.PiSDOperatingReadiness.projectReadiness(status, {
       screen: 'manual', confirmed: Boolean(arm?.checked), offline
     });
@@ -719,6 +720,8 @@
   }
 
   function drawIntendedPath(throttle, steering) {
+    // The isolated candidate owns confirmed-command rendering exclusively.
+    if (document.body.dataset.v17PhysicalCandidate === 'true') return;
     if (!overlayPath) return;
     const safeThrottle = clamp(throttle, -1, 1, 0);
     const safeSteering = clamp(steering, -1, 1, 0);
