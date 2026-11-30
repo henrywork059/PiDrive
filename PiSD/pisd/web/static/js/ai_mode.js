@@ -1676,7 +1676,10 @@
     statusTimer = setInterval(async () => {
       // R43: this is read-only UI observation, NOT the AI prediction/control loop.
       // The existing tab-hide safety stop still runs independently.
-      if (document.hidden || statusPollInFlight || readinessPollBusy || unifiedModeBusy) return;
+      if (document.hidden || statusPollInFlight) return;
+      // The unified transaction and readiness observation also own status.
+      // Do not start competing reads while either is pending.
+      if (readinessPollBusy || unifiedModeBusy) return;
       statusPollInFlight = true;
       try {
         const data = await refreshStatus();
@@ -2168,6 +2171,11 @@
     window.PiSDV17UnifiedDrive={
       async toggle(event,requested,notify){
         if(!event?.isTrusted||unifiedModeBusy||document.hidden||!unifiedModeNames.has(requested)||document.body.dataset.v17AIOutputOpen==="true")return;
+        // A mode selection is not an acknowledgement of a failed STOP.
+        // Require a separate successful emergency STOP before activation.
+        if(["locked","pending","failed"].includes(document.body.dataset.pisdV17Transition)){
+          notify("STOP not confirmed; retry STOP before driving.","error");return;
+        }
         const transition=window.PiSDV17Transition,stage=document.getElementById("v17CameraStage"),open=document.getElementById("v17AIOutputOpen");
         if(!transition)return;
         const stamp=++unifiedModeEpoch;

@@ -245,7 +245,8 @@
     const ai=observed?.ai_mode||observed?.ai||{},mode=ai.settings?.output_mode;
     const known=!offline&&typeof ai.running==="boolean"&&typeof ai.drive_output_enabled==="boolean";
     const active=known&&ai.running===true&&ai.drive_output_enabled===true&&Boolean(names[mode]);
-    const locked=busy||document.body.dataset.v17AIOutputOpen==="true"||document.body.dataset.v17AIActivationPending==="true";
+    const locked=busy||document.body.dataset.v17AIOutputOpen==="true"||document.body.dataset.v17AIActivationPending==="true"||
+      ["locked","pending","failed"].includes(document.body.dataset.pisdV17Transition);
     const emulator=observed?.runtime_mode==="emulator"&&observed.hardware_requested===false&&observed.motor?.adapter==="emulator"&&observed.motor.hardware_enabled===false&&observed.motor.hardware_requested===false;
     for(const button of buttons){
       const selected=active&&button.dataset.driveMode===mode;

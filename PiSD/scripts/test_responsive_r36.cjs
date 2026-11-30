@@ -49,7 +49,7 @@ test('calibration reset is draft-only and scoped',()=>{
 test('missing recording status cannot clear a confirmed active session',()=>{
   const js=fs.readFileSync(path.join(__dirname,'../pisd/web/static/js/ai_mode.js'),'utf8');
   const start=js.indexOf('  function renderRecording(');
-  const end=js.indexOf('  async function refreshStatus()',start);
+  const end=js.indexOf('  async function refreshStatus(',start);
   assert.ok(start>=0&&end>start);
   const session={},state={dataset:{}},button={classList:{toggle(){}}};
   const run=new Function('window','document','els','let recordingRunning=false,confirmedRecording=null,v17Capture=null;'+js.slice(start,end)+';return renderRecording;')(
