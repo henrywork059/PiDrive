@@ -140,3 +140,5 @@ Continue PiDrive [workstream] from exact HEAD [SHA] on [branch/PR]. Verify live 
 - Owner requested perspective guiding grid. Physical V1 calibration now has default-on independently toggleable ground lattice and calculated horizon/vanishing point, using the existing projection in live preview and Image diagram. Chosen 0.5m grid, 6m × 10m illustrative extent; source-only, untested. Physical driving cutover unchanged. No merge/version change.
 
 - Owner authorized reviewed settings/Overlays redesign. Graphite V17 settings, grouped physical controls, grid-preserving four-region calibration, concise status, single category-scoped Save/Discard and verified-save animation. Other drafts preserved, runtime renderer unchanged. Source-only; all new browser, settings, responsive and visual gates unverified. No merge/version change.
+
+- Owner approved simplifying Overlays: 9 main physical parameters, 2 collapsed advanced parameters, one saved-draft guide visibility checkbox, independent grid, no repeated title/idle/diagram labels. Existing saved keys and runtime renderer retained. Source-only; browser/persistence qualification outstanding. No merge/version change.

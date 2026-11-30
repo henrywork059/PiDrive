@@ -250,3 +250,13 @@ body.v17-settings-page .v17-settings-categories[data-expanded="false"] .v17-side
 }
 @media(prefers-reduced-motion:reduce){body.v17-settings-page *,body.v17-settings-page *::before,body.v17-settings-page *::after{transition:none!important;animation:none!important}}
 @media(forced-colors:active){body.v17-settings-page :is(.v17-settings-toolbar,.v17-calibration-actions,.v17-simulation-panel,#v17PhysicalTabs,.v17-service-actions,.v17-settings-categories) button{forced-color-adjust:auto}body.v17-settings-page :is(.v17-settings-categories,#v17PhysicalTabs) button[aria-pressed="true"]{outline:2px solid Highlight!important}}
+
+/* De-duplicate visible labels without removing accessible diagram context. */
+body.v17-settings-page .v17-settings-sr-only {
+  position:absolute!important;width:1px!important;height:1px!important;
+  margin:-1px!important;padding:0!important;overflow:hidden!important;
+  clip-path:inset(50%)!important;white-space:nowrap!important;border:0!important;
+}
+body.v17-settings-page .v17-calibration-idle svg {width:36px;height:36px;opacity:.36}
+body.v17-settings-page .v17-parameter-group[data-advanced="true"] summary {color:var(--st-muted)}
+body.v17-settings-page .v17-parameter-group[data-advanced="true"][open] summary {color:var(--st-accent)}

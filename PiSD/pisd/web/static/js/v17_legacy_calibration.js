@@ -12,7 +12,7 @@
     else window.addEventListener("resize",updateHeaderHeight);
   }
   const img=$("v17CalImage"), idle=$("v17CalIdle"), live=$("v17CalLive"), close=$("v17CalFreeze");
-  const show=$("v17CalShow"), steer=$("v17CalSteering"), throttle=$("v17CalThrottle");
+  const steer=$("v17CalSteering"), throttle=$("v17CalThrottle");
   const cameraStatus=$("v17CalCameraStatus");
   let current={}, generation=0, streaming=false, starting=false, startupTimer=null;
   function previewStatus(message,tone="neutral"){cameraStatus.textContent=message;cameraStatus.dataset.tone=tone;}
@@ -55,7 +55,9 @@
     if(!current.active||!current.confirmed)return;
     window.PiSDPhysicalCalibration?.render(current);
   }
-  for(const el of [show,$("v17CalGrid"),steer,throttle])el.addEventListener("input",redraw);
+  // Show guide is a persisted draft field; v17_settings owns its input
+  // handler and redraw. The grid and simulation inputs remain preview-only.
+  for(const el of [$("v17CalGrid"),steer,throttle])el.addEventListener("input",redraw);
   $("v17CalZero").onclick=()=>{steer.value="0";throttle.value="0";redraw();};
   window.PiSDV17Calibration={update(state){
     current=state;

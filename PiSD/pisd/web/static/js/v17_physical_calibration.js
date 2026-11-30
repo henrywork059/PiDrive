@@ -89,9 +89,9 @@
     }
     gridToggle.title=!g.ok?"Perspective grid unavailable: "+g.reason:lattice&&!lattice.visible?"Calculated vanishing point outside the image. Visible ground grid is clipped to the frame.":"Projected flat-ground reference grid; 0.5 metre spacing. Amber cross marks the calculated forward vanishing point.";
     for(const el of guide.querySelectorAll("path")){el.setAttribute("d",paths[el.dataset.physical]);el.style.opacity=String(el.dataset.physical==="surface"?p.opacity*.18:p.opacity);}
-    const enabled=$("v17CalShow").checked&&root.querySelector('[data-field="manual_drive.overlay.enabled"]').checked;
+    const enabled=$("v17CalShow").checked;
     guide.toggleAttribute("hidden",!g.ok||!enabled);
-    const message=!g.ok?g.reason:!enabled||p.opacity===0?"Physical guide hidden by preview controls.":
+    const message=!g.ok?g.reason:!enabled||p.opacity===0?"Guide hidden.":
       ["reverse","stationary","pivot"].includes(g.state)?"Forward guide hidden: "+g.state+".":
       !paths.center?(paths.left||paths.right||paths.surface?"Centreline outside image; clipped corridor fragment only.":"Projected guide outside visible image."):
       g.state==="center_only"?"Centreline only: corridor unsupported for this turn.":"Projected corridor visible; illustrative geometry only.";
