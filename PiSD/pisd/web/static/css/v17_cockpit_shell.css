@@ -953,12 +953,7 @@ body.v17-cockpit-page[data-v17-unified="true"] #v17DrivingModeDock {
   transform:translateX(-50%);
   max-width:calc(100% - 16px);
 }
-@media(max-width:760px){
-  body.v17-cockpit-page[data-v17-unified="true"] #v17JoystickDock,
-  body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage > .v17-capture-dock {
-    bottom:calc(var(--v17-mode-dock-height,78px) + 16px + env(safe-area-inset-bottom)) !important;
-  }
-}
+
 /* Translucent control surfaces, opaque glyphs and borders. Avoid backdrop
    blur over a moving video stream; preserve forced-color accessibility. */
 @media(forced-colors:none){
@@ -983,7 +978,7 @@ body.v17-cockpit-page[data-v17-unified="true"] #v17DrivingModeDock {
    rectangle; no camera-frame-relative capture offset or viewport-only lift.
    STOP and settings stay in the separate header. */
 body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage {
-  --v17-edge:clamp(8px,1.5cqw,18px);
+  --v17-edge:clamp(8px,1.5vw,18px);
   --v17-bottom-edge:calc(8px + env(safe-area-inset-bottom));
   --v17-side-bottom:var(--v17-bottom-edge);
   --v17-camera-top:56px;
@@ -1000,10 +995,14 @@ body.v17-cockpit-page[data-v17-unified="true"] #v17CorridorControls > button {
   flex:0 0 auto;
   min-width:44px!important;min-height:44px!important;
 }
+@media(forced-colors:none){
+  body.v17-cockpit-page[data-v17-unified="true"] #v17CorridorControls > button {width:44px!important;height:44px!important;}
+}
 body.v17-cockpit-page[data-v17-unified="true"] #v17CameraActions {
   top:var(--v17-edge);right:var(--v17-edge);
   max-width:calc(100% - 120px - 2 * var(--v17-edge));
   overflow-wrap:anywhere;
+  pointer-events:none;
 }
 body.v17-cockpit-page[data-v17-unified="true"] #v17DrivingModeDock {
   position:absolute!important;inset:auto auto var(--v17-bottom-edge) 50%!important;
@@ -1036,6 +1035,7 @@ body.v17-cockpit-page[data-v17-unified="true"] #v17AuthorityControls {
   inset:auto var(--v17-edge) calc(var(--v17-side-bottom) + var(--v17-joystick-height,144px) + 8px) auto!important;
   width:max-content;max-width:min(45%,200px);
 }
+body.v17-cockpit-page[data-v17-unified="true"] #v17AuthorityControls > #aiSafetyRearm {min-height:44px!important;max-width:100%;white-space:normal!important;}
 body.v17-cockpit-page[data-v17-unified="true"] #v17AuthorityControls:has(> :not([hidden])) {pointer-events:auto}
 body.v17-cockpit-page[data-v17-unified="true"] #v17AuthorityControls:not(:has(> :not([hidden]))) {display:none}
 body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage[data-v17-control-layout="stacked"] #v17UnifiedCaptureDock {
@@ -1054,11 +1054,18 @@ body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage[data-v17-control-
 }
 @container (max-height:330px){
   body.v17-cockpit-page[data-v17-unified="true"] #v17UnifiedCaptureDock .v17-capture-actions {flex-direction:row}
-  body.v17-cockpit-page[data-v17-unified="true"] #v17UnifiedCaptureDock {max-width:calc(50% - 90px);padding:3px!important}
-  body.v17-cockpit-page[data-v17-unified="true"] #v17AuthorityControls {top:var(--v17-edge)!important;bottom:auto!important;right:var(--v17-edge)!important;max-width:calc(100% - 120px - 2 * var(--v17-edge))}
+  body.v17-cockpit-page[data-v17-unified="true"] #v17UnifiedCaptureDock {max-width:calc(50% - 100px);padding:3px!important}
+  body.v17-cockpit-page[data-v17-unified="true"] #v17AuthorityControls {top:calc(var(--v17-edge) + 48px)!important;bottom:auto!important;right:var(--v17-edge)!important;max-width:calc(100% - 120px - 2 * var(--v17-edge))}
 }
 @container (max-width:660px) and (max-height:330px){
   body.v17-cockpit-page[data-v17-unified="true"] #v17UnifiedCaptureDock {max-width:calc(100% - var(--v17-joystick-size,144px) - 3 * var(--v17-edge))}
+  body.v17-cockpit-page[data-v17-unified="true"] #v17AuthorityControls {top:var(--v17-edge)!important;}
+}
+/* Only exceptionally constrained screens may scroll; do not clip controls
+   or silently shrink touch targets below the minimum. Header STOP is sticky. */
+@media (max-width:660px) and (max-height:380px){
+  body.v17-cockpit-page[data-v17-unified="true"] {height:auto;min-height:100dvh;overflow:auto;grid-template-rows:auto minmax(285px,1fr);}
+  body.v17-cockpit-page[data-v17-unified="true"] .v17-topbar {position:sticky!important;top:0!important;}
 }
 @media(forced-colors:active){
   body.v17-cockpit-page[data-v17-unified="true"] #v17DrivingModeDock {background:Canvas;border-color:CanvasText}

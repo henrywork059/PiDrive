@@ -636,18 +636,14 @@
     document.body.style.setProperty("--v17-header-height", `${Math.ceil(header.getBoundingClientRect().height)}px`);
     if(modeDock)stage.style.setProperty("--v17-mode-dock-height",Math.ceil(modeDock.getBoundingClientRect().height)+"px");
     if(unified){
-      const joystick=byId("v17JoystickDock"),capture=byId("v17UnifiedCaptureDock");
       // Measure real control boxes rather than infer them from viewport width.
       // No motor or camera operations occur here.
       const w=stage.clientWidth,h=stage.clientHeight;
       const compact=w<660;
       stage.dataset.v17ControlLayout=compact?"stacked":"aligned";
-      const size=Math.max(88,Math.min(208,Math.floor(h*(compact?.34:.39)),Math.floor(w*(compact?.38:.24))));
+      const size=Math.max(88,Math.min(208,Math.floor(h*(compact ? .34 : .39)),Math.floor(w*(compact ? .38 : .24))));
       stage.style.setProperty("--v17-joystick-size",size+"px");
-      const top=byId("v17CorridorControls");
-      if(top)stage.style.setProperty("--v17-guide-controls-height",Math.ceil(top.getBoundingClientRect().height)+"px");
-      if(capture)stage.style.setProperty("--v17-capture-width",Math.ceil(capture.getBoundingClientRect().width)+"px");
-      if(joystick)stage.style.setProperty("--v17-joystick-height",size+"px");
+      stage.style.setProperty("--v17-joystick-height",size+"px");
     }
   };
   measure();

@@ -174,3 +174,5 @@ Continue PiDrive [workstream] from exact HEAD [SHA] on [branch/PR]. Verify live 
 - Owner reported elevated AI buttons, opaque surfaces and slow overlay. Bottom pin with measured narrow clearance, translucent control styling, immediate acknowledged manual feedback and stale-timestamp rejection, cached Physical V1 rendering, existing polling 100ms active/500ms idle. Actual rendered layout and latency remain unverified; no physical cutover or merge/version change.
 
 - Owner requested all button positions reviewed. Unified stage-relative anchors, measured joystick and mode-dock sizing, compact header, narrow/short responsive placement and stable capture parent implemented. Syntax only; actual integrated screenshots, hit testing and acceptance outstanding. No merge/version change.
+
+- Removed conflicting older narrow breakpoint and added exceptional narrow/short viewport scroll fallback with sticky STOP. Existing qualification limits retained.
