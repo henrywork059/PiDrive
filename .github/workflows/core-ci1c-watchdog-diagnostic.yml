@@ -1,0 +1,44 @@
+name: CI1-C provisional watchdog diagnostic
+on:
+  pull_request:
+    branches: [update/core-improvement-1]
+    paths:
+      - 'PiSD/scripts/diagnose_core_c03_watchdog.py'
+      - '.github/workflows/core-ci1c-watchdog-diagnostic.yml'
+permissions:
+  contents: read
+jobs:
+  watchdog-diagnostic:
+    if: github.head_ref == 'diagnostic/core-ci1c-watchdog-evidence'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - name: Preserve repository bytes on both operating systems
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install existing declared PiSD dependencies
+        run: python -m pip install -r PiSD/requirements.txt
+      - name: Execute fixed diagnostic matrix (test durations only)
+        working-directory: PiSD
+        env:
+          PYTHONPATH: .
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: python scripts/diagnose_core_c03_watchdog.py --output "../watchdog-diagnostic/results.json"
+      - name: Preserve raw measurements including failures
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci1c-watchdog-diagnostic-${{ matrix.os }}
+          path: watchdog-diagnostic
+          if-no-files-found: error

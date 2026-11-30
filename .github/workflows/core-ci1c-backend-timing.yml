@@ -1,0 +1,57 @@
+name: CI1-C expanded backend timing and isolated held-result probes
+on:
+  pull_request:
+    branches: [update/core-improvement-1]
+    paths:
+      - 'PiSD_Emulator/scripts/diagnose_core_c03_backend_timing.py'
+      - '.github/workflows/core-ci1c-backend-timing.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  backend-timing:
+    if: github.head_ref == 'diagnostic/core-ci1c-backend-timing'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, runtime: tensorflow, package: 'tensorflow-cpu==2.16.1'}
+          - {os: windows-latest, runtime: tensorflow, package: 'tensorflow-cpu==2.16.1'}
+          - {os: ubuntu-latest, runtime: tflite_runtime, package: 'tflite-runtime==2.14.0'}
+          - {os: ubuntu-latest, runtime: ai_edge_litert, package: 'ai-edge-litert'}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - name: Keep Git source bytes
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Download exact qualified synthetic training fixture
+        uses: actions/download-artifact@v4
+        with:
+          name: vd1k-trained-workflow
+          run-id: 46271014987
+          github-token: ${{ github.token }}
+          path: timing-fixture
+      - name: Install declared dependencies and measured backend
+        run: python -m pip install -r PiSD/requirements.txt "${{ matrix.package }}"
+      - name: Run bounded passive measurements and isolated fault probes
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+          TF_NUM_INTEROP_THREADS: '1'
+          TF_NUM_INTRAOP_THREADS: '1'
+          OMP_NUM_THREADS: '1'
+        run: python PiSD_Emulator/scripts/diagnose_core_c03_backend_timing.py --fixture timing-fixture --runtime ${{ matrix.runtime }} --output backend-timing
+      - name: Preserve raw results and models
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci1c-backend-${{ matrix.os }}-${{ matrix.runtime }}
+          path: backend-timing
+          if-no-files-found: error
