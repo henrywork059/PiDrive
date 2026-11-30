@@ -13,7 +13,7 @@ python -m pip install -r PiSD/requirements.txt
 python PiSD_Emulator/run_emulator.py --open-browser
 ```
 
-The control workspace opens at `http://127.0.0.1:8760/`. Click **Start PiSD** to start the actual PiSD interface at `http://127.0.0.1:5050/`. Change the local PiSD port before starting if port 5050 is already in use. The launcher does not accept a non-local bind address.
+The control workspace opens at `http://127.0.0.1:8760/`. Click **Start PiSD** to start the actual PiSD interface at `http://127.0.0.1:5050/`. The embedded startup interface defaults to the opt-in V17 Cockpit (`/drive?mode=manual`), with Manual and AI navigation inside the cockpit. To test Classic instead, stop PiSD, select **Classic** under **Driving interface**, and start again. The selection is remembered in browser-local storage for this exact controller origin when storage is available; it does not change physical PiSD settings or the production default. Change the local PiSD port before starting if port 5050 is already in use. The launcher does not accept a non-local bind address.
 
 To use a chosen workspace directory:
 

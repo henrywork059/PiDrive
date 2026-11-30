@@ -795,7 +795,8 @@
     overlaySettings.enabled = Boolean(enabled);
     if (!previewFrame || !overlayToggle) return;
     previewFrame.classList.toggle('mdrv-overlay-enabled', overlaySettings.enabled);
-    overlayToggle.textContent = overlaySettings.enabled ? 'Overlay: On' : 'Overlay: Off';
+    const guideLabel = document.body.dataset.pisdV17 === 'manual' ? 'Command guide: ' : 'Overlay: ';
+    overlayToggle.textContent = guideLabel + (overlaySettings.enabled ? 'On' : 'Off');
     overlayToggle.setAttribute('aria-pressed', overlaySettings.enabled ? 'true' : 'false');
     overlayToggle.dataset.state = overlaySettings.enabled ? 'on' : 'off';
     if (persist) persistOverlaySettingsSoon();
@@ -1123,6 +1124,7 @@
   function updateLock() {
     const enabled = Boolean(arm?.checked);
     pad?.classList.toggle('is-locked', !enabled);
+    pad?.setAttribute('aria-disabled', String(!enabled));
     if (safetyText) safetyText.textContent = enabled
       ? 'Drag within the pad to drive. Release to stop. Keep the wheels lifted until calibration is complete.'
       : 'Drag pad is locked until motor output is enabled. STOP is always active.';

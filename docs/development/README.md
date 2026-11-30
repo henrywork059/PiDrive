@@ -33,7 +33,6 @@ Keep completed implementation, automated qualification, merge, owner acceptance,
 
 Maintenance: when a verified architectural or contract change occurs, update only the corresponding reference and add an entry to the component patch notes/development log. Do not put fast-changing CI snapshots into every guide.
 
-
 ## Functional completion operating standard — 2026-11-29
 
 Start new work with [Functional completion](FUNCTIONAL_COMPLETION.md), including requirement-level status, actual workflow acceptance, incident prevention and efficient milestone execution. [Project settings instruction](PROJECT_INSTRUCTIONS.md) is the compact paste-ready companion. Replace the old task-by-task habit with coherent authorized functional batches; use targeted tests during development and retain full applicable qualification at required checkpoints. A plan, test, PR or screenshot capture is not a finished feature. Use actual integrated applications, inspect real images, compare owner decisions and report separate acceptance dimensions. Continue independently authorized work while CI runs, not idle polling. Preserve safety, version and merge/deploy restrictions. This operating standard supplements all dated inventory references above; refresh live source before using them.

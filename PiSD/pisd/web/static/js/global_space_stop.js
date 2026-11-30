@@ -38,6 +38,13 @@
     const detail = { reason: 'space-global-stop', path: window.location.pathname };
     window.dispatchEvent(new CustomEvent('pisd:space-stop', { detail }));
     const v17AI = window.location.pathname === '/drive' && document.body?.dataset?.pisdV17 === 'ai';
+    // V17 AI starts wait for config persistence before sending /api/ai/start.
+    // Use the same generation fence and pending-motion drain as guarded
+    // navigation so Space cannot be followed by a late start after STOP.
+    if (v17AI && typeof window.PiSDV17Transition?.spaceStop === 'function') {
+      await window.PiSDV17Transition.spaceStop();
+      return;
+    }
     if (window.location.pathname === '/ai-mode' || v17AI) {
       await postJson('/api/ai/stop', detail);
     }
