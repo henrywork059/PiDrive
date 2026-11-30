@@ -180,9 +180,11 @@ def capture_v17_comparison(browser, runtime, origin, output, revision):
                     info=link.evaluate("""el=>{const r=el.getBoundingClientRect(),s=getComputedStyle(el);
                         return {name:el.textContent.trim(),focusVisible:el.matches(':focus-visible'),
                           outline:s.outlineStyle,outlineWidth:parseFloat(s.outlineWidth),
-                          rect:[r.x,r.y,r.width,r.height],current:el.getAttribute('aria-current')};}""")
+                          rect:[r.x,r.y,r.width,r.height],current:el.getAttribute('aria-current'),
+                          transform:s.transform,buttonScale:getComputedStyle(document.documentElement).getPropertyValue('--pisd-ui-button-scale')};}""")
                     assert info["focusVisible"] and info["outline"]!="none" and info["outlineWidth"]>=2,info
                     assert info["rect"][2]>=44 and info["rect"][3]>=44,info
+                    assert info["transform"]=="none",info
                     focus.append(info)
                 row["navigation_keyboard"]=focus
                 page.evaluate("document.activeElement?.blur();window.scrollTo(0,document.documentElement.scrollHeight)")

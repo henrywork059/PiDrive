@@ -267,3 +267,7 @@ From 6d3350c5; observed predecessor e88232f AI/replay 46470575195 failed on reti
 ### 2026-12-01 — M01 matched comparison and adaptive readiness
 
 Base f426275; prior AI/replay, native Qt and cross-platform browser diagnostics exact PASS; frame comparison migration and confirmed-idle 1400ms pacing, 500ms other readiness retained; 33 isolated source assertions PASS. Original measurement windows/count envelope retained by equivalent status function, raw endpoint deltas and no duplicate FPS. Full successor browser/performance/physical qualification unverified. No merge, stable marker or motor-control change.
+
+### 2026-12-01 — Unified header actual touch geometry
+
+Base 94dc942, main 1925cf43. Exact four core workflows PASS; frame browser 46472430372 fails actual 40.48px AI settings target. Correct legacy scaling only within unified header and add real iframe target evidence; preserve 44px threshold, equal sizes, STOP and Classic. Source correction, new browser results pending. M01 paired gate, M05 and physical/release gates remain open. PR #140 unmerged, version unchanged.

@@ -1098,8 +1098,10 @@ body.v17-cockpit-page .v17-live-physical-note.v17-visually-hidden {
   body.v17-cockpit-page :is(.v17-driving-mode-button,#v17CameraStage .v17-predict-button).v17-refused-glow {outline:2px dashed CanvasText;outline-offset:2px}
 }
 
-/* Equal header height; narrower screens retain wrapped controls. */
-body.v17-cockpit-page[data-v17-unified="true"] .v17-topbar .mdrv-actions :is(.v17-settings-link,#v17AIOutputOpen,#aiStopAll,#mdrvStopTop) {box-sizing:border-box!important;height:48px!important;min-height:48px!important;max-height:none!important;display:inline-flex!important;align-items:center;justify-content:center;padding-inline:16px!important;border-radius:12px!important;font-size:.9rem!important;line-height:1.2!important;white-space:nowrap}
+/* Equal realized header height; narrower screens retain wrapped controls.
+   Unified geometry is already sized in CSS pixels. Do not apply the legacy
+   presentation button transform a second time (44 × .92 = 40.48px). */
+body.v17-cockpit-page[data-v17-unified="true"] .v17-topbar .mdrv-actions :is(.v17-settings-link,#v17AIOutputOpen,#aiStopAll,#mdrvStopTop) {box-sizing:border-box!important;height:48px!important;min-height:48px!important;max-height:none!important;min-width:44px!important;transform:none!important;display:inline-flex!important;align-items:center;justify-content:center;padding-inline:16px!important;border-radius:12px!important;font-size:.9rem!important;line-height:1.2!important;white-space:nowrap}
 @media(max-width:520px){body.v17-cockpit-page[data-v17-unified="true"] .v17-topbar .mdrv-actions :is(.v17-settings-link,#v17AIOutputOpen,#aiStopAll,#mdrvStopTop){padding-inline:8px!important;font-size:.78rem!important;min-height:44px!important;height:44px!important}}
 
 /* Upper-left prediction feedback must survive shared !important shadow and

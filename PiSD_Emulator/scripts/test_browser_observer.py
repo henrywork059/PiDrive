@@ -128,10 +128,22 @@ class ObserverTests(unittest.TestCase):
                                 return stage.evaluate("""el=>{
                                     const w=el.clientWidth,h=el.clientHeight,size=Math.max(44,Math.round(Math.min(w,h)*.07));
                                     const buttons=[...el.querySelectorAll('#v17CorridorControls > button,#v17UnifiedCaptureDock .v17-capture-button,#v17DrivingModeDock > button')].filter(b=>b.getClientRects().length);
-                                    return {w,h,size,buttons:buttons.map(b=>{const r=b.getBoundingClientRect();return [r.width,r.height]})};
+                                    const header=[...document.querySelectorAll('.v17-topbar .mdrv-actions :is(.v17-settings-link,#v17AIOutputOpen,#aiStopAll)')].map(b=>{
+                                        const r=b.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+                                        return {id:b.id||'settings',width:r.width,height:r.height,hit:!!hit&&b.contains(hit),transform:getComputedStyle(b).transform,within:r.x>=0&&r.y>=0&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1};
+                                    });
+                                    return {w,h,size,buttons:buttons.map(b=>{const r=b.getBoundingClientRect();return [r.width,r.height]}),header};
                                 }""")
                             eventually(lambda: bool(geometry()["buttons"]) and all(abs(x-geometry()["size"])<=1 and abs(y-geometry()["size"])<=1 for x,y in geometry()["buttons"]))
-                            scale_cases.append(geometry())
+                            result=geometry()
+                            self.assertEqual(len(result["header"]),3,result)
+                            for target in result["header"]:
+                                self.assertGreaterEqual(target["width"],44,target)
+                                self.assertGreaterEqual(target["height"],44,target)
+                                self.assertTrue(target["hit"] and target["within"],target)
+                                self.assertEqual(target["transform"],"none",target)
+                            self.assertLessEqual(max(t["height"] for t in result["header"])-min(t["height"] for t in result["header"]),1,result)
+                            scale_cases.append(result)
                             page.screenshot(path=str(evidence/f"workspace-{width}.png"), full_page=True)
                         (evidence/"cockpit-responsive-controls.json").write_text(json.dumps(scale_cases,indent=2),encoding="utf-8")
                         direct = context.new_page()
