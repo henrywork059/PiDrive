@@ -247,3 +247,7 @@ Base 71219e9; main 1925cf43. Three mandatory suites PASS, AI/replay and frame FA
 ### 2026-12-01 — PR #140 refusal assertion and downstream capture fixture
 
 Base 3b017c2; main 1925cf43. AI/replay actual failure 46468716919 is overescaped regex; observed red class present. Fix assertion. Update downstream M03 and M04 for unified real controls, retain actual capture/ZIP/library/settings/STOP and geometry checks. Tests not executed locally; remaining M01 paired counts, M05/M06 migration, full CI and release gates OPEN. No merge/promotion.
+
+### 2026-12-01 — PR #140 M07 visual-only and physical alias fixtures
+
+Base a6b5ec9, main 1925cf43. Exact AI/replay failure 46469376081 at retired Manual frame after migrated authority scenario returned. M07 and explicit Physical V1 alias checks reconciled to real unified UI; preserve recording isolation, fresh samples, reverse suppression, independent actual guide, backend inference concurrency and STOP. Source-only edits; real browser and artifacts pending. Native Qt/diagnostics prior exact PASS; original release/physical and mandatory gates open. No merge/promotion.
