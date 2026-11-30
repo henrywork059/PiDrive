@@ -194,3 +194,7 @@ From 8d9d4c67 on fix/v17-action-authorization: reproduced owner screenshot discr
 ### 2026-11-30 — V17 corridor sensitivity and rejection feedback follow-up
 
 Base b0551dec0 on fix/v17-action-authorization; live main 1925cf43. D04/D07/D09 partial: corrected misleading off-frame fallback, settings/live parity and ground-interval/diagram readouts; matching header heights and red failure presentation for prediction and mode. 156247 isolated JS assertions PASS, source syntax PASS; actual browser/saved settings restart, visual and mandatory CI qualification NOT RUN. Preserve safety and physical restrictions. No merge/promotion.
+
+### 2026-11-30 — V17 top-left prediction refusal
+
+From a7ddded6: solid red button and independent pulse ring for missing deployed model; 24 isolated controller assertions PASS. Browser visual and full CI unverified; no motor/config/version change or merge.

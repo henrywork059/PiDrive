@@ -119,6 +119,12 @@
     predict.setAttribute("aria-describedby",notice.id);
     let generation=0,nextTimer=null,requestTimer=null,expiryTimer=null,latestMotor={},latestStatus=null,online=false,controller=null;
     let active=false,epoch=null,modelId=null,lastSeq=0,interval=500,ready=false,guideVisible=true,movingReverse=false;
+    function refusalReason(){
+      const ai=latestStatus?.ai_mode||latestStatus?.ai||{};
+      if(!online)return "Prediction unavailable: connection not confirmed.";
+      if(ai.model_ready!==true||!modelId)return "Prediction unavailable: no AI model deployed.";
+      return "Wait for the live camera and an idle AI model before prediction.";
+    }
     function message(value){
       if(notice.textContent!==value)notice.textContent=value;
       notice.hidden=!value;
@@ -127,7 +133,11 @@
     }
     let refusalTimer=null;
     function cancelRefusal(){clearTimeout(refusalTimer);refusalTimer=null;predict.classList.remove("v17-refused-glow");}
-    function rejectPrediction(reason){clear(reason);if(document.hidden)return;predict.classList.add("v17-refused-glow");refusalTimer=setTimeout(cancelRefusal,1100);}
+    function rejectPrediction(reason){
+      clear(reason);if(document.hidden)return;
+      void predict.offsetWidth;
+      predict.classList.add("v17-refused-glow");refusalTimer=setTimeout(cancelRefusal,1100);
+    }
     function clear(reason=""){
       cancelRefusal();
       generation++;active=false;clearTimeout(nextTimer);clearTimeout(requestTimer);clearTimeout(expiryTimer);
@@ -145,7 +155,7 @@
       const newEpoch=Number.isInteger(ai.manual_visual_epoch)?ai.manual_visual_epoch:null;
       const nextModel=ai.model_id||null;
       ready=online&&status?.camera?.running===true&&ai.model_ready===true&&
-        ai.running===false&&ai.drive_output_enabled===false&&!ai.camera_frame_fault_latched&&newEpoch!==null;
+        ai.running===false&&ai.drive_output_enabled===false&&!ai.camera_frame_fault_latched&&newEpoch!==null&&typeof nextModel==="string"&&nextModel.length>0;
       const hz=Number(ai.settings?.update_hz);
       interval=Math.max(500,Number.isFinite(hz)&&hz>0?1000/hz:500);
       if(active&&(!ready||newEpoch!==epoch||nextModel!==modelId))rejectPrediction("Prediction stopped; enable again explicitly.");
@@ -197,9 +207,10 @@
         nextTimer=setTimeout(()=>sample(stamp),interval);
       }catch(_){if(stamp===generation)rejectPrediction("Prediction unavailable; enable again explicitly.");}
     }
-    predict.addEventListener("click",()=>{
+    predict.addEventListener("click",event=>{
+      if(event.isTrusted!==true)return;
       if(active){clear();return;}
-      if(!ready||!online||frame.dataset.previewMode!=="live"||document.body.dataset.v17AIOutputOpen==="true"||document.body.dataset.v17AIActivationPending==="true"){rejectPrediction("Wait for the live camera and load an idle AI model before prediction.");return;}
+      if(!ready||!online||frame.dataset.previewMode!=="live"||cameraNotice.dataset.state==="error"||document.hidden||document.body.dataset.v17AIOutputOpen==="true"||document.body.dataset.v17AIActivationPending==="true"){rejectPrediction(refusalReason());return;}
       cancelRefusal();active=true;const stamp=++generation;lastSeq=0;
       predict.dataset.v17ManualPrediction="pending";predict.setAttribute("aria-pressed","true");
       message("Starting visual prediction…");void sample(stamp);
