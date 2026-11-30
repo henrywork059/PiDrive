@@ -17,7 +17,7 @@
   ];
   ids.forEach((id) => { els[id] = document.getElementById(id); });
 
-  const IDLE_PREVIEW_SRC = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1280 720'%3E%3Crect width='1280' height='720' fill='%23020617'/%3E%3Ctext x='640' y='340' fill='%2394a3b8' font-family='Arial,sans-serif' font-size='42' text-anchor='middle'%3EAI preview idle%3C/text%3E%3Ctext x='640' y='398' fill='%2364748b' font-family='Arial,sans-serif' font-size='26' text-anchor='middle'%3EStart live, then run AI preview%3C/text%3E%3C/svg%3E";
+  const IDLE_PREVIEW_SRC = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1280 720'%3E%3Crect width='1280' height='720' fill='%23020617'/%3E%3Ctext x='640' y='340' fill='%2394a3b8' font-family='Arial,sans-serif' font-size='42' text-anchor='middle'%3EAI preview idle%3C/text%3E%3Ctext x='640' y='398' fill='%2364748b' font-family='Arial,sans-serif' font-size='26' text-anchor='middle'%3EStart live, then run AI preview%3C/text%3E%3C/svg%3E".replace('Start live, then run AI preview', document.body.dataset.pisdV17 === 'ai' ? 'Connecting camera' : 'Start live, then run AI preview');
   const AI_OVERLAY_SETTINGS = {
     path_length_scale: 1.0,
     // PiSD_0_5_9: mirror Manual Drive's road-edge overlay guide.
@@ -1299,8 +1299,8 @@
       : mode === 'snapshot'
         ? 'Snapshot preview loaded. Run AI preview/predict once to update the AI model overlay.'
         : mode === 'error'
-          ? 'Camera preview unavailable. Check camera, then Start live again.'
-          : 'Preview is idle. Start live first, then use AI preview to see the model-predicted safe path overlay before enabling AI drive.';
+          ? (window.PiSDV17CameraPreview ? 'Camera preview unavailable. Check Camera settings and reload.' : 'Camera preview unavailable. Check camera, then Start live again.')
+          : (window.PiSDV17CameraPreview ? 'Connecting camera. AI preview and drive require separate actions.' : 'Preview is idle. Start live first, then use AI preview to see the model-predicted safe path overlay before enabling AI drive.');
     updateV17AIControls(lastAIStatus);
   }
 
@@ -2068,6 +2068,11 @@
   renderRecording(initial.recording || {});
   wireRanges();
   bind();
+  if (window.PiSDV17CameraPreview) {
+    void window.PiSDV17CameraPreview.start(initial.camera,
+      () => api('/api/camera/start', { method: 'POST', body: {} }),
+      () => setPreview('live', `/video_feed?t=${Date.now()}`));
+  }
   renderOperatingReadiness(initial, false);
   if (correctionDestination) els.aiCorrectionTab?.focus();
   window.setInterval(pollOperatingReadiness, 1400);

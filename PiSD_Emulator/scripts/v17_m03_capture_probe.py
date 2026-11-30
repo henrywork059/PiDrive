@@ -91,7 +91,7 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
     try:
         assert not status()['running']
         page.goto(origin+'/drive?mode=manual',wait_until='domcontentloaded')
-        page.locator('#mdrvLiveCamera').click()
+        expect(page.locator('#mdrvLiveCamera')).to_have_count(0)
         expect(page.locator('#mdrvPreviewFrame')).to_have_attribute('data-preview-mode','live',timeout=15000)
         expect(page.locator('#mdrvRecordingIndicator')).to_have_attribute('data-v17-capture-state','off')
         held=[]

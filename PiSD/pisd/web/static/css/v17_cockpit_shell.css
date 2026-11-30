@@ -547,3 +547,24 @@ body.v17-cockpit-page :is(#mdrvPreviewFrame, #aiPreviewFrame) .mdrv-overlay-path
   body.v17-cockpit-page *::before,
   body.v17-cockpit-page *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+/* Automatic camera startup: no persistent action or control over the image. */
+body.v17-cockpit-page #v17CameraActions:not([hidden]) {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  right: auto;
+  width: max-content;
+  transform: translate(-50%, -50%);
+  z-index: 12;
+  max-width: min(80%, 320px);
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: #20252c;
+  color: #fff;
+  text-align: center;
+  pointer-events: none;
+}
+body.v17-cockpit-page #v17CameraActions[hidden] { display: none !important; }
+
+body.v17-cockpit-page .v17-capture-status:empty { display: none !important; }

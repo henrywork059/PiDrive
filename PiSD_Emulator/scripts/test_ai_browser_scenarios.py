@@ -162,7 +162,7 @@ class AIBrowserScenario(unittest.TestCase):
                         # AI state and from actual motor/recording labels.
                         page.goto(url+"/drive?mode=manual",wait_until="domcontentloaded")
                         expect(page.locator("body")).to_have_attribute("data-pisd-v17-ready","true")
-                        page.locator("#mdrvLiveCamera").click()
+                        expect(page.locator("#mdrvLiveCamera")).to_have_count(0)
                         expect(page.locator("#mdrvPreviewFrame")).to_have_attribute("data-preview-mode","live")
                         wait(lambda:camera.get_jpeg_frame_info()[1]>0)
                         page.wait_for_timeout(1100)
