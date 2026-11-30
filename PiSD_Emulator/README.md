@@ -2,7 +2,13 @@
 
 PiSD Emulator is a local development app for running PiSD without a Raspberry Pi or RC car. It starts the actual PiSD Flask application and web pages with a virtual motor adapter and a camera renderer that follows the simulated vehicle.
 
-This component has no independent version number. Progress is tracked by the functional milestones in [ROADMAP.md](ROADMAP.md) and the requirement table in [REQUIREMENTS.md](REQUIREMENTS.md). The PiSD integration in this patch is `PiSD_0_11_47`, reconciled with Performance Update 1 at `PiSD_0_11_46`.
+This component has no independent version number. It inherits the PiSD version from the shared source in the current checkout; the unified candidate marker is `1.0.0` at the 2026-11-30 review. Progress is tracked by [ROADMAP.md](ROADMAP.md) and [REQUIREMENTS.md](REQUIREMENTS.md). The 0.11.47/0.11.46 integration history and later dated milestones below are historical evidence, not the current runtime version.
+
+## Emulator-first source synchronization
+
+Follow the [repository agent policy](../AGENTS.md): develop the latest authorized PiSD candidate in the actual shared `PiSD/` implementation, validate it here, and carry the qualified implementation forward to Raspberry Pi after the applicable separate gates. Do not copy the web application or service logic into the emulator. After pulling or switching branches, close the controller process and relaunch it using the commands below; the Start/Stop/Restart controls recreate the application but do not reload imported Python modules. Check the intended Git revision (`git rev-parse HEAD`) and actual selected route, not just the version number.
+
+At the 2026-11-30 source review, merged PR #137 provides the explicit isolated Physical V1 overlay candidate at `http://127.0.0.1:5050/drive?mode=manual&overlay=physical_v1` (substitute the selected port; AI navigation retains the candidate). The regular cockpit and Classic remain separate supported routes. This candidate is rejected outside the isolated emulator; no production cutover is authorized by emulator-first development.
 
 ## Install and launch
 
