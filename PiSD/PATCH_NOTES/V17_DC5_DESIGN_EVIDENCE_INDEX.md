@@ -1,6 +1,6 @@
 # V17 DC5 design evidence index — implementation checkpoint
 
-Date: 2026-11-30. **DC5 evidence-index implementation candidate; not acceptance-qualified.**
+Date: 2026-11-30. **DC5 evidence index merged and scoped software-qualified; D01–D10 design and owner acceptance remain OPEN.**
 
 ## Request and scope
 
@@ -26,12 +26,13 @@ Implement a repeatable, source-bound index for the real browser evidence produce
 - `python -m py_compile` on the index, its focused test, and the modified frame-browser runner — PASS.
 - `python PiSD_Emulator/scripts/test_v17_dc5_evidence_index.py` — 9/9 PASS.
 - `git diff --check` — PASS.
-- Full `test_frame_browser.py` — NOT RUN locally. The pinned Playwright executable expected at `/home/agent/.cache/ms-playwright/chromium-1161/chrome-linux/chrome` is absent. Exact candidate CI must exercise the integrated path after DC4 is combined.
+- Full `test_frame_browser.py` — NOT RUN locally because the pinned Playwright executable was absent. Exact combined-source CI PASS on head `66f78f9302489cbc71b9a7e47cfc2634a9dd4df7`: browser acceptance 46331818309; browser diagnostics 46331818322; AI/replay 46331818306; Windows Qt 46331818304; hardware-free regression 46331818316.
+- Browser artifact 15338547174, SHA-256 `150aa4eb36f6626bce3fa8426a2474cd7f45a35aa3ddc9899589f55bf27417e7`, independently inspected. Manifest/index bind to the exact head with hardware disabled; 9 reports, 54 PNGs and 4 ZIPs passed indexed hashes/format checks; all ZIP CRCs passed; D01–D10 denominator retained; D05 PARTIAL. RC06–RC08 run 46331818338 was SKIPPED. The performance qualification workflow was not triggered for this DC5 candidate.
 
 ## Status and limits
 
-- Code stage: implementation present on this branch; not merged and not exact-head qualified. CI must qualify this exact DC5 head, which includes DC4 in its base.
-- D01–D10 design status: OPEN/UNVERIFIED pending matched screenshot and workflow review plus explicit owner walkthrough. The index can confirm artifact integrity and organize evidence; it cannot decide whether pixels satisfy the approved design.
+- Code stage: merged in PR #133 as `bb74701ac607e8b0f4e80fe087173aecfdc0f405`; exact-head scoped software checks PASS on `66f78f9302489cbc71b9a7e47cfc2634a9dd4df7`. This is not design or owner acceptance.
+- D01–D10 design and owner acceptance: OPEN. Artifact review verified source binding and integrity, but the index cannot interpret pixels or establish acceptance.
 - D05 remains requirement-level PARTIAL. The M02 HTTP authority report is not evidence for corridor semantics, and the AI/replay artifacts listed above are separate from this index. Do not infer reverse/stale suppression, source correctness, geometry parity, or AI-origin recording labels from this index.
-- Run the full registered browser/native/regression and unchanged strict performance/resource gates against this combined source before describing DC5 software qualification. Branch-guarded or skipped runs remain SKIPPED.
+- The exact-head browser/native/regression suites listed above passed. RC06–RC08 were skipped, and the performance qualification workflow was not triggered; neither is counted as PASS.
 - No physical vehicle/camera/motor, production cutover, stable promotion, release, deployment, or owner acceptance was tested or authorized.
