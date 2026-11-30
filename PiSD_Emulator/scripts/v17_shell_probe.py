@@ -284,20 +284,25 @@ def capture_v17_shell(browser, runtime, origin, output, revision, outer_page):
         expect(page.locator("#v17CameraActions")).to_have_attribute("data-state","error",timeout=15000)
         expect(page.locator("#v17CameraActions")).to_be_visible()
         expect(page.locator("#mdrvLiveCamera")).to_have_count(0)
-        expect(page.locator("#mdrvPreviewFrame")).not_to_have_attribute("data-preview-mode","live")
+        expect(page.locator("#aiPreviewFrame")).not_to_have_attribute("data-preview-mode","live")
+        expect(page.locator("body")).to_have_attribute("data-v17-unified","true")
+        expect(page.locator("#v17DrivingModeDock [aria-pressed='true']")).to_have_count(0)
         page.wait_for_timeout(3000)
         assert len(starts)==1,starts
-        expect(page.locator("#mdrvArm")).not_to_be_checked()
+        expect(page.locator("#aiEnableMotor")).not_to_be_checked()
         neutral()
         page.unroute("**/api/camera/start")
         with page.expect_response(lambda res:res.url.endswith("/api/camera/start") and res.request.method=="POST",timeout=15000) as started:
             page.reload(wait_until="domcontentloaded")
         assert started.value.ok and started.value.json().get("ok") is True
-        expect(page.locator("#mdrvPreviewFrame")).to_have_attribute("data-preview-mode","live",timeout=15000)
-        page.wait_for_function("""()=>{const i=document.querySelector('#mdrvPreview');return i.naturalWidth>0&&new URL(i.currentSrc||i.src,location.href).pathname==='/video_feed';}""",timeout=15000)
-        expect(page.locator("#mdrvArm")).not_to_be_checked()
+        expect(page.locator("#aiPreviewFrame")).to_have_attribute("data-preview-mode","live",timeout=15000)
+        page.wait_for_function("""()=>{const i=document.querySelector('#aiPreviewFrame img');return i.naturalWidth>0&&new URL(i.currentSrc||i.src,location.href).pathname==='/video_feed';}""",timeout=15000)
+        expect(page.locator("#aiEnableMotor")).to_be_hidden()
+        expect(page.locator("#v17DrivingModeDock [aria-pressed='true']")).to_have_count(0)
+        ai=runtime._app.config["pisd_services"]["ai_drive"].status()
+        assert ai["running"] is False and ai["drive_output_enabled"] is False
         neutral()
-        report["camera_autostart"]={"cold_failure_visible":True,"single_attempt":True,"reload_recovery":True,"authorization":False}
+        report["camera_autostart"]={"cold_failure_visible":True,"single_attempt":True,"reload_recovery":True,"automatic_motion":False,"neutral_emulator_claim_permitted":True}
     finally:
         cold.close()
 

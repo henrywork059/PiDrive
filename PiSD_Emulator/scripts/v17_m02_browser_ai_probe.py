@@ -7,6 +7,7 @@ import io
 import zipfile
 from PIL import Image
 import json
+import re
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -35,6 +36,20 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
     assert motor.hardware_enabled is False
     arm=page.locator("#aiEnableMotor")
     pad=page.locator("#aiManualDrivePad")
+    primary=page.locator('[data-drive-mode="steering_and_throttle"]')
+    mode_buttons=page.locator("#v17DrivingModeDock [data-drive-mode]")
+    prediction=page.get_by_role("button",name="AI prediction only — no motor control")
+    def idle():
+        assert zero(runtime) and not ai.status()["running"] and not ai.status()["drive_output_enabled"]
+    def no_pressed_modes():
+        expect(page.locator("#v17DrivingModeDock [aria-pressed='true']")).to_have_count(0)
+    def neutral_ack(response):
+        payload=response.json()
+        assert response.status==200 and payload.get("ok") is True,payload
+        assert payload["ai"]["running"] is False and payload["ai"]["drive_output_enabled"] is False,payload
+        assert payload["motor"]["manual_lease_active"] is False,payload
+        assert all(abs(float(payload["motor"].get(k,1)))<=1e-6 for k in ("last_intended_left","last_intended_right","last_left","last_right")),payload
+        return payload
     def record(name, **fields):
         report["cases"].append({"case":name,**fields})
         target.write_text(json.dumps(report,indent=2),encoding="utf-8")
@@ -43,21 +58,38 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
         page.screenshot(path=str(file),full_page=True)
         report["screenshots"][file.name]=hashlib.sha256(file.read_bytes()).hexdigest()
     def arm_fresh():
+        # Internal checkbox is only the readback of a real claim. The first
+        # deliberate manual input requests authority but is not replayed.
+        expect(pad).to_be_visible(timeout=15000)
         expect(arm).not_to_be_checked()
-        arm.click()
-        expect(arm).to_be_checked(timeout=10000)
-        assert zero(runtime)
+        motion=[]
+        def collect(request):
+            if request.method=="POST" and request.url.endswith("/api/control/manual"):
+                motion.append(request.url)
+        page.on("request",collect)
+        try:
+            pad.focus()
+            page.keyboard.down("ArrowUp")
+            expect(arm).to_be_checked(timeout=10000)
+            page.keyboard.up("ArrowUp")
+            assert motion==[],motion
+            idle()
+        finally:
+            page.keyboard.up("ArrowUp")
+            page.remove_listener("request",collect)
     def drive():
-        arm_fresh()
-        expect(page.locator("#v17AIPrimaryAction")).to_have_text("Start AI drive",timeout=10000)
-        page.locator("#v17AIPrimaryAction").click()
+        expect(primary).to_be_enabled(timeout=15000)
+        expect(primary).to_have_attribute("aria-pressed","false")
+        primary.click()
         wait(lambda: ai.status()["drive_output_enabled"] and not zero(runtime))
-        expect(page.locator("#v17AIPrimaryAction")).to_have_text("Stop AI")
+        expect(primary).to_have_attribute("aria-pressed","true",timeout=15000)
         return ai.status()["last_raw_prediction"]
     def stop_all():
         page.locator("#aiStopAll").click()
         wait(lambda: not ai.status()["running"] and zero(runtime))
+        expect(page.locator("body")).to_have_attribute("data-pisd-v17-transition","confirmed",timeout=15000)
         expect(arm).not_to_be_checked()
+        no_pressed_modes()
     def quiet():
         # More than one configured manual lease timeout; no hidden auto-start.
         page.wait_for_timeout(int((motor.manual_command_timeout_s+.35)*1000))
@@ -75,286 +107,156 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
     try:
         page.goto(origin+"/drive?mode=ai",wait_until="domcontentloaded")
         expect(page.locator("body")).to_have_attribute("data-pisd-v17-ready","true")
-        expect(arm).not_to_be_checked()
-        assert zero(runtime)
+        expect(page.locator("body")).to_have_attribute("data-v17-unified","true")
+        expect(arm).to_be_hidden()
+        idle(); no_pressed_modes()
         expect(page.locator("#aiLive")).to_have_count(0)
         expect(page.locator("#aiPreviewFrame")).to_have_attribute("data-preview-mode","live",timeout=15000)
         expect(pad).to_be_visible()
-        primary=page.locator("#v17AIPrimaryAction")
-        expect(primary).to_have_text("Start AI preview",timeout=10000)
-        # No-consent preview start is fenced too. Hold both the config write
-        # and AI STOP response; control STOP must complete and confirm neutral
-        # while the AI response remains pending, then config release must not
-        # produce a late preview start.
-        held_preview_config=[]
-        held_preview_ai_stops=[]
-        preview_start_requests=[]
-        preview_stop_paths=[]
-        preview_control_acks=[]
-        def hold_preview_config(route): held_preview_config.append(route)
-        def hold_preview_ai_stop(route): held_preview_ai_stops.append(route)
-        def capture_preview_control_stop(route):
-            response=route.fetch()
-            event={"status":int(response.status),"payload":response.json(),
-                   "config_still_pending":bool(held_preview_config),
-                   "request_body":route.request.post_data_json}
-            preview_control_acks.append(event)
-            route.fulfill(response=response)
-        def observe_preview_starts_and_stops(request):
-            if request.method!="POST": return
-            if request.url.endswith("/api/ai/start"):
-                preview_start_requests.append(request.url)
-            elif request.url.endswith("/api/ai/stop"):
-                preview_stop_paths.append("/api/ai/stop")
-            elif request.url.endswith("/api/control/stop"):
-                preview_stop_paths.append("/api/control/stop")
-        page.route("**/api/ai/config",hold_preview_config)
-        page.route("**/api/ai/stop",hold_preview_ai_stop)
-        page.route("**/api/control/stop",capture_preview_control_stop)
-        page.on("request",observe_preview_starts_and_stops)
-        with page.expect_request(lambda request:request.method=="POST" and request.url.endswith("/api/ai/config"),timeout=10000):
-            primary.click()
-        wait_for_route_callbacks(page,held_preview_config)
-        assert len(held_preview_config)==1 and not arm.is_checked()
-        page.evaluate("document.activeElement?.blur()")
-        with page.expect_response(lambda response:response.request.method=="POST" and response.url.endswith("/api/control/stop"),timeout=10000) as preview_control_stop:
-            page.keyboard.press("Space")
-        assert len(held_preview_ai_stops)==1,held_preview_ai_stops
-        assert len(preview_stop_paths)==2 and preview_stop_paths.count("/api/ai/stop")==1 and preview_stop_paths.count("/api/control/stop")==1,preview_stop_paths
-        assert len(preview_control_acks)==1,preview_control_acks
-        preview_ack=preview_control_acks[0]
-        assert preview_ack["config_still_pending"] and preview_ack["status"]==200,preview_ack
-        assert preview_ack["request_body"]=={"reason":"space-global-stop","keep_ai_preview":False},preview_ack
-        preview_payload=preview_control_stop.value.json()
-        assert preview_payload.get("ok") is True and preview_payload["ai"]["running"] is False
-        assert preview_payload["ai"]["drive_output_enabled"] is False
-        assert preview_payload["motor"]["manual_lease_active"] is False
-        assert all(abs(float(preview_payload["motor"].get(key,1)))<=1e-6
-                   for key in ("last_intended_left","last_intended_right","last_left","last_right"))
-        expect(page.locator("body")).to_have_attribute("data-pisd-v17-transition","pending")
-        assert zero(runtime) and not ai.status()["running"] and not ai.status()["drive_output_enabled"]
-        held_preview_ai=held_preview_ai_stops.pop()
-        held_preview_ai_response=held_preview_ai.fetch()
-        held_preview_ai_payload=held_preview_ai_response.json()
-        assert held_preview_ai_response.status==200 and held_preview_ai_payload.get("ok") is True,held_preview_ai_payload
-        assert held_preview_ai_payload["ai"]["running"] is False and held_preview_ai_payload["ai"]["drive_output_enabled"] is False
-        with page.expect_response(lambda response:response.request.method=="POST" and response.url.endswith("/api/ai/stop"),timeout=10000) as preview_ai_stop:
-            held_preview_ai.fulfill(response=held_preview_ai_response)
-        assert preview_ai_stop.value.status==200
-        expect(page.locator("body")).to_have_attribute("data-pisd-v17-transition","confirmed")
-        preview_config=held_preview_config.pop()
-        preview_config_response=preview_config.fetch()
-        preview_config.fulfill(response=preview_config_response)
-        page.unroute("**/api/ai/config",hold_preview_config)
-        page.unroute("**/api/ai/stop",hold_preview_ai_stop)
-        page.unroute("**/api/control/stop",capture_preview_control_stop)
-        page.remove_listener("request",observe_preview_starts_and_stops)
-        page.wait_for_timeout(250)
-        assert preview_config_response.status==200 and preview_start_requests==[],preview_start_requests
-        assert zero(runtime) and not ai.status()["running"] and not ai.status()["drive_output_enabled"]
-        expect(primary).to_have_text("Start AI preview")
-        record("space_stop_during_preview_config_save",ai_stop_status=preview_ai_stop.value.status,
-               control_stop_status=preview_control_stop.value.status,config_status=preview_config_response.status,
-               start_requests=0,backend_idle=True,neutral=True,auto_start_cancelled=True,consent_unchecked=True)
-        arm_fresh()
-        expect(primary).to_have_text("Start AI drive",timeout=10000)
-        # Hold the config write after the contextual start action begins.
-        # Space STOP must advance the V17 transition generation; releasing
-        # config afterward must not allow the queued AI start to reach server.
-        held_config=[]
-        start_requests=[]
-        space_stop_paths=[]
-        def hold_config(route):
-            held_config.append(route)
-        def observe_start(request):
-            if request.method=="POST" and request.url.endswith("/api/ai/start"):
-                start_requests.append(request.url)
-            if request.method=="POST" and request.url.endswith("/api/ai/stop"):
-                space_stop_paths.append("/api/ai/stop")
-            elif request.method=="POST" and request.url.endswith("/api/control/stop"):
-                space_stop_paths.append("/api/control/stop")
-        space_stop_acks=[]
-        held_ai_stops=[]
-        def hold_ai_stop(route):
-            held_ai_stops.append(route)
-        def capture_space_stop(route):
-            response=route.fetch()
-            event={"status":int(response.status),"payload":response.json(),
-                   "config_still_pending":bool(held_config),"request_body":route.request.post_data_json}
-            space_stop_acks.append(event)
-            route.fulfill(response=response)
-        page.route("**/api/ai/config",hold_config)
-        page.route("**/api/ai/stop",hold_ai_stop)
-        page.route("**/api/control/stop",capture_space_stop)
-        page.on("request",observe_start)
-        with page.expect_request(lambda request:request.method=="POST" and request.url.endswith("/api/ai/config"),timeout=10000):
-            primary.click()
-        wait_for_route_callbacks(page,held_config)
-        assert len(held_config)==1,held_config
-        page.evaluate("document.activeElement?.blur()")
-        with page.expect_response(lambda response:response.request.method=="POST" and response.url.endswith("/api/control/stop"),timeout=10000) as captured_stop:
-            page.keyboard.press("Space")
-        assert len(held_ai_stops)==1,held_ai_stops
-        stop_response=captured_stop.value
-        stop_ack={"status":int(stop_response.status),"payload":stop_response.json(),
-                  "config_still_pending":bool(held_config)}
-        assert len(space_stop_acks)==1,space_stop_acks
-        assert space_stop_acks[0]["status"]==stop_ack["status"]
-        assert space_stop_acks[0]["payload"]["ok"] is True
-        assert space_stop_acks[0]["request_body"]=={"reason":"space-global-stop","keep_ai_preview":False}
-        assert len(space_stop_paths)==2 and space_stop_paths.count("/api/ai/stop")==1 and space_stop_paths.count("/api/control/stop")==1,space_stop_paths
-        assert stop_ack["config_still_pending"],stop_ack
-        assert stop_ack["status"]==200 and stop_ack["payload"].get("ok") is True,stop_ack
-        assert stop_ack["payload"]["ai"]["running"] is False
-        assert stop_ack["payload"]["ai"]["drive_output_enabled"] is False
-        assert stop_ack["payload"]["motor"]["manual_lease_active"] is False
-        assert all(abs(float(stop_ack["payload"]["motor"].get(key,1)))<=1e-6
-                   for key in ("last_intended_left","last_intended_right","last_left","last_right"))
-        assert page.locator("body").get_attribute("data-pisd-v17-transition")=="pending"
-        assert zero(runtime) and not ai.status()["running"] and not ai.status()["drive_output_enabled"]
-        ai_route=held_ai_stops.pop()
-        ai_response=ai_route.fetch()
-        ai_stop_payload=ai_response.json()
-        assert ai_response.status==200 and ai_stop_payload.get("ok") is True,ai_stop_payload
-        assert ai_stop_payload["ai"]["running"] is False and ai_stop_payload["ai"]["drive_output_enabled"] is False
-        with page.expect_response(lambda response:response.request.method=="POST" and response.url.endswith("/api/ai/stop"),timeout=10000) as captured_ai_stop:
-            ai_route.fulfill(response=ai_response)
-        assert captured_ai_stop.value.status==200
-        wait(lambda: page.locator("body").get_attribute("data-pisd-v17-transition")=="confirmed")
-        assert zero(runtime) and not ai.status()["running"] and not ai.status()["drive_output_enabled"]
-        config_route=held_config.pop()
-        config_response=config_route.fetch()
-        config_route.fulfill(response=config_response)
-        page.unroute("**/api/ai/config",hold_config)
-        assert config_response.status==200,config_response.status
-        page.wait_for_timeout(250)
-        assert start_requests==[],start_requests
-        assert zero(runtime) and not ai.status()["running"] and not ai.status()["drive_output_enabled"]
-        expect(primary).to_have_text("Start AI preview")
-        page.unroute("**/api/ai/stop",hold_ai_stop)
-        page.unroute("**/api/control/stop",capture_space_stop)
-        record("space_stop_during_drive_config_save",ai_stop_status=captured_ai_stop.value.status,
-               control_stop_status=stop_ack["status"],stop_during_pending_config=True,
-               config_status=config_response.status,start_requests=0,
-               backend_idle=True,neutral=True,auto_start_cancelled=True)
-        def rejected_stop(route):
-            failed_stop_calls.append(route.request.url)
-            route.fulfill(status=503,content_type="application/json",body='{"ok":false,"message":"simulated STOP refusal"}')
-        def lost_stop(route):
-            failed_stop_calls.append(route.request.url)
-            route.abort("failed")
-        failed_stop_calls=[]
-        space_ai_acks=[]
-        def capture_ai_ack(route):
-            response=route.fetch()
-            event={"status":int(response.status),"payload":response.json()}
-            space_ai_acks.append(event)
-            route.fulfill(response=response)
-        def capture_control_ack(route):
-            response=route.fetch()
-            event={"status":int(response.status),"payload":response.json()}
-            space_stop_acks.append(event)
-            route.fulfill(response=response)
-        failure_cases=(
-            ("space_stop_refused","/api/control/stop",rejected_stop),
-            ("space_stop_feedback_lost","/api/control/stop",lost_stop),
-            ("space_ai_stop_refused","/api/ai/stop",rejected_stop),
-            ("space_ai_stop_feedback_lost","/api/ai/stop",lost_stop),
-        )
-        for name,failed_endpoint,stop_handler in failure_cases:
-            held_config=[]
-            page.wait_for_timeout(350) # exceed the intentional global STOP de-duplication window
-            arm_fresh()
-            expect(primary).to_have_text("Start AI drive",timeout=10000)
-            starts_before=len(start_requests)
-            space_stop_paths.clear()
-            space_stop_acks.clear()
-            space_ai_acks.clear()
-            failed_stop_calls.clear()
-            page.route("**/api/ai/config",lambda route:held_config.append(route))
-            if failed_endpoint=="/api/control/stop":
-                page.route("**/api/control/stop",stop_handler)
-                page.route("**/api/ai/stop",capture_ai_ack)
-            else:
-                page.route("**/api/ai/stop",stop_handler)
-                page.route("**/api/control/stop",capture_control_ack)
-            with page.expect_request(lambda request:request.method=="POST" and request.url.endswith("/api/ai/config"),timeout=10000):
-                primary.click()
-            wait_for_route_callbacks(page,held_config)
-            assert len(held_config)==1,held_config
+        expect(mode_buttons).to_have_count(3)
+        # A pending visual-only prediction has no actuator authority. Hold
+        # its real server response, issue emergency STOP, then release it.
+        # The old preview/config button has been intentionally retired.
+        visual_held=[]
+        def hold_visual(route):
+            visual_held.append((route,route.fetch()))
+        page.route("**/api/ai/predict-once",hold_visual)
+        try:
+            prediction.click()
+            wait_for_route_callbacks(page,visual_held,timeout_s=10)
+            route,visual_response=visual_held.pop()
+            assert visual_response.ok and visual_response.json().get("visual_only") is True
             page.evaluate("document.activeElement?.blur()")
-            page.keyboard.press("Space")
-            expect(page.locator("body")).to_have_attribute("data-pisd-v17-transition","failed",timeout=10000)
-            assert len(space_stop_paths)==2 and space_stop_paths.count("/api/ai/stop")==1 and space_stop_paths.count("/api/control/stop")==1,space_stop_paths
-            if failed_endpoint=="/api/ai/stop":
-                assert len(failed_stop_calls)==1 and failed_stop_calls[0].endswith(failed_endpoint),failed_stop_calls
-                assert len(space_stop_acks)==1,space_stop_acks
-                control_ack=space_stop_acks[0]
-                assert control_ack["status"]==200 and control_ack["payload"].get("ok") is True,control_ack
-                assert control_ack["payload"]["ai"]["running"] is False and control_ack["payload"]["ai"]["drive_output_enabled"] is False
-                assert control_ack["payload"]["motor"]["manual_lease_active"] is False
-                assert all(abs(float(control_ack["payload"]["motor"].get(key,1)))<=1e-6
-                           for key in ("last_intended_left","last_intended_right","last_left","last_right"))
-            else:
-                assert len(failed_stop_calls)==1 and failed_stop_calls[0].endswith(failed_endpoint),failed_stop_calls
-                assert len(space_ai_acks)==1,space_ai_acks
-                ai_ack=space_ai_acks[0]
-                assert ai_ack["status"]==200 and ai_ack["payload"].get("ok") is True,ai_ack
-                assert ai_ack["payload"]["ai"]["running"] is False
-                assert ai_ack["payload"]["ai"]["drive_output_enabled"] is False
-            assert zero(runtime) and not ai.status()["running"] and not ai.status()["drive_output_enabled"]
-            config_route=held_config.pop()
-            config_response=config_route.fetch()
-            config_route.fulfill(response=config_response)
-            page.unroute("**/api/ai/config")
-            if failed_endpoint=="/api/control/stop":
-                page.unroute("**/api/control/stop",stop_handler)
-                page.unroute("**/api/ai/stop",capture_ai_ack)
-            else:
-                page.unroute("**/api/ai/stop",stop_handler)
-                page.unroute("**/api/control/stop",capture_control_ack)
-            page.wait_for_timeout(250)
-            assert len(start_requests)==starts_before,{"before":starts_before,"after":start_requests}
-            expect(primary).to_be_disabled()
-            assert zero(runtime) and not ai.status()["running"] and not ai.status()["drive_output_enabled"]
-            record(name,start_requests=0,transition="failed",start_disabled=True,backend_idle=True,neutral=True)
-            page.wait_for_timeout(350)
-            page.evaluate("document.activeElement?.blur()")
-            with page.expect_response(lambda response:response.request.method=="POST" and response.url.endswith("/api/ai/stop"),timeout=10000) as recovery_ai_stop:
-                with page.expect_response(lambda response:response.request.method=="POST" and response.url.endswith("/api/control/stop"),timeout=10000) as recovery_stop:
+            with page.expect_response(lambda r:r.request.method=="POST" and r.url.endswith("/api/ai/stop"),timeout=10000) as ai_stop:
+                with page.expect_response(lambda r:r.request.method=="POST" and r.url.endswith("/api/control/stop"),timeout=10000) as control_stop:
                     page.keyboard.press("Space")
-            recovery_ai_payload=recovery_ai_stop.value.json()
-            assert recovery_ai_stop.value.status==200 and recovery_ai_payload.get("ok") is True,recovery_ai_payload
-            assert recovery_ai_payload["ai"]["running"] is False and recovery_ai_payload["ai"]["drive_output_enabled"] is False
-            recovery_payload=recovery_stop.value.json()
-            assert recovery_stop.value.status==200 and recovery_payload.get("ok") is True,recovery_payload
-            assert recovery_payload["ai"]["running"] is False and recovery_payload["ai"]["drive_output_enabled"] is False
-            assert recovery_payload["motor"]["manual_lease_active"] is False
-            assert all(abs(float(recovery_payload["motor"].get(key,1)))<=1e-6
-                       for key in ("last_intended_left","last_intended_right","last_left","last_right"))
+            assert ai_stop.value.ok and ai_stop.value.json()["ai"]["running"] is False
+            neutral_ack(control_stop.value)
+            route.fulfill(response=visual_response)
+            expect(prediction).to_have_attribute("aria-pressed","false")
+            expect(page.locator(".v17-manual-prediction-guide")).to_be_hidden()
             expect(page.locator("body")).to_have_attribute("data-pisd-v17-transition","confirmed")
-            expect(arm).not_to_be_checked()
-            expect(primary).to_be_enabled(timeout=10000)
-            assert zero(runtime)
-            record(name+"_explicit_recovery",stop_status=recovery_stop.value.status,neutral=True,
-                   ai_stop_status=recovery_ai_stop.value.status,action_enabled_after_ack=True,consent_unchecked=True)
-        page.remove_listener("request",observe_start)
-        expect(page.locator("#aiPreviewFrame")).to_have_attribute("data-preview-mode","live",timeout=15000)
-        expect(pad).to_be_visible()
-        expect(primary).to_have_text("Start AI preview",timeout=10000)
-        primary.click()
-        wait(lambda: ai.status()["running"] and ai.status()["mode"]=="preview" and not ai.status()["drive_output_enabled"] and zero(runtime))
-        expect(primary).to_have_text("Stop AI")
-        # Merged P2 behavior keeps explicit Manual consent available during a
-        # healthy, unarmed preview; it never grants authority by itself.
-        expect(arm).to_be_visible(timeout=10000)
-        expect(arm).not_to_be_checked()
-        assert zero(runtime)
+            idle();no_pressed_modes()
+            record("space_stop_during_visual_prediction",late_response_discarded=True,backend_idle=True,neutral=True)
+        finally:
+            page.unroute("**/api/ai/predict-once",hold_visual)
+        # Hold the *actual* V17 scoped mode CAS after the initial neutral
+        # pause. Do not intercept the retired Classic config endpoint.
+        # Exercise both independent STOP acknowledgements, each endpoint
+        # refusing/losing feedback, explicit recovery and no queued start.
+        scenarios=(
+            ("space_stop_during_drive_config_save",None,None),
+            ("space_stop_refused","/api/control/stop","refuse"),
+            ("space_stop_feedback_lost","/api/control/stop","lost"),
+            ("space_ai_stop_refused","/api/ai/stop","refuse"),
+            ("space_ai_stop_feedback_lost","/api/ai/stop","lost"),
+        )
+        for name,failed_endpoint,failure in scenarios:
+            page.wait_for_timeout(350)
+            before=page.request.get(origin+"/api/settings?layout=v17").json()["settings"]["ai_mode"]["output_mode"]
+            requested="steering_only" if before!="steering_only" else "steering_and_throttle"
+            selected=page.locator('[data-drive-mode="'+requested+'"]')
+            expect(selected).to_be_enabled(timeout=15000)
+            held=[]; held_ai=[]; paths=[]; acknowledgements=[]; refused=[]; forbidden=[]
+            def hold_cas(route):
+                held.append(route)
+            def observe(request):
+                if request.method!="POST":return
+                if request.url.endswith(("/api/ai/start","/api/v17/authority/claim","/api/control/manual")):
+                    forbidden.append(request.url)
+                if request.url.endswith("/api/ai/stop"):paths.append("/api/ai/stop")
+                elif request.url.endswith("/api/control/stop"):paths.append("/api/control/stop")
+            def stop_handler(endpoint):
+                def handle(route):
+                    if endpoint==failed_endpoint:
+                        refused.append(endpoint)
+                        if failure=="lost":route.abort("failed")
+                        else:route.fulfill(status=503,content_type="application/json",body='{"ok":false,"message":"injected STOP refusal"}')
+                        return
+                    response=route.fetch()
+                    if endpoint=="/api/control/stop":
+                        neutral_ack(response)
+                    else:
+                        payload=response.json()
+                        assert response.ok and payload["ai"]["running"] is False and payload["ai"]["drive_output_enabled"] is False
+                    acknowledgements.append(endpoint)
+                    if failure is None and endpoint=="/api/ai/stop":
+                        held_ai.append((route,response))
+                    else:route.fulfill(response=response)
+                return handle
+            page.route("**/api/settings/apply",hold_cas)
+            try:
+                selected.click()
+                wait_for_route_callbacks(page,held,timeout_s=10)
+                idle()
+                page.on("request",observe)
+                control_handler=stop_handler("/api/control/stop")
+                ai_handler=stop_handler("/api/ai/stop")
+                page.route("**/api/control/stop",control_handler)
+                page.route("**/api/ai/stop",ai_handler)
+                try:
+                    page.evaluate("document.activeElement?.blur()")
+                    page.keyboard.press("Space")
+                    if failure is None:
+                        wait_for_route_callbacks(page,held_ai,timeout_s=10)
+                        deadline=time.monotonic()+5
+                        while "/api/control/stop" not in acknowledgements and time.monotonic()<deadline:
+                            page.wait_for_timeout(10)
+                        assert "/api/control/stop" in acknowledgements
+                        expect(page.locator("body")).to_have_attribute("data-pisd-v17-transition","pending")
+                        idle()
+                        pending_route,pending_response=held_ai.pop()
+                        pending_route.fulfill(response=pending_response)
+                    expected="confirmed" if failure is None else "failed"
+                    expect(page.locator("body")).to_have_attribute("data-pisd-v17-transition",expected,timeout=10000)
+                    assert sorted(paths)==["/api/ai/stop","/api/control/stop"],paths
+                    assert sorted(acknowledgements)==sorted(set(("/api/ai/stop","/api/control/stop"))-({failed_endpoint} if failed_endpoint else set()))
+                    assert refused==([failed_endpoint] if failed_endpoint else []),refused
+                    idle()
+                    cas=held.pop()
+                    response=cas.fetch()
+                    assert response.ok,response.status
+                    cas.fulfill(response=response)
+                    expect(page.locator("body")).not_to_have_attribute("data-v17-ai-activation-pending","true",timeout=15000)
+                    # A late CAS is allowed to persist a neutral preference;
+                    # neither that preference nor a stale request can activate.
+                    assert forbidden==[],forbidden
+                    assert sorted(paths)==["/api/ai/stop","/api/control/stop"],paths
+                    expect(page.locator("body")).to_have_attribute("data-pisd-v17-transition",expected)
+                    idle();no_pressed_modes()
+                    if failure:
+                        for button in mode_buttons.all():expect(button).to_be_disabled()
+                    record(name,config_status=response.status,start_requests=0,transition=expected,backend_idle=True,neutral=True,auto_start_cancelled=True)
+                finally:
+                    page.unroute("**/api/control/stop",control_handler)
+                    page.unroute("**/api/ai/stop",ai_handler)
+                    page.remove_listener("request",observe)
+            finally:
+                page.unroute("**/api/settings/apply",hold_cas)
+            if failure:
+                page.wait_for_timeout(350)
+                page.evaluate("document.activeElement?.blur()")
+                with page.expect_response(lambda r:r.request.method=="POST" and r.url.endswith("/api/ai/stop"),timeout=10000) as recovered_ai:
+                    with page.expect_response(lambda r:r.request.method=="POST" and r.url.endswith("/api/control/stop"),timeout=10000) as recovered_control:
+                        page.keyboard.press("Space")
+                assert recovered_ai.value.ok and recovered_ai.value.json()["ai"]["running"] is False
+                neutral_ack(recovered_control.value)
+                expect(page.locator("body")).to_have_attribute("data-pisd-v17-transition","confirmed")
+                expect(primary).to_be_enabled(timeout=15000)
+                expect(arm).not_to_be_checked()
+                idle();no_pressed_modes()
+                record(name+"_explicit_recovery",stop_status=200,ai_stop_status=200,neutral=True,action_enabled_after_ack=True,consent_unchecked=True)
+        # New visual-only equivalent of the retired contextual preview.
+        with page.expect_response(lambda r:r.request.method=="POST" and r.url.endswith("/api/ai/predict-once"),timeout=15000) as visual:
+            prediction.click()
+        assert visual.value.json().get("visual_only") is True
+        expect(prediction).to_have_attribute("aria-pressed","true")
+        idle()
         shot("ai-preview-manual-consent")
-        primary.click()
-        wait(lambda: not ai.status()["running"] and zero(runtime))
-        expect(primary).to_have_text("Start AI preview",timeout=10000)
-        record("contextual_preview_start_stop",preview_only=True,neutral=True)
+        prediction.click()
+        expect(prediction).to_have_attribute("aria-pressed","false")
+        expect(page.locator(".v17-manual-prediction-guide")).to_be_hidden()
+        record("contextual_preview_start_stop",preview_only=True,neutral=True,worker_started=False)
         # Begin capture before explicit AI authority, keep one session through takeover.
         expect(page.locator("#aiRecordingState")).to_have_attribute("data-v17-capture-state","off")
         page.locator("#aiRecordToggle").click()
@@ -365,100 +267,84 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
         assert abs(raw["throttle"]-.8)<1e-4,raw
         wait(lambda: recording_status()["last_saved_record"].get("motor_state",{}).get("last_command",{}).get("control_source")=="ai")
         shot("ai-drive")
-        # Real independent guide toggles while the model and virtual
-        # motor command are both active. Check actual rendered paths.
-        raw_guide=page.locator(".v17-ai-raw-guide")
-        actual_guide=page.locator("#aiOverlayPathSvg")
-        expect(raw_guide).to_be_visible(timeout=10000)
-        expect(actual_guide).not_to_have_attribute("visibility","hidden")
-        center=raw_guide.locator('[data-part="centerPath"]').get_attribute("d")
-        actual_center=page.locator("#aiOverlayPath").get_attribute("d")
-        assert center and actual_center and center!=actual_center
-        raw_toggle=page.locator(".v17-ai-guide-toggle")
-        expect(raw_toggle).to_have_attribute("aria-pressed","true")
-        raw_toggle.click();expect(raw_guide).to_be_hidden()
-        expect(raw_toggle).to_have_attribute("aria-pressed","false")
-        expect(actual_guide).not_to_have_attribute("visibility","hidden")
-        raw_toggle.click()
-        expect(raw_guide).to_be_visible()
-        expect(raw_toggle).to_have_attribute("aria-pressed","true")
-        page.locator("#aiOverlayToggle").click()
-        expect(page.locator("#aiOverlayToggle")).to_have_attribute("aria-pressed","false")
-        expect(raw_guide).to_be_visible()
-        # Existing overlay opacity animates for 140ms. Assert settled
-        # visibility rather than sampling the first animation frame.
-        page.wait_for_function("Number(getComputedStyle(document.querySelector('#aiOverlayPathSvg').closest('.mdrv-drive-overlay')).opacity)<.01",timeout=3000)
-        expect(raw_guide).to_be_visible()
-        page.locator("#aiOverlayToggle").click()
-        expect(page.locator("#aiOverlayToggle")).to_have_attribute("aria-pressed","true")
-        page.wait_for_function("Number(getComputedStyle(document.querySelector('#aiOverlayPathSvg').closest('.mdrv-drive-overlay')).opacity)>.99",timeout=3000)
-        expect(raw_guide).to_be_visible()
-        expect(page.locator("#aiOverlayCurveLabel")).to_have_text("Confirmed command, not measured motion")
-        page.evaluate("window.scrollTo(0,0)")
+        # The confirmed-command corridor is now the sole driving guide.
+        # Visual-only prediction is deliberately unavailable during actuation;
+        # raw/safe outputs remain independently observable in backend status.
+        actual_guide=page.locator(".v17-live-physical-guide")
+        actual_toggle=page.locator("#aiOverlayToggle")
+        expect(actual_toggle).to_have_attribute("aria-pressed","true")
+        expect(page.locator("#aiOverlayPathSvg")).to_have_attribute("visibility","hidden")
+        assert ai.status()["last_raw_prediction"]!=ai.status()["last_safe_command"]
+        actual_toggle.click()
+        expect(actual_toggle).to_have_attribute("aria-pressed","false")
+        expect(actual_guide).to_be_hidden()
+        actual_toggle.click()
+        expect(actual_toggle).to_have_attribute("aria-pressed","true")
+        # A short actual path may legitimately be outside the frame. Require
+        # real projected pixels or an explicit unavailable-trajectory reason.
+        page.wait_for_function("""()=>{const g=document.querySelector('.v17-live-physical-guide'),n=document.querySelector('.v17-live-physical-note');return g&&(!g.hasAttribute('hidden')&&!!g.querySelector('[data-physical=surface]').getAttribute('d')||!!n&&!n.hidden&&n.dataset.tone==='warning'&&n.textContent.includes('Trajectory outside camera view'));}""",timeout=10000)
+        observed=[]
+        def track_motion(request):
+            if request.method=="POST" and request.url.endswith(("/api/ai/predict-once","/api/control/manual")):
+                observed.append(request.url)
+        page.on("request",track_motion)
+        try:
+            prediction.click()
+            expect(prediction).to_have_attribute("aria-pressed","false")
+            expect(prediction).to_have_class(re.compile(r"\\bv17-refused-glow\\b"))
+            expect(pad).to_be_hidden()
+            page.keyboard.press("ArrowUp")
+            page.wait_for_timeout(350)
+            assert observed==[],observed
+            assert ai.status()["drive_output_enabled"] is True
+            assert not zero(runtime)
+        finally:page.remove_listener("request",track_motion)
         shot("m07-dual-guide")
-        record("m07_independent_guides",raw_center=center,actual_center=actual_center,independent_toggles=True,source_label=page.locator("#aiOverlayCurveLabel").inner_text())
-        with page.expect_response(lambda response:response.request.method=="POST" and response.url.endswith("/api/ai/stop"),timeout=10000) as contextual_stop_response:
+        record("m07_independent_guides",actual_toggle=True,raw_and_safe_distinct=True,visual_refused_during_drive=True,manual_input_blocked_during_drive=True)
+        # Re-click the active mode to obtain confirmed neutral output before
+        # the joystick is restored; no hidden takeover or automatic resume.
+        with page.expect_response(lambda r:r.request.method=="POST" and r.url.endswith("/api/control/stop"),timeout=10000) as contextual_stop:
             primary.click()
-        contextual_stop=contextual_stop_response.value.json()
-        assert contextual_stop_response.value.status==200 and contextual_stop.get("ok") is True,contextual_stop
-        assert contextual_stop["ai"]["running"] is False
-        assert contextual_stop["ai"]["drive_output_enabled"] is False
-        wait(lambda: not ai.status()["running"] and not ai.status()["drive_output_enabled"] and zero(runtime))
-        expect(arm).not_to_be_checked()
-        expect(primary).to_have_text("Start AI preview")
+        neutral_ack(contextual_stop.value)
+        expect(primary).to_have_attribute("aria-pressed","false",timeout=15000)
+        idle()
         stopped_readback=page.request.get(origin+"/api/ai/status")
-        assert stopped_readback.ok,stopped_readback.status
-        stopped_ai=stopped_readback.json()["ai"]
-        assert stopped_ai["running"] is False and stopped_ai["drive_output_enabled"] is False,stopped_ai
-        assert zero(runtime)
+        assert stopped_readback.ok
+        neutral_ack(stopped_readback)
         record("contextual_drive_stop",backend_idle=True,drive_output_enabled=False,neutral=True)
         raw=drive()
         assert abs(raw["throttle"]-.8)<1e-4,raw
-        wait(lambda: not zero(runtime) and ai.status()["drive_output_enabled"])
-        # Actual keyboard takeover request must revoke AI drive, but not apply itself.
-        pad.focus()
-        with page.expect_response(lambda r:r.request.method=="POST" and r.url.endswith("/api/control/manual")) as refused:
+        expect(pad).to_be_hidden()
+        primary.click()
+        expect(primary).to_have_attribute("aria-pressed","false",timeout=15000)
+        idle()
+        record("real_model_takeover",raw_prediction=raw,explicit_mode_stop=True,neutral=True,ai_mode=ai.status()["mode"])
+        expect(pad).to_be_visible(timeout=15000)
+        expect(arm).not_to_be_checked()
+        manual_requests=[]
+        def watch_manual(request):
+            if request.method=="POST" and request.url.endswith("/api/control/manual"):manual_requests.append(request.url)
+        page.on("request",watch_manual)
+        try:
+            pad.focus()
             page.keyboard.down("ArrowUp")
-        assert refused.value.status==409,refused.value.status
-        expect(arm).not_to_be_checked()
-        wait(lambda: zero(runtime) and not ai.status()["drive_output_enabled"])
-        # DC1 removes the legacy AI mode label from the shared shell. Manual
-        # takeover refusal revokes drive authority but keeps inference in preview.
-        refusal_status=page.locator("#v17ModeNav [role=status]")
-        expect(refusal_status).to_be_visible()
-        expect(refusal_status).to_contain_text("reconfirm before driving",timeout=10000)
-        ai_readback=page.request.get(origin+"/api/ai/status")
-        assert ai_readback.ok,ai_readback.status
-        ai_state=ai_readback.json()["ai"]
-        assert ai_state["mode"]=="preview" and ai_state["running"] is True,ai_state
-        assert ai_state["drive_output_enabled"] is False,ai_state
-        assert zero(runtime)
-        # Capture only outcome and public virtual readback, not token/header.
-        record("real_model_takeover",raw_prediction=raw,first_input_status=refused.value.status,
-               neutral=zero(runtime),ai_mode=ai.status()["mode"])
-        # Preview mode is unarmed: keep explicit consent available so the
-        # operator can request manual authority while visual inference stays
-        # active. This claim alone must leave motor output neutral.
-        expect(arm).to_be_visible(timeout=10000)
-        expect(arm).not_to_be_checked()
-        arm_fresh()
-        assert ai.status()["mode"]=="preview" and ai.status()["running"] is True
-        pad.focus()
-        page.keyboard.down("ArrowUp") # actual repeated down, no new press
-        page.wait_for_timeout(350)
-        assert zero(runtime)
-        page.keyboard.up("ArrowUp")
-        with page.expect_response(lambda r:r.request.method=="POST" and r.url.endswith("/api/control/manual")) as accepted:
-            page.keyboard.press("ArrowUp")
-        assert accepted.value.ok
-        wait(lambda: not zero(runtime))
-        manual_preview_status=ai.status()
-        assert manual_preview_status["mode"]=="preview" and manual_preview_status["running"] is True,manual_preview_status
-        assert manual_preview_status["drive_output_enabled"] is False,manual_preview_status
+            expect(arm).to_be_checked(timeout=10000)
+            page.keyboard.down("ArrowUp")
+            page.wait_for_timeout(350)
+            assert manual_requests==[],manual_requests
+            idle()
+            page.keyboard.up("ArrowUp")
+            with page.expect_response(lambda r:r.request.method=="POST" and r.url.endswith("/api/control/manual"),timeout=10000) as accepted:
+                page.keyboard.press("ArrowUp")
+            assert accepted.value.ok
+            wait(lambda:not zero(runtime))
+        finally:
+            page.keyboard.up("ArrowUp")
+            page.remove_listener("request",watch_manual)
+        manual_status=ai.status()
+        assert manual_status["running"] is False and manual_status["drive_output_enabled"] is False
         snapshot=runtime.status()["engine"]["motor"]
-        record("held_input_rejected_fresh_accepted",manual_status=accepted.value.status,
-               virtual_output=[snapshot["left_intended"],snapshot["right_intended"]],ai_preview_preserved=True,
-               ai_drive_output_enabled=manual_preview_status["drive_output_enabled"])
+        record("held_input_rejected_fresh_accepted",manual_status=accepted.value.status,virtual_output=[snapshot["left_intended"],snapshot["right_intended"]],ai_idle=True,ai_drive_output_enabled=False)
         wait(lambda: recording_status()["last_saved_record"].get("motor_state",{}).get("last_command",{}).get("control_source")=="manual")
         assert recording_status()["active_session"]["session_id"]==m03_sid
         shot("manual-takeover")
@@ -553,7 +439,8 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
         page.locator("#v17SettingsBack").click()
         page.wait_for_url("**/drive?mode=ai")
         expect(page.locator("body")).to_have_attribute("data-pisd-v17","ai")
-        expect(arm).not_to_be_checked()
+        expect(arm).to_be_hidden()
+        no_pressed_modes()
         returned_ai=page.request.get(origin+"/api/ai/status")
         assert returned_ai.ok,returned_ai.status
         returned_state=returned_ai.json()["ai"]
@@ -574,7 +461,8 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
             page.locator("#aiSafetyRearm").click()
             wait(lambda: not ai.status()["camera_frame_fault_latched"])
             camera_rearmed=True
-        expect(arm).to_be_visible(timeout=10000)
+        expect(pad).to_be_visible(timeout=10000)
+        expect(arm).to_be_hidden()
         assert zero(runtime)
         quiet()
         record("settings_pause",neutral=True,auto_resume=False,live_preview_restarted=True,camera_latch_rearmed=camera_rearmed)
@@ -608,7 +496,7 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
         (Path(evidence)/"v17-m03-active-ai.json").write_text(json.dumps({"revision":revision,"hardware_enabled":False,"session_id":m03_sid,"frames":len(labels),"sources":sorted(str(x) for x in sources),"zip_sha256":hashlib.sha256(data).hexdigest(),"zip_file":dest.name},indent=2),encoding="utf-8")
         m03_sid=None
         # Hold a real browser motion HTTP request until STOP revokes its token.
-        arm_fresh()
+        if not arm.is_checked():arm_fresh()
         delayed=[]
         def hold(route):
             delayed.append(route)
@@ -619,11 +507,15 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
             if delayed: break
             page.wait_for_timeout(50)
         assert len(delayed)==1
-        stop_all()
+        with page.expect_response(lambda r:r.request.method=="POST" and r.url.endswith("/api/control/stop"),timeout=10000) as stop:
+            page.locator("#aiStopAll").click()
+        neutral_ack(stop.value)
         result=delayed[0].fetch()
         assert result.status==409,result.status
         delayed[0].fulfill(response=result)
         page.unroute("**/api/control/manual",hold)
+        expect(page.locator("body")).to_have_attribute("data-pisd-v17-transition","confirmed",timeout=10000)
+        expect(arm).not_to_be_checked()
         quiet()
         record("delayed_real_request",status=result.status,neutral=True)
         # Real worker camera stall and explicit rearm; no auto restart.
@@ -638,13 +530,14 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
         assert ai.status()["camera_frame_fault_latched"]
         expect(arm).to_be_hidden()
         expect(arm).not_to_be_checked()
+        no_pressed_modes()
         assert zero(runtime)
         expect(page.locator("#aiSafetyRearm")).to_be_visible()
         page.once("dialog",lambda dialog:dialog.accept())
         page.locator("#aiSafetyRearm").click()
         wait(lambda: not ai.status()["camera_frame_fault_latched"])
-        expect(arm).to_be_visible(timeout=10000)
-        expect(arm).to_be_enabled(timeout=10000)
+        expect(pad).to_be_visible(timeout=10000)
+        expect(primary).to_be_enabled(timeout=10000)
         expect(arm).not_to_be_checked()
         assert zero(runtime)
         quiet()
