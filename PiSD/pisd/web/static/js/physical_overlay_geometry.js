@@ -104,5 +104,31 @@
     out.surface=projected.surface.length>=3?"M "+projected.surface.map(p=>toSVG(p,k)).join(" L ")+" Z":"";
     return out;
   }
-  root.PiSDPhysicalGeometry={limits,mapCommand,validate,intrinsics,groundToCamera,trajectory,geometry,paths};
+  // Calibration-only flat-ground reference lattice. Use the exact same
+  // projection and frustum clipping as the physical corridor. This is not
+  // inferred scene geometry, obstacle detection or a measured floor grid.
+  function perspectiveGrid(p,g){
+    const empty={depth:"",cross:"",horizon:"",vanishing:"",visible:false};
+    if(!g?.ok||!validate(p,g.k.width,g.k.height))return empty;
+    const k=g.k,spacing=.5,halfWidth=3,depth=10;
+    const encode=points=>projectedLine(points,p,k).map(seg=>"M "+toSVG(seg[0],k)+" L "+toSVG(seg[1],k)).join(" ");
+    const along=[],across=[];
+    for(let i=-6;i<=6;i++){
+      const x=i*spacing;
+      along.push(encode([{x,z:p.forward_offset},{x,z:p.forward_offset+depth}]));
+    }
+    for(let i=1;i<=20;i++){
+      const z=p.forward_offset+i*spacing;
+      across.push(encode([{x:-halfWidth,z},{x:halfWidth,z}]));
+    }
+    // The forward direction's vanishing point is (cx,horizon). It is
+    // independent of camera height, translation, steering and throttle.
+    const vx=100*k.cx/k.width,vy=100*k.horizon/k.height;
+    const visible=Number.isFinite(vy)&&vy>=0&&vy<=100;
+    return {depth:along.filter(Boolean).join(" "),cross:across.filter(Boolean).join(" "),
+      horizon:visible?"M 0 "+vy+" H 100":"",
+      vanishing:visible?"M "+(vx-1.2)+" "+vy+" H "+(vx+1.2)+" M "+vx+" "+Math.max(0,vy-1.8)+" V "+Math.min(100,vy+1.8):"",
+      visible};
+  }
+  root.PiSDPhysicalGeometry={limits,mapCommand,validate,intrinsics,groundToCamera,trajectory,geometry,paths,perspectiveGrid};
 })(typeof window!=="undefined"?window:globalThis);

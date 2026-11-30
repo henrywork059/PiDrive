@@ -136,3 +136,5 @@ Continue PiDrive [workstream] from exact HEAD [SHA] on [branch/PR]. Verify live 
 - Owner requested removal of the separate prediction readiness textbox. Prediction notice visually hidden, explanation retained in tooltip and accessible status; no readiness or inference policy change. Browser verification outstanding.
 
 - Owner requested Physical V1-only calibration settings, explicit Save, and collapsible icon settings sidebar. Implemented settings UI with existing transaction/camera lifecycle; saved legacy keys and runtime driving renderer retained. Source-only; responsive, keyboard, persistence and regression gates unverified. No merge/version change or physical cutover.
+
+- Owner requested perspective guiding grid. Physical V1 calibration now has default-on independently toggleable ground lattice and calculated horizon/vanishing point, using the existing projection in live preview and Image diagram. Chosen 0.5m grid, 6m × 10m illustrative extent; source-only, untested. Physical driving cutover unchanged. No merge/version change.

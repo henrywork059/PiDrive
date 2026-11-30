@@ -133,3 +133,17 @@ body.v17-settings-page .v17-settings-categories button:focus-visible {outline-of
 .v17-settings-page .v17-overlay-save #v17Apply:not(:disabled) {border-color:var(--st-accent);background:var(--st-accent);color:var(--st-bg);font-weight:800}
 .v17-settings-page .v17-overlay-save #v17Apply:disabled {opacity:.48;cursor:not-allowed}
 .v17-settings-page #v17OverlaySaveStatus {font-size:.82rem;overflow-wrap:anywhere;min-width:0;flex:1 1 120px}
+
+/* Calibration reference lattice, separate from the teal driving corridor. */
+body.v17-settings-page :is(#v17PerspectiveGrid path,#v17PhysicalDiagram .v17-perspective-diagram-line) {
+  fill:none;stroke:#edf1f7;stroke-opacity:.38;stroke-width:1;
+  vector-effect:non-scaling-stroke;pointer-events:none;
+}
+body.v17-settings-page :is(#v17PerspectiveGrid path,#v17PhysicalDiagram .v17-perspective-diagram-line)[data-grid="cross"] {stroke-opacity:.26}
+body.v17-settings-page :is(#v17PerspectiveGrid path,#v17PhysicalDiagram .v17-perspective-diagram-line)[data-grid="horizon"] {
+  stroke:#ffbd57;stroke-opacity:.86;stroke-dasharray:5 4;stroke-width:1.3;
+}
+body.v17-settings-page :is(#v17PerspectiveGrid path,#v17PhysicalDiagram .v17-perspective-diagram-line)[data-grid="vanishing"] {
+  stroke:#ffbd57;stroke-opacity:1;stroke-width:2;
+}
+body.v17-settings-page .v17-perspective-grid-toggle input {accent-color:#57ffed}

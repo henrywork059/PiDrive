@@ -4,6 +4,7 @@
   const $=id=>document.getElementById(id),root=$("v17Calibration");
   if(!root)return;
   const G=window.PiSDPhysicalGeometry,guide=$("v17PhysicalGuide"),diagram=$("v17PhysicalDiagram"),tabs=$("v17PhysicalTabs");
+  const grid=$("v17PerspectiveGrid"),gridToggle=$("v17CalGrid");
   const field=k=>root.querySelector('[data-field="manual_drive.physical_overlay.'+k+'"]');
   const keys=Object.keys(G.limits),ns="http://www.w3.org/2000/svg";
   let last=null,tab="side",focused="camera_height";
@@ -20,9 +21,13 @@
     diagram.setAttribute("preserveAspectRatio",tab==="image"?"none":"xMidYMid meet");
     diagram.style.aspectRatio=tab==="image"?g.k.width+" / "+g.k.height:"16 / 9";
     if(tab==="image"){
+      if(gridToggle.checked){
+        const lattice=G.perspectiveGrid(p,g);
+        for(const key of ["depth","cross","horizon","vanishing"])element("path",{d:lattice[key],class:"v17-perspective-diagram-line","data-grid":key});
+      }
       const y=100*g.k.horizon/g.k.height,cy=p.optical_y*100;
       line([0,cy],[100,cy],focused==="optical_y");line([50,cy-3],[50,cy+3],true);
-      if(y>=0&&y<=100)line([0,y],[100,y],focused==="pitch"||focused==="horizontal_fov");
+      if(!gridToggle.checked&&y>=0&&y<=100)line([0,y],[100,y],focused==="pitch"||focused==="horizontal_fov");
       label(3,8,"Optical centre "+cy.toFixed(1)+"%");
       label(3,15,"Horizon "+y.toFixed(1)+"%");
       for(const [k,d] of Object.entries(G.paths(g)))element("path",{d,"data-role":k==="surface"?"corridor":k,"data-highlight":k==="center"});
@@ -76,6 +81,13 @@
     $("v17CalSteeringOut").textContent=String(s);$("v17CalThrottleOut").textContent=String(t);
     const g=G.geometry(p,w,h,s,t,state.confirmed.motor,state.confirmed.camera);
     const paths=G.paths(g);
+    const lattice=gridToggle.checked&&g.ok?G.perspectiveGrid(p,g):null;
+    grid.toggleAttribute("hidden",!lattice);
+    for(const el of grid.querySelectorAll("[data-grid]")){
+      const d=lattice?.[el.dataset.grid]||"";
+      if(el.getAttribute("d")!==d)el.setAttribute("d",d);
+    }
+    gridToggle.title=!g.ok?"Perspective grid unavailable: "+g.reason:lattice&&!lattice.visible?"Calculated vanishing point outside the image. Visible ground grid is clipped to the frame.":"Projected flat-ground reference grid; 0.5 metre spacing. Amber cross marks the calculated forward vanishing point.";
     for(const el of guide.querySelectorAll("path")){el.setAttribute("d",paths[el.dataset.physical]);el.style.opacity=String(el.dataset.physical==="surface"?p.opacity*.18:p.opacity);}
     const enabled=$("v17CalShow").checked&&root.querySelector('[data-field="manual_drive.overlay.enabled"]').checked;
     guide.toggleAttribute("hidden",!g.ok||!enabled);

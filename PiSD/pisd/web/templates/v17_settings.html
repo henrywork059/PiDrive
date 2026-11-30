@@ -65,12 +65,14 @@
             <button id="v17CalFreeze" type="button" disabled>Close preview</button>
             <span>Physical V1</span>
             <label><input id="v17CalShow" type="checkbox" checked> Show preview guides</label>
+            <label class="v17-perspective-grid-toggle" title="Projected flat-ground reference grid; 0.5 metre spacing. Amber cross marks the calculated forward vanishing point."><input id="v17CalGrid" type="checkbox" checked> Perspective grid</label>
           </div>
           <p id="v17PhysicalProjectionNotice" role="status" hidden></p>
           <div class="v17-calibration-frame" id="v17CalFrame">
             <div id="v17CalIdle" class="v17-calibration-idle">Camera preview idle</div>
             <img id="v17CalImage" alt="Live camera calibration preview" hidden>
             <svg id="v17CalGuide" viewBox="0 0 100 100" preserveAspectRatio="none" aria-label="Experimental physical road guide over the camera" role="img">
+              <g id="v17PerspectiveGrid" class="v17-perspective-grid" hidden aria-hidden="true"><path data-grid="depth"/><path data-grid="cross"/><path data-grid="horizon"/><path data-grid="vanishing"/></g>
               <g id="v17PhysicalGuide" hidden><path data-physical="surface"/><path data-physical="left"/><path data-physical="right"/><path data-physical="center"/></g>
             </svg>
           </div>

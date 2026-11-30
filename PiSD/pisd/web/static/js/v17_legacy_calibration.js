@@ -53,7 +53,7 @@
     if(!current.active||!current.confirmed)return;
     window.PiSDPhysicalCalibration?.render(current);
   }
-  for(const el of [show,steer,throttle])el.addEventListener("input",redraw);
+  for(const el of [show,$("v17CalGrid"),steer,throttle])el.addEventListener("input",redraw);
   $("v17CalZero").onclick=()=>{steer.value="0";throttle.value="0";redraw();};
   window.PiSDV17Calibration={update(state){
     current=state;
