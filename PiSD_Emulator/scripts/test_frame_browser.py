@@ -221,7 +221,7 @@ class FrameTest(unittest.TestCase):
                     frame.locator("#drivingCockpitToggle").click()
                     expect(frame.locator("body")).to_have_attribute("data-pisd-cockpit", "immersive")
                     self.assertEqual(frame.locator("#mdrvArm").is_checked(), before_arm)
-                    frame.locator("#mdrvLiveCamera").click()
+                    expect(frame.locator("#mdrvLiveCamera")).to_have_count(0)
                     expect(frame.locator("#mdrvPreview")).to_have_attribute("data-preview-mode", "live", timeout=10000)
                     def live_alignment():
                         return frame.locator("#mdrvPreviewFrame").evaluate("""el => {

@@ -77,8 +77,8 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
         expect(page.locator("body")).to_have_attribute("data-pisd-v17-ready","true")
         expect(arm).not_to_be_checked()
         assert zero(runtime)
-        page.locator("#aiLive").click()
-        expect(page.locator("#aiPreviewFrame")).to_have_attribute("data-preview-mode","live")
+        expect(page.locator("#aiLive")).to_have_count(0)
+        expect(page.locator("#aiPreviewFrame")).to_have_attribute("data-preview-mode","live",timeout=15000)
         expect(pad).to_be_visible()
         primary=page.locator("#v17AIPrimaryAction")
         expect(primary).to_have_text("Start AI preview",timeout=10000)
@@ -339,9 +339,7 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
             record(name+"_explicit_recovery",stop_status=recovery_stop.value.status,neutral=True,
                    ai_stop_status=recovery_ai_stop.value.status,action_enabled_after_ack=True,consent_unchecked=True)
         page.remove_listener("request",observe_start)
-        if page.locator("#aiPreviewFrame").get_attribute("data-preview-mode")!="live":
-            page.locator("#aiLive").click()
-            expect(page.locator("#aiPreviewFrame")).to_have_attribute("data-preview-mode","live")
+        expect(page.locator("#aiPreviewFrame")).to_have_attribute("data-preview-mode","live",timeout=15000)
         expect(pad).to_be_visible()
         expect(primary).to_have_text("Start AI preview",timeout=10000)
         primary.click()
@@ -562,11 +560,11 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
         assert returned_state["running"] is False and returned_state["drive_output_enabled"] is False,returned_state
         assert zero(runtime)
         # Leaving the AI page for Settings interrupts its camera stream.
-        # Resume live preview explicitly and verify advancing frames before
+        # Automatic live preview reconnects; verify advancing frames before
         # any later fresh drive consent; clear a latched camera fault only
         # after neutral output and a newly observed frame.
         frame_before=camera.get_jpeg_frame_info()[1]
-        page.locator("#aiLive").click()
+        expect(page.locator("#aiPreviewFrame")).to_have_attribute("data-preview-mode","live",timeout=15000)
         wait_for_fresh_frame(frame_before)
         camera_rearmed=False
         if ai.status()["camera_frame_fault_latched"]:

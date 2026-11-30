@@ -97,3 +97,10 @@ Continue PiDrive [workstream] from exact HEAD [SHA] on [branch/PR]. Verify live 
 - DC5 exact-head PASS: browser acceptance 46331818309, browser diagnostics 46331818322, AI/replay 46331818306, Windows Qt 46331818304, hardware-free regression 46331818316. RC06–08 46331818338 SKIPPED; performance qualification was not triggered for this DC5 candidate. Artifact 15338547174, SHA-256 `150aa4eb36f6626bce3fa8426a2474cd7f45a35aa3ddc9899589f55bf27417e7`, independently inspected: manifest/index bind to exact head with hardware disabled; 9 reports, 54 PNGs, and 4 ZIPs matched indexed hashes; PNG formats/dimensions and ZIP CRC/member lists verified; D01–D10 retained, D05 PARTIAL. The index organizes evidence but does not interpret pixels or establish design acceptance.
 - Local DC5 code-candidate checks: focused tests 9/9 PASS, Python compilation PASS, diff check PASS. Full local browser execution was unavailable because pinned Playwright was absent; exact combined-source GitHub CI above passed.
 - No physical tests, stable promotion, release, deployment, or owner acceptance. Next authorized work must address remaining D05/D06 evidence and owner design/functional acceptance; do not infer acceptance from the index or green scoped CI.
+
+
+## V17 owner camera startup correction — 2026-11-30
+
+- Owner request: no Start live button; automatically connect camera when entering V17 Manual/AI. Base `e8388b7435d6b045b30369f0fde8c4eca9b8f930`, PiSD 1.0.0 candidate. Scope is V17-D01 camera-first UX, not new authority or release policy. Classic and Camera settings controls remain intact.
+- Candidate removes the buttons, starts once on cold entry, reuses warm camera, reports refusal, and retains explicit motor/AI authorization and safety latches. Updated existing browser probes and added refusal/reload/warm-reuse assertions. See `PiSD/PATCH_NOTES/V17_CAMERA_AUTOSTART_OWNER_CORRECTION.md`.
+- Implementation candidate only; exact CI, screenshot inspection, design and owner acceptance remain pending. No physical tests, merge, stable promotion, release or deployment.

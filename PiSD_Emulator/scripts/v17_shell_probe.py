@@ -266,6 +266,41 @@ def capture_v17_shell(browser, runtime, origin, output, revision, outer_page):
                   fit:getComputedStyle(i).objectFit,viewport:[innerWidth,innerHeight]};
         }""")
 
+    # Isolated cold entry, refusal and recovery: no user camera button,
+    # no repeated start request, and no automatic motor/AI authorization.
+    cold=browser.new_context(viewport={"width":1024,"height":768})
+    try:
+        page=cold.new_page()
+        page.bring_to_front()
+        neutral()
+        stopped=page.request.post(origin+"/api/camera/stop",data={})
+        assert stopped.ok and stopped.json().get("ok") is True,stopped.status
+        starts=[]
+        def refuse_start(route):
+            starts.append(route.request.url)
+            route.fulfill(status=503,content_type="application/json",body=json.dumps({"ok":False,"message":"Injected camera startup refusal"}))
+        page.route("**/api/camera/start",refuse_start)
+        page.goto(origin+"/drive?mode=manual",wait_until="domcontentloaded")
+        expect(page.locator("#v17CameraActions")).to_have_attribute("data-state","error",timeout=15000)
+        expect(page.locator("#v17CameraActions")).to_be_visible()
+        expect(page.locator("#mdrvLiveCamera")).to_have_count(0)
+        expect(page.locator("#mdrvPreviewFrame")).not_to_have_attribute("data-preview-mode","live")
+        page.wait_for_timeout(3000)
+        assert len(starts)==1,starts
+        expect(page.locator("#mdrvArm")).not_to_be_checked()
+        neutral()
+        page.unroute("**/api/camera/start")
+        with page.expect_response(lambda res:res.url.endswith("/api/camera/start") and res.request.method=="POST",timeout=15000) as started:
+            page.reload(wait_until="domcontentloaded")
+        assert started.value.ok and started.value.json().get("ok") is True
+        expect(page.locator("#mdrvPreviewFrame")).to_have_attribute("data-preview-mode","live",timeout=15000)
+        page.wait_for_function("""()=>{const i=document.querySelector('#mdrvPreview');return i.naturalWidth>0&&new URL(i.currentSrc||i.src,location.href).pathname==='/video_feed';}""",timeout=15000)
+        expect(page.locator("#mdrvArm")).not_to_be_checked()
+        neutral()
+        report["camera_autostart"]={"cold_failure_visible":True,"single_attempt":True,"reload_recovery":True,"authorization":False}
+    finally:
+        cold.close()
+
     for width, height in ((1440,900),(390,844)):
         context = browser.new_context(viewport={"width":width,"height":height})
         try:
@@ -308,7 +343,7 @@ def capture_v17_shell(browser, runtime, origin, output, revision, outer_page):
                     shell_ids={"v17CameraStage","v17ModeNav","v17CameraActions","v17CorridorControls","v17AuthorityControls","v17JoystickDock","v17JoystickHelp","v17AIPrimaryAction"}
                     relocated_header_ids={"mdrvGlobalCode","mdrvRefresh","aiGlobalCode","aiRunMode","aiModelReady"}
                     from collections import Counter
-                    expected=Counter(classic_ids[mode])-Counter(relocated_header_ids)
+                    expected=Counter(classic_ids[mode])-Counter(relocated_header_ids)-Counter([live[1:]])
                     actual=Counter(ids)-Counter(shell_ids)
                     assert expected==actual, {"missing":list((expected-actual).elements()),"unexpected":list((actual-expected).elements())}
                     assert page.locator("#mdrvPreviewFrame,#aiPreviewFrame").count()==1
@@ -326,6 +361,9 @@ def capture_v17_shell(browser, runtime, origin, output, revision, outer_page):
                         expect(legacy_ai_actions).to_have_count(3)
                         assert legacy_ai_actions.evaluate_all("els=>els.every(el=>el.hidden)")
                     neutral()
+                    expect(page.locator(live)).to_have_count(0)
+                    expect(page.locator(frame)).to_have_attribute("data-preview-mode","live",timeout=15000)
+                    page.wait_for_function("""s => { const i=document.querySelector(s+' img');return i&&new URL(i.currentSrc||i.src,location.href).pathname==='/video_feed'&&i.naturalWidth>0; }""",arg=frame,timeout=15000)
                     # Decoded synthetic frames exercise the real rendering
                     # geometry independently of the emulator camera's aspect.
                     case["aspect_cases"]=[]
@@ -337,8 +375,10 @@ def capture_v17_shell(browser, runtime, origin, output, revision, outer_page):
                         }""",[fw,fh])
                         page.wait_for_function("""([s,w,h])=>{const f=document.querySelector(s),i=f.querySelector('img'),o=f.querySelector('.mdrv-drive-overlay'),a=i.getBoundingClientRect(),b=o.getBoundingClientRect();return i.naturalWidth===w&&i.naturalHeight===h&&a.height>0&&Math.abs(a.width/a.height-w/h)<.03&&['x','y','width','height'].every(k=>Math.abs(a[k]-b[k])<=2)&&getComputedStyle(i).objectFit==='contain';}""",arg=[frame,fw,fh],timeout=10000)
                         case["aspect_cases"].append(alignment(page,frame))
+                    # Reload after the synthetic geometry fixture; warm camera
+                    # entry must reconnect exactly one stream without a start POST.
                     offset=len(requests)
-                    page.locator(live).click()
+                    page.reload(wait_until="domcontentloaded")
                     expect(page.locator(frame)).to_have_attribute("data-preview-mode","live",timeout=15000)
                     page.wait_for_function("""s => { const i=document.querySelector(s+' img');return i&&new URL(i.currentSrc||i.src,location.href).pathname==='/video_feed'&&i.naturalWidth>0; }""",arg=frame,timeout=15000)
                     for theme in ("dark","light","contrast"):
@@ -390,6 +430,8 @@ def capture_v17_shell(browser, runtime, origin, output, revision, outer_page):
                     case["quiet_requests"]=[path for _,path,_ in quiet_events]
                     case["stream_requests"]=sum(method=="GET" and path=="/video_feed" for method,path,_ in requests[offset:])
                     assert case["stream_requests"]==1,case
+                    assert not any(method=="POST" and path=="/api/camera/start" for method,path,_ in requests[offset:]),requests[offset:]
+                    case["warm_camera_reused"]=True
                     neutral()
                     expect(page.locator(arm)).not_to_be_checked()
                     # The original STOP dispatcher must retain the AI-specific

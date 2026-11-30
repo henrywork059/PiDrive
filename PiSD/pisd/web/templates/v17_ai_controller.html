@@ -13,7 +13,7 @@
           <span class="mdrv-code" data-code-for="ai">PISD-OK-000</span>
         </div>
       </div>
-      <p class="ai-summary">Runtime: <strong id="aiRuntimeMode" class="pisd-runtime-status" data-tone="warning">Checking</strong> · Load a model, start live, then preview or drive.</p>
+      <p class="ai-summary">Runtime: <strong id="aiRuntimeMode" class="pisd-runtime-status" data-tone="warning">Checking</strong> · Load a model, then explicitly request preview or drive.</p>
       <section class="pisd-readiness-strip" id="aiReadinessStrip" aria-label="Operating-mode readiness" role="status" aria-live="polite">
         <div class="pisd-readiness-item"><span>Camera</span><strong id="aiReadyCamera" data-tone="warning">Checking</strong></div>
         <div class="pisd-readiness-item"><span>Model</span><strong id="aiReadyModel" data-tone="warning">Checking</strong></div>
@@ -73,7 +73,6 @@
           <div class="mdrv-camera-head-actions ai-camera-head-actions">
             <button type="button" class="mdrv-button" id="drivingCockpitToggle" aria-pressed="false" aria-controls="aiPreviewFrame" title="Temporary camera-priority layout. Does not start camera, motors or AI.">Cockpit view</button>
           <button id="aiOverlayToggle" class="mdrv-button mdrv-overlay-toggle" type="button" aria-pressed="true" title="Show or hide the AI model path overlay drawn from the safe AI steering/throttle command.">Overlay: On</button>
-            <button id="aiLive" class="mdrv-button mdrv-live-action ai-button">Start live</button>
             <button id="aiSaveSnapshot" class="mdrv-button mdrv-snapshot-action ai-button" type="button" aria-describedby="aiRecordingNotice">Snapshot</button>
             <button id="aiRecordToggle" class="mdrv-button ai-button ai-ai-record-action" type="button" aria-describedby="aiRecordingState aiRecordingNotice">Record</button>
             <span id="aiRecordingState" class="mdrv-recording-indicator" data-recording="off">REC off</span>
@@ -82,7 +81,7 @@
         </div>
         <div class="mdrv-recording-details" aria-label="Confirmed recording details">
           <span id="aiRecordingSession">Session: unknown</span>
-          <span id="aiRecordingNotice" role="status" aria-live="polite" aria-atomic="true">Capture ready. Start live camera before recording or taking a snapshot.</span>
+          <span id="aiRecordingNotice" role="status" aria-live="polite" aria-atomic="true">Connecting camera.</span>
         </div>
         <div class="ai-button-row ai-run-buttons ai-preview-run-actions" aria-label="AI run controls">
           <button id="aiStartPreview" class="mdrv-button mdrv-primary ai-button ai-button-primary">Start AI preview</button>
@@ -91,7 +90,7 @@
             <button id="aiSafetyRearm" class="mdrv-button ai-button ai-button-secondary" type="button" title="After a stale camera fault, verify fresh frames and clear the safety latch. Does not start motion.">Rearm camera fault</button>
         </div>
         <div id="aiPreviewFrame" class="mdrv-preview-frame ai-preview-frame mdrv-overlay-enabled" data-preview-mode="idle" data-preview-state="idle" data-overlay-source="ai-stopped" data-overlay-motion="stopped">
-          <img id="aiPreviewImage" alt="AI camera preview" data-preview-mode="idle" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1280 720'%3E%3Crect width='1280' height='720' fill='%23020617'/%3E%3Ctext x='640' y='340' fill='%2394a3b8' font-family='Arial,sans-serif' font-size='42' text-anchor='middle'%3EAI preview idle%3C/text%3E%3Ctext x='640' y='398' fill='%2364748b' font-family='Arial,sans-serif' font-size='26' text-anchor='middle'%3EStart live, then run AI preview%3C/text%3E%3C/svg%3E" />
+          <img id="aiPreviewImage" alt="AI camera preview" data-preview-mode="idle" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1280 720'%3E%3Crect width='1280' height='720' fill='%23020617'/%3E%3Ctext x='640' y='340' fill='%2394a3b8' font-family='Arial,sans-serif' font-size='42' text-anchor='middle'%3EAI preview idle%3C/text%3E%3Ctext x='640' y='398' fill='%2364748b' font-family='Arial,sans-serif' font-size='26' text-anchor='middle'%3EConnecting camera%3C/text%3E%3C/svg%3E" />
           <div id="aiDriveOverlay" class="mdrv-drive-overlay ai-drive-overlay" aria-live="off">
             <div class="mdrv-overlay-hud mdrv-overlay-hud-top ai-overlay-hud">
               <span>AI road guide</span>
@@ -140,7 +139,7 @@
             </div>
           </div>
         </div>
-        <p id="aiPreviewCaption" class="mdrv-capture-notice ai-preview-caption" role="status" aria-live="polite">Preview is idle. Use Start live first, then start AI preview before enabling AI drive.</p>
+        <p id="aiPreviewCaption" class="mdrv-capture-notice ai-preview-caption" role="status" aria-live="polite">Connecting camera. AI preview and drive require separate actions.</p>
       </section>
 
       <section class="mdrv-panel ai-panel" id="aiModelPanel">
