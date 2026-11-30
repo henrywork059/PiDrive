@@ -226,7 +226,7 @@
     for(const button of buttons){
       const selected=!uncertain&&button.dataset.driveMode===mode;
       button.setAttribute("aria-pressed",String(selected));
-      button.disabled=busy||offline||panelOpen||document.body.dataset.v17AIActivationPending==="true"||!names[mode]||ai.running===true||ai.drive_output_enabled===true||observed?.motor?.manual_lease_active!==false;
+      button.disabled=busy||offline||uncertain||panelOpen||document.body.dataset.v17AIActivationPending==="true"||!names[mode]||ai.running===true||ai.drive_output_enabled===true||observed?.motor?.manual_lease_active!==false;
     }
   }
   async function api(path,body){
@@ -239,7 +239,7 @@
       return data;
     }finally{clearTimeout(timer);}
   }
-  window.PiSDV17DrivingModes={observe(status,lost){
+  window.PiSDV17DrivingModes={isConfirmed:()=>!busy&&!offline&&!uncertain&&Boolean(names[mode]),observe(status,lost){
     observed=status;offline=lost;
     if(!busy){
       const ai=status?.ai_mode||status?.ai||{},actual=ai.settings?.output_mode;

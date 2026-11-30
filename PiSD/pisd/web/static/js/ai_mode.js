@@ -1345,7 +1345,8 @@
     const manualThrottleMode=ai.settings?.output_mode==="steering_manual_throttle";
     const emulatorOnlyBlocked=manualThrottleMode && (lastReadinessStatus?.runtime_mode!=="emulator" || lastReadinessStatus?.hardware_requested!==false);
     const manualBusy=lastReadinessStatus?.motor?.manual_lease_active===true||manualDriveDragging||manualDriveKeyboardThrottle!==0||manualDriveKeyboardSteering!==0;
-    const safeToStart = idle && readinessAllowsDrive && !emulatorOnlyBlocked && !manualBusy;
+    const modeKnown=document.body.dataset.v17Unified!=="true"||window.PiSDV17DrivingModes?.isConfirmed()===true;
+    const safeToStart = idle && readinessAllowsDrive && !emulatorOnlyBlocked && !manualBusy && modeKnown;
     const authorized = driveConfirmationEnabled();
     const canRequest = Boolean(window.PiSDV17DriveAuthority?.canRequest(lastReadinessStatus, readinessOffline));
     const action = idle ? 'drive' : 'stop';
@@ -1367,6 +1368,7 @@
         !idle?(ai.drive_output_enabled?'AI driving active':'AI preview active'):
         emulatorOnlyBlocked?'Manual throttle: emulator only':
         manualBusy?'Release manual controls before activating':
+        !modeKnown?'Confirm driving mode before activating':
         transitionBlocksStart?'Confirm STOP before activating':
         ai.model_ready!==true?'Load a ready AI model':
         !cameraReady?'Waiting for live camera':
@@ -1587,7 +1589,7 @@
     try {
       await api('/api/camera/start', { method: 'POST', body: {} }).catch(() => null);
       const manualCapture=document.body.dataset.v17Unified==="true"&&lastAIStatus?.drive_output_enabled===false;
-      const data = await api('/api/recording/capture', { method: 'POST', body: { label: manualCapture?'manual_drive_capture':'ai_mode_capture', command_source: 'ai_safe_command', ...(v17Capture ? {command_source:'v17_actual_command'} : {}) } });
+      const data = await api('/api/recording/capture', { method: 'POST', body: { label: manualCapture?'manual_capture':'ai_mode_capture', command_source: 'ai_safe_command', ...(v17Capture ? {command_source:'v17_actual_command'} : {}) } });
       if (data.ok !== true) throw new Error('Recording acknowledgement missing.');
       if (v17Capture && !(data.record?.frame_id && data.record?.relative_file)) throw new Error('Capture file identity missing.');
       renderRecording(data.recording || {});
@@ -1628,7 +1630,7 @@
       } else {
         await api('/api/camera/start', { method: 'POST', body: {} }).catch(() => null);
         const manualCapture=document.body.dataset.v17Unified==="true"&&lastAIStatus?.drive_output_enabled===false;
-        const fps = manualCapture?clamp(Number(lastReadinessStatus?.settings?.manual_drive?.recording_fps),.2,30,20):clamp(Number(els.aiUpdateHz?.value || 20), 0.2, 30, 20);
+        const fps = manualCapture?clamp(Number(lastReadinessStatus?.settings?.manual_drive?.recording_fps),.2,30,6):clamp(Number(els.aiUpdateHz?.value || 20), 0.2, 30, 20);
         const data = await api('/api/recording/start', { method: 'POST', body: { label: manualCapture?'manual_drive':'ai_mode', fps, command_source: 'ai_safe_command', ...(v17Capture ? {command_source:'v17_actual_command'} : {}) } });
         if (data.ok !== true) throw new Error('Recording acknowledgement missing.');
         renderRecording(data.recording || {});

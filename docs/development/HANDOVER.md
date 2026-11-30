@@ -162,3 +162,5 @@ Continue PiDrive [workstream] from exact HEAD [SHA] on [branch/PR]. Verify live 
 - Owner reported missing AI settings update. Added explicit cockpit AI settings entry and deep links from AI Model/Driving, visible locked panel on STOP failure with retry, V17 asset revision and no-store HTML. Actual local cause unverified; JS syntax only, browser/runtime qualification outstanding. No merge/version change.
 
 - Owner approved unified driving cockpit: one AI controller/camera, manual input when idle, top-left prediction-only brain, two capture actions, bottom-centre three mode icons with guarded persisted selection, independent activation and STOP. Both old /drive mode URLs retained, Classic unchanged. JS syntax parsed; browser/recording/safety verification outstanding. No merge/version change.
+
+- Follow-up: retained original manual snapshot label/rate fallback, mode-confirmation gate and visible prediction errors. JavaScript syntax only; original safety/physical restrictions unchanged.

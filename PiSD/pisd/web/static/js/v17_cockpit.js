@@ -122,6 +122,7 @@
     function message(value){
       if(notice.textContent!==value)notice.textContent=value;
       notice.hidden=!value;
+      notice.dataset.tone=/unavailable|expired|timed out|stopped|Wait for|stale/i.test(value)?"warning":"neutral";
       predict.title=value||"Toggle live visual AI prediction (no motor authority)";
     }
     function clear(reason=""){

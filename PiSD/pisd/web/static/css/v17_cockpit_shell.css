@@ -923,3 +923,5 @@ body.v17-cockpit-page[data-v17-unified="true"] #v17JoystickDock {bottom:calc(12p
 @media(max-height:480px) and (min-width:621px){body.v17-cockpit-page .v17-driving-mode-dock{bottom:6px}}
 @media(prefers-reduced-motion:reduce){body.v17-cockpit-page .v17-driving-mode-button{transition:none}}
 @media(forced-colors:active){body.v17-cockpit-page .v17-driving-mode-button[aria-pressed="true"]{outline:2px solid Highlight}}
+
+body.v17-cockpit-page[data-v17-unified="true"] #v17CorridorControls .v17-manual-prediction-status[data-tone="warning"]:not([hidden]) {position:absolute;top:100%;left:0;margin-top:4px;width:min(250px,70vw);height:auto;overflow-wrap:anywhere;clip-path:none;padding:5px 8px;border-radius:6px;background:var(--v17-shell-bg,#17191d);color:var(--v17-shell-amber,#ffbd57);font-size:.72rem;}
