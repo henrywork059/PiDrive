@@ -122,7 +122,8 @@ function restProjection(q){
   assert.ok(actual.ok&&preview.ok);
   assert.equal(actual.previewKind,"reference");
   assert.deepEqual(actual.paths,G.paths(preview));
-  close(actual.center.at(-1).z-actual.center[0].z,q.maximum_speed*q.lookahead);
+  close(actual.referenceNominalSpan,.25*q.maximum_speed*q.lookahead);
+  close(actual.center.at(-1).z-actual.center[0].z,actual.referenceNominalSpan);
   for(let i=0;i<actual.left.length;i++)close(actual.right[i].x-actual.left[i].x,q.corridor_width);
   return actual;
 }
@@ -170,3 +171,26 @@ for(const throttle of [.4,.6,1]){
   }
 }
 console.log("Off-frame distinction, visible-ground interval and moving saved-setting sensitivity passed");
+
+/* Compact rest guide: full calibrated width, quarter-speed horizon. */
+close(baselineRest.referenceNominalSpan,.4);
+close(baselineRest.center.at(-1).z-baselineRest.center[0].z,.4);
+for(const changes of [{maximum_speed:.4},{maximum_speed:1.6},{lookahead:1},{lookahead:4},{corridor_width:.09},{corridor_width:.36},{pitch:15},{horizontal_fov:65},{camera_height:.35},{optical_y:.6}]){
+  const q={...restBase,...changes},actual=restProjection(q);
+  assert.ok(actual.paths.surface!==baselineRest.paths.surface,JSON.stringify(changes));
+}
+// A pure camera-forward translation shifts the first visible ground and
+// entire reference in axle coordinates, not its camera-relative pixels.
+const shifted=restProjection({...restBase,forward_offset:.2});
+close(shifted.center[0].z-baselineRest.center[0].z,.1);
+assert.deepEqual(shifted.paths,baselineRest.paths);
+const clippedParams={...restBase,pitch:70,lookahead:10,maximum_speed:5};
+const clipped=G.calibrationGeometry(clippedParams,426,240,0,0,{});
+assert.equal(clipped.previewKind,"reference");
+close(clipped.referenceNominalSpan,12.5);
+assert.ok(clipped.center.at(-1).z-clipped.center[0].z<clipped.referenceNominalSpan);
+assert.equal(G.confirmedGeometry(restBase,426,240,-.2,-.2,-.2).previewKind,"reverse");
+const pivot=G.confirmedGeometry(restBase,426,240,0,.4,-.4);
+assert.equal(pivot.previewKind,"reference");
+close(pivot.referenceNominalSpan,.4);
+console.log("Compact rest-reference span and calibration sensitivity passed");

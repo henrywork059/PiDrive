@@ -157,14 +157,14 @@
     const interval=forwardGroundInterval(p,k);
     if(!interval)return null;
     const {near,far}=interval;
-    // A resting reference has no actual travel distance. Its configured
-    // nominal visible-ground span is maximum speed × lookahead. Camera
-    // height affects projection and visibility, never this span.
-    const length=p.maximum_speed*p.lookahead;
+    // Compact stationary/pivot visual reference, not travel prediction.
+    // One quarter of the configured full-speed horizon, anchored at first
+    // visible ground. No fixed metre floor or pixel-size override.
+    const length=.25*p.maximum_speed*p.lookahead;
     const end=Math.min(far,near+length);
     const center=[{x:0,z:near,theta:0},{x:0,z:end,theta:0}];
     const left=center.map(q=>({x:-p.corridor_width/2,z:q.z})),right=center.map(q=>({x:p.corridor_width/2,z:q.z}));
-    return {center,left,right};
+    return {center,left,right,referenceNominalSpan:length};
   }
   function calibrationGeometry(p,w,h,s,t,motor,camera={}){
     return previewGeometry(geometry(p,w,h,s,t,motor,camera),p,t);

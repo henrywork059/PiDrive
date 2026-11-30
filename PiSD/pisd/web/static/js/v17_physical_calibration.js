@@ -8,7 +8,7 @@
   const field=k=>root.querySelector('[data-field="manual_drive.physical_overlay.'+k+'"]');
   const keys=Object.keys(G.limits),ns="http://www.w3.org/2000/svg";
   let last=null,tab="side",focused="camera_height";
-  const help={camera_height:"Camera height above flat ground (metres)",pitch:"Downward camera pitch (degrees)",horizontal_fov:"Effective horizontal field of view (degrees)",forward_offset:"Camera forward offset from axle (metres)",optical_y:"Optical centre as fraction of image height",wheel_track:"Distance between wheel centres (metres)",corridor_width:"Constant projected corridor width (metres)",turn_correction:"Experimental angular-rate scale",maximum_speed:"Estimated speed at unit logical wheel command (metres per second)",lookahead:"Prediction duration (seconds); at rest, reference length is estimated maximum speed × lookahead",opacity:"Guide opacity (fraction)"};
+  const help={camera_height:"Camera height above flat ground (metres)",pitch:"Downward camera pitch (degrees)",horizontal_fov:"Effective horizontal field of view (degrees)",forward_offset:"Camera forward offset from axle (metres)",optical_y:"Optical centre as fraction of image height",wheel_track:"Distance between wheel centres (metres)",corridor_width:"Constant projected corridor width (metres)",turn_correction:"Experimental angular-rate scale",maximum_speed:"Estimated speed at unit logical wheel command (metres per second)",lookahead:"Prediction duration (seconds); at rest, reference span is 25% of estimated maximum speed × lookahead",opacity:"Guide opacity (fraction)"};
   function element(tag,attrs,text){
     const e=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));if(text)e.textContent=text;diagram.append(e);return e;
   }
@@ -174,7 +174,7 @@
     $("v17CorridorLegend").hidden=!corridorVisible;
     const message=!g.ok?g.reason:!enabled||p.opacity===0?"Guide hidden":
       g.previewKind==="reverse"?"Reverse · guide hidden":
-      g.previewKind==="reference"?"Reference corridor · "+g.referenceReason+" · "+(g.center.at(-1).z-g.center[0].z).toFixed(3)+" m visible span (nominal "+(p.maximum_speed*p.lookahead).toFixed(3)+" m)":
+      g.previewKind==="reference"?"Reference corridor · "+g.referenceReason+" · "+(g.center.at(-1).z-g.center[0].z).toFixed(3)+" m visible span (nominal "+g.referenceNominalSpan.toFixed(3)+" m)":
       g.previewKind==="unavailable"?(g.referenceReason||"No visible forward ground")+" · check camera angle / lookahead":
       g.truncated?"Path limited to 90°":"";
     if(notice.textContent!==message)notice.textContent=message;

@@ -198,3 +198,7 @@ Base b0551dec0 on fix/v17-action-authorization; live main 1925cf43. D04/D07/D09 
 ### 2026-11-30 — V17 top-left prediction refusal
 
 From a7ddded6: solid red button and independent pulse ring for missing deployed model; 24 isolated controller assertions PASS. Browser visual and full CI unverified; no motor/config/version change or merge.
+
+### 2026-12-01 — V17 compact stationary guide
+
+Base a85281ae on fix/v17-action-authorization; main 1925cf43. D07/D09 partial: shorten stationary/pivot guide to 25% of saved full-speed horizon, preserve calibrated width and shared Settings/live projection. 156204 isolated JS assertions PASS including unchanged nonneutral results; actual browser/settings persistence and mandatory CI NOT RUN. No version, motor, schema or merge changes. See PiSD action authorization patch notes.
