@@ -117,7 +117,7 @@
     notice.id="v17ManualPredictionNotice";
     notice.setAttribute("role","status");notice.setAttribute("aria-live","polite");notice.hidden=true;
     predict.setAttribute("aria-describedby",notice.id);
-    let generation=0,nextTimer=null,requestTimer=null,expiryTimer=null,latestMotor={},online=false,controller=null;
+    let generation=0,nextTimer=null,requestTimer=null,expiryTimer=null,latestMotor={},latestStatus=null,online=false,controller=null;
     let active=false,epoch=null,modelId=null,lastSeq=0,interval=500,ready=false,guideVisible=true,movingReverse=false;
     function message(value){
       if(notice.textContent!==value)notice.textContent=value;
@@ -137,7 +137,7 @@
       svg.toggleAttribute("hidden",!active||!guideVisible||!hasPath||movingReverse);
     },observe(status,offline){
       const ai=status?.ai_mode||status?.ai||{};
-      latestMotor=status?.motor||{};online=!offline;
+      latestMotor=status?.motor||{};latestStatus=status;online=!offline;
       const newEpoch=Number.isInteger(ai.manual_visual_epoch)?ai.manual_visual_epoch:null;
       const nextModel=ai.model_id||null;
       ready=online&&status?.camera?.running===true&&ai.model_ready===true&&
@@ -163,13 +163,27 @@
           clear(data.message||"Prediction stale or unavailable; enable again explicitly.");return;
         }
         clearTimeout(requestTimer);controller=null;lastSeq=data.source_frame_seq;
-        const fixed={path_length_scale:1,curve_strength:3.35,opacity:.94,path_width_scale:.34,turn_rate_visual_scale:2.2};
-        const g=window.PiSDOverlayGeometry.roadGuideGeometry({...raw,settings:fixed,defaults:fixed,motorSettings:latestMotor});
-        movingReverse=g.movingReverse===true;
-        for(const p of svg.querySelectorAll("path"))p.setAttribute("d",g[p.dataset.part]);
-        svg.toggleAttribute("hidden",!guideVisible||movingReverse);
-        predict.dataset.v17ManualPrediction="shown";
-        message(g.movingReverse?"AI prediction: reverse guide hidden.":"AI prediction (raw model, not motor command).");
+        const physical=unified&&latestStatus?.runtime_mode==="emulator";
+        if(physical){
+          const g=window.PiSDV17LivePhysical.project(latestStatus,image.naturalWidth,image.naturalHeight,raw);
+          if(!g.ok||g.previewKind==="unavailable"){clear(g.reason||"Prediction unavailable: no visible forward ground.");return;}
+          movingReverse=g.previewKind==="reverse";
+          for(const p of svg.querySelectorAll("path")){
+            p.setAttribute("d",g.paths[p.dataset.part.replace("Path","")]);
+            p.style.opacity=String(g.opacity);
+          }
+          svg.toggleAttribute("hidden",!guideVisible||movingReverse||g.opacity===0);
+          predict.dataset.v17ManualPrediction="shown";
+          message(movingReverse?"AI prediction: reverse guide hidden.":g.previewKind==="reference"?"AI prediction reference, not motor command.":"AI prediction (raw model, not motor command).");
+        }else{
+          const fixed={path_length_scale:1,curve_strength:3.35,opacity:.94,path_width_scale:.34,turn_rate_visual_scale:2.2};
+          const g=window.PiSDOverlayGeometry.roadGuideGeometry({...raw,settings:fixed,defaults:fixed,motorSettings:latestMotor});
+          movingReverse=g.movingReverse===true;
+          for(const p of svg.querySelectorAll("path"))p.setAttribute("d",g[p.dataset.part]);
+          svg.toggleAttribute("hidden",!guideVisible||movingReverse);
+          predict.dataset.v17ManualPrediction="shown";
+          message(g.movingReverse?"AI prediction: reverse guide hidden.":"AI prediction (raw model, not motor command).");
+        }
         clearTimeout(expiryTimer);expiryTimer=setTimeout(()=>clear("Prediction expired; enable again explicitly."),1500);
         // Schedule only after completion. At most 2 requests/sec, also
         // respect a lower configured AI rate. No catch-up or retry bursts.
@@ -229,6 +243,34 @@
     // the actual guide's existing overlay visibility toggle.
     overlay.after(rawGuide);
     const actual=byId("aiOverlayPathSvg")||overlay.querySelector("svg");
+    // Physical coordinates fill the decoded image, unlike the old inset road SVG.
+    const physicalGuide=document.createElementNS(ns,"svg");
+    physicalGuide.setAttribute("viewBox","0 0 100 100");physicalGuide.setAttribute("preserveAspectRatio","none");
+    physicalGuide.setAttribute("aria-hidden","true");physicalGuide.setAttribute("hidden","");
+    physicalGuide.classList.add("v17-live-physical-guide");
+    for(const key of ["surface","left","right","center"]){const p=document.createElementNS(ns,"path");p.dataset.physical=key;physicalGuide.append(p);}
+    overlay.after(physicalGuide);
+    const physicalNotice=document.createElement("span");
+    physicalNotice.className="v17-live-physical-note";physicalNotice.setAttribute("role","status");physicalNotice.hidden=true;
+    corridorControls.append(physicalNotice);
+    function physicalMessage(text,tone="neutral"){
+      if(physicalNotice.textContent!==text)physicalNotice.textContent=text;
+      physicalNotice.dataset.tone=tone;physicalNotice.hidden=!text;
+    }
+    function hidePhysical(){physicalGuide.setAttribute("hidden","");}
+    function renderPhysical(command){
+      actual?.setAttribute("visibility","hidden");frame.dataset.v17GuideVisible="false";
+      const g=window.PiSDV17LivePhysical.project(last,image.naturalWidth,image.naturalHeight,command);
+      if(!g.ok){hidePhysical();physicalMessage("Physical V1: "+g.reason,"warning");return;}
+      const visible=toggle?.getAttribute("aria-pressed")==="true"&&g.opacity>0&&Boolean(g.paths.surface);
+      for(const p of physicalGuide.querySelectorAll("path")){
+        p.setAttribute("d",g.paths[p.dataset.physical]);
+        p.style.opacity=String(p.dataset.physical==="surface"?g.opacity*.18:g.opacity);
+      }
+      physicalGuide.toggleAttribute("hidden",!visible);
+      physicalMessage(g.previewKind==="unavailable"?"Physical V1: no visible forward ground":g.previewKind==="reference"&&visible?"Physical V1 · reference corridor":g.truncated&&visible?"Physical V1 · 90° path limit":"",g.previewKind==="unavailable"?"warning":"neutral");
+    }
+    toggle?.addEventListener("click",()=>queueMicrotask(render));
     const paths={surfacePath:byId("aiOverlaySurface"),leftPath:byId("aiOverlayPathWide"),rightPath:byId("aiOverlayPathGuide"),centerPath:byId("aiOverlayPath")};
     const fixed={path_length_scale:1,curve_strength:3.35,opacity:.94,path_width_scale:.34,turn_rate_visual_scale:2.2};
     let last=null,offline=true,showRaw=!unified,stopBarrier=false,previewFailed=false;
@@ -254,7 +296,7 @@
     function valid(c){return [c?.steering,c?.throttle].every(x=>typeof x==="number"&&Number.isFinite(x)&&Math.abs(x)<=1);}
     const curveLabel=byId("aiOverlayCurveLabel"),modeLabel=byId("aiOverlayMode");
     function label(text,mode){if(curveLabel&&curveLabel.textContent!==text)curveLabel.textContent=text;if(modeLabel&&modeLabel.textContent!==mode)modeLabel.textContent=mode;}
-    function hide(){rawGuide.setAttribute("hidden","");actual?.setAttribute("visibility","hidden");frame.dataset.v17GuideVisible="false";label("Command unavailable","—");}
+    function hide(){rawGuide.setAttribute("hidden","");hidePhysical();physicalMessage("");actual?.setAttribute("visibility","hidden");frame.dataset.v17GuideVisible="false";label("Command unavailable","—");}
     function render(){
       const ai=last?.ai_mode||last?.ai||{},command=guideCommand(last),raw=ai.last_raw_prediction;
       if(offline||previewFailed||document.hidden||frame.dataset.previewMode!=="live"||last?.camera?.running!==true){hide();return;}
@@ -262,6 +304,12 @@
       frame.dataset.overlayMotion=forward?"forward":reverse?"reverse":"stopped";
       label(!validCommand?"Command unavailable":reverse?"Actual reverse guide hidden":forward?"Confirmed command, not measured motion":"Stationary reference, not measured motion",
         !validCommand?"—":reverse?"REV":forward?"FWD":"STOPPED");
+      if(unified&&last?.runtime_mode==="emulator"){
+        renderPhysical(command);
+        rawGuide.setAttribute("hidden","");
+        return;
+      }
+      hidePhysical();physicalMessage("");
       const saved=unified?last?.settings?.manual_drive?.overlay:null;
       const calibration=saved&&typeof saved==="object"?saved:fixed;
       const opacity=typeof calibration.opacity==="number"&&Number.isFinite(calibration.opacity)?Math.min(1,Math.max(0,calibration.opacity)):fixed.opacity;
