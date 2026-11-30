@@ -35,16 +35,15 @@ def capture_v17_settings_classic_guard(browser, runtime, origin, output, revisio
     try:
         active.goto(origin+"/drive?mode=manual",wait_until="domcontentloaded")
         expect(active.locator("body")).to_have_attribute("data-pisd-v17-ready","true")
-        active.locator("#mdrvArm").click()
-        expect(active.locator("#mdrvArm")).to_be_checked(timeout=10000)
-        active.locator("#mdrvDragPad").focus()
+        expect(active.locator("#aiEnableMotor")).to_be_checked(timeout=10000)
+        active.locator("#aiManualDrivePad").focus()
         active.keyboard.down("ArrowUp")
         deadline=time.monotonic()+8
         while time.monotonic()<deadline and not moving():
             active.wait_for_timeout(50)
         assert moving(),"V17 manual keyboard input did not produce virtual output"
         settings_link=active.locator("a.v17-settings-link")
-        transition_status=active.locator("#v17ModeNav [role=status]")
+        transition_status=active.locator(".v17-authority-warning")
         active_url=active.url
         pages_before=len(context.pages)
         settings_link.click(button="middle")
@@ -197,9 +196,8 @@ def capture_v17_settings_classic_guard(browser, runtime, origin, output, revisio
         # navigation until the real STOP response confirms neutral/idle state.
         active.goto(origin+"/drive?mode=manual",wait_until="domcontentloaded")
         expect(active.locator("body")).to_have_attribute("data-pisd-v17-ready","true")
-        active.locator("#mdrvArm").click()
-        expect(active.locator("#mdrvArm")).to_be_checked(timeout=10000)
-        active.locator("#mdrvDragPad").focus()
+        expect(active.locator("#aiEnableMotor")).to_be_checked(timeout=10000)
+        active.locator("#aiManualDrivePad").focus()
         active.keyboard.down("ArrowUp")
         deadline=time.monotonic()+8
         while time.monotonic()<deadline and not moving():
@@ -230,7 +228,7 @@ def capture_v17_settings_classic_guard(browser, runtime, origin, output, revisio
         assert settings_capture.get("status")==200,settings_capture
         assert settings_capture.get("url_before_fulfill")==origin+"/drive?mode=manual",settings_capture
         assert settings_acks and settings_acks[0] is not None and confirmed_neutral(settings_acks[0]),(settings_capture,settings_acks)
-        expect(active).to_have_url(origin+"/settings?layout=v17&return=manual",timeout=10000)
+        expect(active).to_have_url(origin+"/settings?layout=v17&return=ai",timeout=10000)
         expect(active.locator("body.v17-settings-page")).to_be_visible()
         assert not moving(),motor()
         active.keyboard.up("ArrowUp")
@@ -335,51 +333,49 @@ def capture_v17_shell(browser, runtime, origin, output, revision, outer_page):
                                      if element_id not in removed_overlay_ids[mode]]
                 assert page.locator("body").get_attribute("data-pisd-v17") is None
             for mode, frame, arm, live, stop in (
-                ("manual","#mdrvPreviewFrame","#mdrvArm","#mdrvLiveCamera","#mdrvStopTop"),
+                ("manual","#aiPreviewFrame","#aiEnableMotor","#aiLive","#aiStopAll"),
                 ("ai","#aiPreviewFrame","#aiEnableMotor","#aiLive","#aiStopAll"),
             ):
                 case = {"mode":mode,"viewport":[width,height]}
                 report["cases"].append(case)
                 try:
-                    if mode == "manual":
-                        page.goto(origin+"/drive?mode=manual",wait_until="domcontentloaded")
-                    else:
-                        page.get_by_role("navigation",name="Driving cockpit mode").get_by_role("link",name="AI",exact=True).click()
+                    page.goto(origin+"/drive?mode="+mode,wait_until="domcontentloaded")
                     expect(page.locator("body")).to_have_attribute("data-pisd-v17-ready","true")
-                    expect(page.locator("body")).to_have_attribute("data-pisd-v17",mode)
-                    expect(page.locator("#v17ModeNav [aria-current=page]")).to_have_text("Manual" if mode=="manual" else "AI")
-                    expect(page.locator("#v17ModeNav a")).to_have_count(2)
-                    expect(page.locator("#v17ModeNav")).not_to_contain_text("Classic")
+                    expect(page.locator("body")).to_have_attribute("data-pisd-v17","ai")
+                    expect(page.locator("body")).to_have_attribute("data-v17-unified","true")
+                    expect(page.locator("#v17ModeNav")).to_be_hidden()
+                    expect(page.locator("#v17ModeNav a")).to_have_count(0)
                     expect(page.locator("header .v17-settings-link")).to_have_count(1)
                     expect(page.locator("#v17JoystickDock .mdrv-drag-pad")).to_be_visible()
-                    expect(page.locator("#v17JoystickDock .mdrv-drag-pad")).to_have_attribute("aria-disabled", "true")
-                    expect(page.locator(arm)).not_to_be_checked()
-                    ids = page.locator("[id]").evaluate_all("(els)=>els.map(e=>e.id)")
-                    shell_ids={"v17CameraStage","v17ModeNav","v17CameraActions","v17CorridorControls","v17AuthorityControls","v17JoystickDock","v17JoystickHelp","v17AIPrimaryAction"}
-                    relocated_header_ids={"mdrvGlobalCode","mdrvRefresh","aiGlobalCode","aiRunMode","aiModelReady"}
+                    expect(page.locator(arm)).to_be_hidden()
+                    expect(page.locator("#v17DrivingModeDock button")).to_have_count(3)
+                    expect(page.locator("#v17DrivingModeDock [aria-pressed='true']")).to_have_count(0)
+                    ids=page.locator("[id]").evaluate_all("(els)=>els.map(e=>e.id)")
                     from collections import Counter
-                    expected=Counter(classic_ids[mode])-Counter(relocated_header_ids)-Counter([live[1:]])
-                    actual=Counter(ids)-Counter(shell_ids)
-                    assert expected==actual, {"missing":list((expected-actual).elements()),"unexpected":list((actual-expected).elements())}
+                    assert all(count==1 for count in Counter(ids).values()),Counter(ids)
+                    # The unified view intentionally retires the old manual
+                    # controller. Verify actual shared controls and the
+                    # Classic inventory separately instead of comparing
+                    # unlike documents ID-for-ID.
+                    required={"aiPreviewFrame","aiEnableMotor","aiStopAll","aiManualDrivePad","aiRecordToggle","aiSaveSnapshot","aiOverlayToggle","v17AIOutputOpen","v17DrivingModeDock","v17CameraStage","v17JoystickDock"}
+                    assert required<=set(ids),required-set(ids)
                     assert page.locator("#mdrvPreviewFrame,#aiPreviewFrame").count()==1
-                    for meter_id in removed_overlay_ids[mode]:
+                    for meter_id in removed_overlay_ids["ai"]:
                         expect(page.locator("#"+meter_id)).to_have_count(0)
                     expect(page.locator(".mdrv-overlay-meter,.mdrv-overlay-wheel-row")).to_have_count(0)
                     expect(page.locator(".v17-capture-readout")).to_have_count(1)
                     expect(page.locator(".v17-capture-readout strong")).to_have_count(2)
                     scripts=page.locator("script[src]").evaluate_all("(els)=>els.map(e=>new URL(e.src).pathname)")
-                    assert sum(s.endswith("/manual_drive.js") or s.endswith("/ai_mode.js") for s in scripts)==1, scripts
-                    assert sum(s.endswith("/global_space_stop.js") for s in scripts)==1, scripts
-                    if mode=="manual":
-                        prediction=page.get_by_role("button",name="Toggle AI prediction")
-                        expect(prediction).to_have_count(1)
-                        expect(prediction).to_have_attribute("aria-pressed","false")
-                        assert page.locator(".v17-manual-prediction-guide").count()==1
-                    else:
-                        expect(page.locator("#v17AIPrimaryAction")).to_be_hidden()
-                        legacy_ai_actions=page.locator("#aiStartPreview,#aiStartDrive,#aiStop")
-                        expect(legacy_ai_actions).to_have_count(3)
-                        assert legacy_ai_actions.evaluate_all("els=>els.every(el=>el.hidden)")
+                    assert sum(s.endswith("/manual_drive.js") or s.endswith("/ai_mode.js") for s in scripts)==1,scripts
+                    assert sum(s.endswith("/ai_mode.js") for s in scripts)==1,scripts
+                    assert sum(s.endswith("/global_space_stop.js") for s in scripts)==1,scripts
+                    prediction=page.get_by_role("button",name="AI prediction only — no motor control")
+                    expect(prediction).to_have_count(1)
+                    expect(prediction).to_have_attribute("aria-pressed","false")
+                    expect(page.locator(".v17-manual-prediction-guide")).to_have_count(1)
+                    expect(page.locator("#v17AIPrimaryAction")).to_be_hidden()
+                    ai=runtime._app.config["pisd_services"]["ai_drive"]
+                    assert not ai.status()["running"] and not ai.status()["drive_output_enabled"]
                     neutral()
                     expect(page.locator(live)).to_have_count(0)
                     expect(page.locator(frame)).to_have_attribute("data-preview-mode","live",timeout=15000)
@@ -418,11 +414,7 @@ def capture_v17_shell(browser, runtime, origin, output, revision, outer_page):
                         case["themes"][theme]["sha256"]=hashlib.sha256(path.read_bytes()).hexdigest()
                     # M07: keyboard and pointer accessibility of independent
                     # guide toggles in every tested layout. No motor enable.
-                    targets=[page.locator(stop)]
-                    if mode=="manual":
-                        targets.append(prediction)
-                    else:
-                        targets.extend([page.locator("#aiOverlayToggle"),page.locator(".v17-ai-guide-toggle")])
+                    targets=[page.locator(stop),page.locator("#aiOverlayToggle"),prediction,*page.locator("#v17DrivingModeDock button").all()]
                     accessibility=[]
                     for control in targets:
                         control.scroll_into_view_if_needed()
@@ -430,22 +422,34 @@ def capture_v17_shell(browser, runtime, origin, output, revision, outer_page):
                         info=control.evaluate("""e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return {label:e.getAttribute('aria-label')||e.textContent.trim(),width:r.width,height:r.height,focused:document.activeElement===e,hit:hit===e||e.contains(hit),outline:s.outlineStyle,visible:r.top>=0&&r.bottom<=innerHeight+1}}""")
                         assert info["label"] and info["width"]>=44 and info["height"]>=44 and info["focused"] and info["hit"] and info["visible"],info
                         accessibility.append(info)
-                    if mode=="ai":
-                        for button in targets[1:]:
-                            button.focus()
-                            prior=button.get_attribute("aria-pressed")
-                            button.press("Enter")
-                            expect(button).to_have_attribute("aria-pressed","false" if prior=="true" else "true")
-                            button.press("Space")
-                            expect(button).to_have_attribute("aria-pressed",prior)
+                    button=page.locator("#aiOverlayToggle")
+                    button.focus()
+                    prior=button.get_attribute("aria-pressed")
+                    button.press("Enter")
+                    expect(button).to_have_attribute("aria-pressed","false" if prior=="true" else "true")
+                    button.press("Space")
+                    expect(button).to_have_attribute("aria-pressed",prior)
+                    # No model is deployed in the frame suite; exercise the
+                    # refusal using keyboard activation, not fake success.
+                    assert not ai.status()["model_ready"]
+                    prediction.focus()
+                    prediction.press("Enter")
+                    expect(prediction).to_have_attribute("aria-pressed","false")
+                    expect(prediction).to_have_attribute("title",__import__("re").compile("no AI model deployed"))
+                    expect(page.locator(".v17-manual-prediction-guide")).to_be_hidden()
                     neutral()
+                    # Release the permitted neutral startup claim before
+                    # the original read-only request-count window.
+                    page.locator(stop).click()
+                    expect(page.locator("body")).to_have_attribute("data-pisd-v17-transition","confirmed")
+                    expect(page.locator(arm)).not_to_be_checked()
                     case["m07_accessibility"]=accessibility
                     page.evaluate("document.activeElement?.blur();window.scrollTo(0,0)")
                     page.wait_for_timeout(2000)
                     quiet=len(requests)
                     page.wait_for_timeout(6000)
                     quiet_events=requests[quiet:]
-                    allowed={"/api/status","/api/camera/fps-stats"} if mode=="manual" else {"/api/ai/status"}
+                    allowed={"/api/ai/status"}
                     assert all(method=="GET" and path in allowed for method,path,_ in quiet_events),quiet_events
                     case["quiet_requests"]=[path for _,path,_ in quiet_events]
                     case["stream_requests"]=sum(method=="GET" and path=="/video_feed" for method,path,_ in requests[offset:])
@@ -462,10 +466,7 @@ def capture_v17_shell(browser, runtime, origin, output, revision, outer_page):
                         page.keyboard.press("Space")
                     page.wait_for_timeout(350)
                     stop_paths=[p for m,p,_ in requests[stop_offset:] if m=="POST"]
-                    if mode=="ai":
-                        assert len(stop_paths)==2 and stop_paths.count("/api/ai/stop")==1 and stop_paths.count("/api/control/stop")==1,stop_paths
-                    else:
-                        assert stop_paths==["/api/control/stop"],stop_paths
+                    assert len(stop_paths)==2 and stop_paths.count("/api/ai/stop")==1 and stop_paths.count("/api/control/stop")==1,stop_paths
                     case["space_stop_paths"]=stop_paths
                     neutral()
                     assert not errors,errors
@@ -476,7 +477,7 @@ def capture_v17_shell(browser, runtime, origin, output, revision, outer_page):
                     (output/"v17-m01-shell.json").write_text(json.dumps(report,indent=2),encoding="utf-8")
             # M02: failed neutral acknowledgement must keep the current
             # document locked. The retry must use the real backend STOP.
-            link=page.get_by_role("navigation",name="Driving cockpit mode").get_by_role("link",name="Manual",exact=True)
+            link=page.locator("a.v17-settings-link")
             def fail_stop(route):
                 route.fulfill(status=503,content_type="application/json",body='{"ok":false,"message":"injected acknowledgement failure"}')
             page.route("**/api/control/stop",fail_stop)
@@ -496,14 +497,14 @@ def capture_v17_shell(browser, runtime, origin, output, revision, outer_page):
                 route.fulfill(response=result)
             page.route("**/api/control/stop",capture_ack)
             link.click()
-            expect(page.locator("body")).to_have_attribute("data-pisd-v17","manual")
+            expect(page).to_have_url(origin+"/settings?layout=v17&return=ai",timeout=20000)
             page.unroute("**/api/control/stop",capture_ack)
             assert acknowledgements, "No backend STOP acknowledgement captured"
             acknowledgement=acknowledgements[0]
             assert acknowledgement["ok"] and acknowledgement["motor"]["manual_lease_active"] is False
             assert not acknowledgement["ai"]["running"] and not acknowledgement["ai"]["drive_output_enabled"]
             assert all(abs(acknowledgement["motor"][k])<=1e-6 for k in ("last_left","last_right","last_intended_left","last_intended_right"))
-            expect(page.locator("body")).to_have_attribute("data-pisd-v17","manual")
+            expect(page.locator("body.v17-settings-page")).to_be_visible()
             report["cases"][-1]["m02_transition"]={"failed_ack_blocked":True,"confirmed_neutral_retry":True}
             page.wait_for_timeout(1500)
             for method,path,body in requests[offset:]:
@@ -513,8 +514,6 @@ def capture_v17_shell(browser, runtime, origin, output, revision, outer_page):
                         payload=json.loads(body or "{}")
                         assert payload.get("steering")==0 and payload.get("throttle")==0,payload
             neutral()
-            page.get_by_role("link",name="Settings").click()
-            expect(page).to_have_url(origin+"/settings?layout=v17&return=manual",timeout=20000)
             expect(page.locator("#v17SettingsStatus")).to_have_text("Saved settings loaded.",timeout=15000)
             diagnostics=page.locator('[data-category="Diagnostics"]')
             diagnostics.click()
@@ -539,11 +538,14 @@ def capture_v17_shell(browser, runtime, origin, output, revision, outer_page):
     outer_page.locator("#pisdFrame").evaluate("(el,url)=>{el.src=url;}",origin+"/drive?mode=manual")
     frame=outer_page.frame_locator("#pisdFrame")
     expect(frame.locator("body")).to_have_attribute("data-pisd-v17-ready","true",timeout=20000)
-    expect(frame.locator("#mdrvStopTop")).to_be_visible()
-    frame.get_by_role("navigation",name="Driving cockpit mode").get_by_role("link",name="AI",exact=True).click()
+    expect(frame.locator("#aiStopAll")).to_be_visible()
+    expect(frame.locator("body")).to_have_attribute("data-v17-unified","true")
+    outer_page.locator("#pisdFrame").evaluate("(el,url)=>{el.src=url;}",origin+"/drive?mode=ai")
     expect(frame.locator("body")).to_have_attribute("data-pisd-v17","ai",timeout=20000)
     expect(frame.locator("#aiStopAll")).to_be_visible()
-    expect(frame.locator("#aiEnableMotor")).not_to_be_checked()
+    expect(frame.locator("#aiEnableMotor")).to_be_hidden()
+    expect(frame.locator("#v17DrivingModeDock [aria-pressed='true']")).to_have_count(0)
+    assert not runtime._app.config["pisd_services"]["ai_drive"].status()["drive_output_enabled"]
     assert runtime.status()["generation"]==generation
     neutral()
     path=output/"v17-m01-iframe-ai.png"

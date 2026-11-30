@@ -239,3 +239,7 @@ Base b95626a9, main 1925cf43. Owner reiterates merge/promotion authorization. Th
 ### 2026-12-01 — PR #140 prediction SVG STOP visibility repair
 
 Base a6f788b; real CI 46466748957 job 142017391552 demonstrated SVG hidden attribute without hidden computed presentation. Add explicit CSS rule and strengthen existing browser assertion with computed display and empty paths. Scope PiSD cockpit presentation only. Native Qt prior exact revision PASS, other suites pending/skipped; latest revision browser and release qualification unverified. D01–D10 denominator unchanged. No merge/promotion.
+
+### 2026-12-01 — PR #140 shell cohort and visual epoch readback
+
+Base 71219e9; main 1925cf43. Three mandatory suites PASS, AI/replay and frame FAIL (exact logs inspected, see patch notes). Add visual epoch diagnostics and post-STOP readback parity check without accepting stale results; migrate shell cohort from split navigation to unified routes and guarded Settings. JS syntax PASS. Browser/Python validation and further legacy probes remain open; D01–D10 original denominator preserved; no merge/promotion.

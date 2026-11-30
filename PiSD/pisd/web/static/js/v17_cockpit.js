@@ -169,6 +169,8 @@
       // transaction lock and readiness checks still prevent any request.
       if(unified)predict.disabled=document.body.dataset.v17AIOutputOpen==="true"||document.body.dataset.v17AIActivationPending==="true";
       epoch=newEpoch;modelId=nextModel;
+      // Public diagnostic readback only; no authority credential.
+      predict.dataset.v17VisualEpoch=online&&newEpoch!==null?String(newEpoch):"unknown";
     }};
     async function sample(stamp){
       if(!active||stamp!==generation)return;
@@ -179,7 +181,10 @@
         const res=await fetch("/api/ai/predict-once",{method:"POST",headers:{"Content-Type":"application/json","X-PiSD-Manual-Visual-Prediction":"1"},body:"{}",signal:controller.signal});
         const data=await res.json();if(stamp!==generation||!active)return;
         const raw=data.raw_prediction;
-        if(!res.ok||!data.ok||data.visual_only!==true||data.manual_visual_epoch!==epoch||data.model_id!==modelId||
+        if(res.ok&&data.ok&&data.visual_only===true&&data.manual_visual_epoch!==epoch){
+          rejectPrediction("Prediction stale: AI state changed; enable again after status readback.");return;
+        }
+        if(!res.ok||!data.ok||data.visual_only!==true||data.model_id!==modelId||
            !Number.isInteger(data.source_frame_seq)||data.source_frame_seq<=lastSeq||
            ![raw?.steering,raw?.throttle].every(x=>typeof x==="number"&&Number.isFinite(x)&&Math.abs(x)<=1)){
           rejectPrediction(data.message||"Prediction stale or unavailable; enable again explicitly.");return;

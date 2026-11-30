@@ -249,10 +249,17 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
                 expect(arm).not_to_be_checked()
                 idle();no_pressed_modes()
                 record(name+"_explicit_recovery",stop_status=200,ai_stop_status=200,neutral=True,action_enabled_after_ack=True,consent_unchecked=True)
+        # Await actual post-STOP observation, not an arbitrary sleep or a
+        # synthetic epoch. A successful STOP changes the server visual epoch.
+        # Record the preflight and actual response for subsequent diagnosis.
+        observed_epoch=ai.status()["manual_visual_epoch"]
+        expect(prediction).to_have_attribute("data-v17-visual-epoch",str(observed_epoch),timeout=10000)
         # New visual-only equivalent of the retired contextual preview.
         with page.expect_response(lambda r:r.request.method=="POST" and r.url.endswith("/api/ai/predict-once"),timeout=15000) as visual:
             prediction.click()
-        assert visual.value.json().get("visual_only") is True
+        sample=visual.value.json()
+        assert sample.get("visual_only") is True
+        assert sample.get("manual_visual_epoch")==observed_epoch,{"observed_epoch":observed_epoch,"response_epoch":sample.get("manual_visual_epoch")}
         expect(prediction).to_have_attribute("aria-pressed","true")
         idle()
         shot("ai-preview-manual-consent")
