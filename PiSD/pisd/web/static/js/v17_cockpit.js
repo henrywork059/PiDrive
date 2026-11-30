@@ -99,7 +99,7 @@
   const captureStatus = byId(manual ? "mdrvCaptureNotice" : "aiRecordingNotice");
   // Explicit opt-in, bounded sequential visual preview. No inference
   // timer or request exists while off. Never write actuator or AI history.
-  const predict = manual ? document.createElement("button") : byId("aiPredictOnce");
+  const predict = manual ? document.createElement("button") : null;
   if(manual){
     predict.type="button";predict.className="mdrv-button";predict.textContent="AI prediction";
     predict.dataset.v17ManualPrediction="off";predict.setAttribute("aria-pressed","false");
@@ -302,8 +302,8 @@
     buttons.append(record,snapshot);
     if (predict) {
       predict.classList.add("v17-capture-button","v17-predict-button");
-      predict.setAttribute("aria-label",manual?"Toggle AI prediction":"Predict once");
-      predict.title = manual?"Toggle live visual AI prediction (no motor authority)":"Predict once (does not authorize motors)";
+      predict.setAttribute("aria-label","Toggle AI prediction");
+      predict.title = "Toggle live visual AI prediction (no motor authority)";
       buttons.append(predict);
     }
     const readout = document.createElement("div");
@@ -432,6 +432,7 @@
     const motor = status?.motor;
     const state = document.body.dataset.pisdV17Transition;
     return Boolean(arm && !claimPending && !document.hidden && !offline &&
+      document.body.dataset.v17AIOutputOpen !== "true" &&
       !["locked","pending","failed"].includes(state) &&
       status?.safety?.latched === false && ai.camera_frame_fault_latched !== true &&
       ai.drive_output_enabled !== true &&

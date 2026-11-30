@@ -250,7 +250,7 @@
   $("v17ModelFile").addEventListener("change",render);
   $("v17ModelStatus").onclick=()=>action(async()=>{summary("v17ModelSummary",[["Runtime model","Checking…"]]);try{const d=await api("/api/ai/status");modelSummary(d.ai||d);return d;}catch(e){summary("v17ModelSummary",[["Runtime model","Unavailable"]]);throw e;}});
   $("v17LoadModel").onclick=()=>action(()=>api("/api/ai/load-model","POST",{model_id:$("v17ModelSelect").value}),true,true);
-  $("v17Predict").onclick=()=>action(()=>api("/api/ai/predict-once","POST",{}),true);
+
   $("v17UploadModel").onclick=()=>action(async()=>{
     const file=$("v17ModelFile").files[0];if(!file)throw Error("Choose a model file");
     const body=new FormData();body.append("model",file);

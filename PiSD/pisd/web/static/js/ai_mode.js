@@ -1248,6 +1248,7 @@
   }
 
   function shortcutBlocked() {
+    if (document.body.dataset.v17AIOutputOpen === 'true') return true;
     if (els.aiWorkflowSettingsPopup && !els.aiWorkflowSettingsPopup.hidden) return true;
     const active = document.activeElement;
     if (!active || active === document.body || active === document.documentElement || active === els.aiCorrectionPad || active === els.aiManualDrivePad || active === els.aiAssistPad) return false;
@@ -1481,7 +1482,10 @@
     const enableMotorOutput = window.PiSDV17DriveAuthority && mode === 'preview' ? false : driveConfirmationEnabled();
     const safetyAck = enableMotorOutput;
     const authorityGeneration = window.PiSDV17Transition?.generation();
-    await saveConfig();
+    // V17 AI output is explicitly saved through the scoped settings transaction.
+    // Never replay stale hidden Classic limiter controls on Start.
+    if (document.body.dataset.pisdV17 !== 'ai') await saveConfig();
+    if (document.body.dataset.v17AIOutputOpen === 'true') return;
     if (window.PiSDV17Transition && authorityGeneration !== window.PiSDV17Transition.generation()) return;
     try {
       const data = await api('/api/ai/start', {

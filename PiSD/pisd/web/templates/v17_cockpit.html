@@ -25,6 +25,7 @@
       {% if v17_mode == 'manual' %}
       <button id="mdrvStopTop" class="mdrv-button mdrv-danger" type="button" title="Stop motor output. Camera and recording remain available.">STOP</button>
       {% else %}
+      <button id="v17AIOutputOpen" class="mdrv-button v17-ai-output-open" type="button" aria-controls="v17AIOutputPanel" aria-expanded="false">AI output</button>
       <button id="aiStopAll" class="mdrv-button mdrv-danger" type="button" title="Stop AI and motor output.">STOP</button>
       {% endif %}
     </nav>
@@ -38,6 +39,21 @@
     </div>
     <div id="v17JoystickDock" class="v17-joystick-dock"></div>
   </main>
+  {% if v17_mode == 'ai' %}
+  <section id="v17AIOutputPanel" class="v17-ai-output-panel" aria-labelledby="v17AIOutputTitle" hidden>
+    <div class="v17-ai-output-head"><h2 id="v17AIOutputTitle">AI output</h2><button id="v17AIOutputClose" class="mdrv-button" type="button">Close</button></div>
+    <p class="v17-ai-output-note">Driving paused. Changes apply only after Save.</p>
+    <div class="v17-ai-output-fields">
+      <label for="v17OutputMode">Output mode</label><select id="v17OutputMode" data-output-field="output_mode"><option value="steering_and_throttle">Steering + throttle</option><option value="steering_only">Steering + fixed throttle</option></select>
+      {% for key,label,min,max in [('max_throttle','Throttle limit',0,1),('max_steering','Steering limit',0,1),('fixed_throttle','Fixed throttle',0,1),('steering_smoothing','Steering smoothing',0,1),('throttle_smoothing','Throttle smoothing',0,1),('command_timeout_s','Command timeout (s)',0.2,3)] %}
+      <label for="v17Output_{{ key }}">{{ label }}</label><input id="v17Output_{{ key }}" type="number" data-output-field="{{ key }}" min="{{ min }}" max="{{ max }}" step="any" required>
+      {% endfor %}
+      <label for="v17OutputPreview">Preview only by default</label><input id="v17OutputPreview" type="checkbox" data-output-field="preview_only_by_default">
+    </div>
+    <div class="v17-ai-output-actions"><button id="v17AIOutputReload" class="mdrv-button" type="button">Reload</button><button id="v17AIOutputSave" class="mdrv-button mdrv-primary" type="button" disabled>Save settings</button></div>
+    <p id="v17AIOutputStatus" role="status" aria-live="polite">Not loaded.</p>
+  </section>
+  {% endif %}
   <div class="v17-controller-support" aria-hidden="true">
     {% if v17_mode == 'manual' %}{% include 'v17_manual_controller.html' %}{% else %}{% include 'v17_ai_controller.html' %}{% endif %}
   </div>
@@ -62,6 +78,6 @@
   {% endif %}
   <script src="{{ static_asset('js/v17_transition.js') }}"></script>
   <script src="{{ static_asset('js/v17_cockpit.js') }}"></script>
-  {% if v17_mode == 'manual' %}<script src="{{ static_asset('js/manual_drive.js') }}"></script>{% else %}<script src="{{ static_asset('js/ai_mode.js') }}"></script>{% endif %}
+  {% if v17_mode == 'manual' %}<script src="{{ static_asset('js/manual_drive.js') }}"></script>{% else %}<script src="{{ static_asset('js/ai_mode.js') }}"></script><script src="{{ static_asset('js/v17_ai_output.js') }}"></script>{% endif %}
 </body>
 </html>
