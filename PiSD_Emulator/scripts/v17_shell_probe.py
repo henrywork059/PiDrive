@@ -104,7 +104,7 @@ def capture_v17_settings_classic_guard(browser, runtime, origin, output, revisio
         report["cases"].append({"case":"classic_contextmenu_and_drag_blocked","navigation_blocked":True,"command_still_active":True})
 
         settings.locator('[data-category="Driving"]').click()
-        blocked_middle_click(settings.get_by_role("link",name="Motor tuning (separate safety workflow)"),"classic_motor_tuning_middle_click_blocked")
+        blocked_middle_click(settings.get_by_role("link",name="Motor tuning",exact=True),"classic_motor_tuning_middle_click_blocked")
         settings.locator('[data-category="Diagnostics"]').click()
 
         def fail_stop(route):
@@ -157,7 +157,7 @@ def capture_v17_settings_classic_guard(browser, runtime, origin, output, revisio
         settings.goto(origin+"/settings?layout=v17&return=manual",wait_until="domcontentloaded")
         expect(status).to_contain_text("Saved settings loaded.",timeout=15000)
         settings.locator('[data-category="Driving"]').click()
-        motor_tuning=settings.get_by_role("link",name="Motor tuning (separate safety workflow)")
+        motor_tuning=settings.get_by_role("link",name="Motor tuning",exact=True)
         tuning_acks=[]
         def capture_tuning_stop(route):
             response=route.fetch();tuning_acks.append(response.json());route.fulfill(response=response)

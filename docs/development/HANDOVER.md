@@ -251,3 +251,7 @@ Base 3b017c2; main 1925cf43. AI/replay actual failure 46468716919 is overescaped
 ### 2026-12-01 — PR #140 M07 visual-only and physical alias fixtures
 
 Base a6b5ec9, main 1925cf43. Exact AI/replay failure 46469376081 at retired Manual frame after migrated authority scenario returned. M07 and explicit Physical V1 alias checks reconciled to real unified UI; preserve recording isolation, fresh samples, reverse suppression, independent actual guide, backend inference concurrency and STOP. Source-only edits; real browser and artifacts pending. Native Qt/diagnostics prior exact PASS; original release/physical and mandatory gates open. No merge/promotion.
+
+### 2026-12-01 — Motor tuning guarded transition locator
+
+From 6b4df97, fix the two Motor tuning accessible-name selectors against live template; exact predecessor a6b5ec9 frame job 142026759094 observed timeout after unified shell cohort. Retain navigation and active-output/STOP assertions. Prior exact regression/native/diagnostic PASS; full successor CI unverified. Main 1925cf43; PR #140 unmerged; no release change.
