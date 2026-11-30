@@ -76,3 +76,34 @@ for(const pitch of [-45,0,10,80])for(const fov of [10,80,150])for(const offset o
   previewCount++;
 }
 console.log("Calibration-only corridor visibility cases:",previewCount);
+
+/* Live acknowledged outputs are not a second invocation of the motor mixer. */
+require("../pisd/web/static/js/v17_live_physical.js");
+const Live=globalThis.PiSDV17LivePhysical;
+const cmd={steering:.5,throttle:.4,left_intended:.6,right_intended:.2};
+const status={runtime_mode:"emulator",hardware_requested:false,settings:{manual_drive:{physical_overlay:p}},
+  camera:{hflip:false,vflip:false,scaler_crop:null},ai_mode:{drive_output_enabled:false},
+  motor:{adapter:"emulator",hardware_enabled:false,hardware_requested:false,steering_mode:"arcade_mix",
+    steer_mix:1,last_command:cmd,last_intended_left:.6,last_intended_right:.2,last_left:.6,last_right:.2}};
+const observed=Live.project(status,640,480,cmd,true),hypothetical=Live.project(status,640,480,cmd);
+assert.ok(observed.ok&&hypothetical.ok);assert.ok(observed.omega>0&&hypothetical.omega<0);
+close(observed.omega,(.6-.2)*p.maximum_speed/p.wheel_track*p.turn_correction);
+assert.deepEqual(observed.paths,G.paths(G.confirmedGeometry(p,640,480,.4,.6,.2,status.camera)));
+const changed={...status,motor:{...status.motor,steer_mix:0,left_bias:-.2,left_direction:-1}};
+assert.deepEqual(Live.project(changed,640,480,cmd,true).paths,observed.paths);
+assert.equal(Live.key(changed,640,480,cmd,true),Live.key(status,640,480,cmd,true));
+const other={...cmd,left_intended:.2,right_intended:.6};
+const changedPair={...status,motor:{...status.motor,last_command:other,last_intended_left:.2,last_intended_right:.6}};
+assert.ok(Live.project(changedPair,640,480,other,true).omega<0);
+assert.ok(Live.key(changedPair,640,480,other,true)!==Live.key(status,640,480,cmd,true));
+assert.equal(Live.project(status,640,480,other,true).ok,false);
+assert.equal(Live.project(status,640,480,{steering:.5,throttle:.4},true).ok,false);
+assert.equal(Live.project({...status,safety:{latched:true}},640,480,cmd,true).ok,false);
+assert.equal(Live.project({...status,motor:{...status.motor,last_error_code:"PISD-MOT-004"}},640,480,cmd,true).ok,false);
+const neutral={...status,motor:{...status.motor,last_command:{},manual_lease_active:false,last_intended_left:0,last_intended_right:0,last_left:0,last_right:0}};
+assert.equal(Live.project(neutral,640,480,{steering:0,throttle:0},true).previewKind,"reference");
+assert.equal(Live.project({...neutral,motor:{...neutral.motor,last_left:undefined}},640,480,{steering:0,throttle:0},true).ok,false);
+assert.equal(G.geometry(p,640,480,NaN,0,{}).ok,false);
+assert.equal(G.confirmedGeometry(p,640,480,.4,NaN,.2).ok,false);
+assert.equal(G.confirmedGeometry(p,640,480,-.001,.6,.2).previewKind,"reverse");
+console.log("Confirmed logical wheel regression cases passed");

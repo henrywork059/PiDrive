@@ -178,3 +178,7 @@ Continue PiDrive [workstream] from exact HEAD [SHA] on [branch/PR]. Verify live 
 - Removed conflicting older narrow breakpoint and added exceptional narrow/short viewport scroll fallback with sticky STOP. Existing qualification limits retained.
 
 - Owner-approved D04/D09 middle-button design implemented: B/D/A, 20% opacity, 44×44, 8px gap, 14px radius, 500ms confirmed-only glow. Scope: v17 cockpit template, shell CSS and mode presentation; 19 isolated controller presentation assertions and syntax PASS. Real browser/visual, backend and physical gates remain unverified. Base e235224; main f9d1101 and PRs #135/#137 reviewed for overlap; no integration/merge/version change.
+
+### 2026-11-30 — V17 acknowledged-command overlay audit
+
+Scoped fix on fix/v17-action-authorization from 14bff25b; live main observed 1925cf43 (diverged). D07/D09 remain partial: actual-command wheel pair vs remapping regression reproduced, existing analytical and calibration suite plus focused adapter checks executed in isolated V8 (157860 assertions); browser, visual, full CI and owner/physical/release gates unverified. No new motor behavior, config/version, Classic renderer or main merge. See PiSD/PATCH_NOTES/V17_ACTION_AUTHORIZATION_OWNER_CORRECTION.md. Reconcile concurrent cockpit work before combined qualification.

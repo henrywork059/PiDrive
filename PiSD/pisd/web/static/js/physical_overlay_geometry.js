@@ -84,10 +84,12 @@
     for(let i=1;i<q.length;i++){const seg=clipSegment(q[i-1],q[i],ps);if(seg)out.push(seg.map(x=>project(x,k)));}
     return out;
   }
-  function geometry(p,w,h,s,t,motor,camera={}){
+  const validUnit=x=>typeof x==="number"&&Number.isFinite(x)&&Math.abs(x)<=1;
+  function wheelGeometry(p,w,h,t,command,camera={}){
     if(!validate(p,w,h))return {ok:false,reason:"Invalid or unsupported physical V1 calibration"};
     if(camera.scaler_crop!=null||camera.hflip||camera.vflip)return {ok:false,reason:"ROI or flipped camera unsupported: use legacy until calibrated intrinsics are available"};
-    const k=intrinsics(p,w,h),command=mapCommand(s,t,motor),g=trajectory(command.left*p.maximum_speed,command.right*p.maximum_speed,p);
+    if(!validUnit(t)||!validUnit(command?.left)||!validUnit(command?.right))return {ok:false,reason:"Invalid command"};
+    const k=intrinsics(p,w,h),g=trajectory(command.left*p.maximum_speed,command.right*p.maximum_speed,p);
     if(t<-.02)g.state="reverse";
     const forward=g.state==="forward",visible=forward||g.state==="center_only";
     const center=visible?projectedLine(g.center,p,k):[],left=forward?projectedLine(g.left,p,k):[],right=forward?projectedLine(g.right,p,k):[];
@@ -95,6 +97,10 @@
     for(const plane of planes(k))polygon=clipPolygon(polygon,plane);
     const surface=polygon.map(q=>project(q,k));
     return {ok:true,k,command,...g,projected:{center,left,right,surface},estimated:true};
+  }
+  function geometry(p,w,h,s,t,motor,camera={}){
+    if(!validUnit(s)||!validUnit(t))return {ok:false,reason:"Invalid command"};
+    return wheelGeometry(p,w,h,t,mapCommand(s,t,motor),camera);
   }
   // Calibration preview only. Retain the original strict trajectory API.
   // Build a union of nonfolding strip cells, splitting at the instantaneous
@@ -152,7 +158,14 @@
     return {center,left,right};
   }
   function calibrationGeometry(p,w,h,s,t,motor,camera={}){
-    const g=geometry(p,w,h,s,t,motor,camera);
+    return previewGeometry(geometry(p,w,h,s,t,motor,camera),p,t);
+  }
+  // Actual-command projection consumes the already mapped logical outputs.
+  // Do not apply motor tuning twice or use electrical direction as motion.
+  function confirmedGeometry(p,w,h,t,left,right,camera={}){
+    return previewGeometry(wheelGeometry(p,w,h,t,{left,right},camera),p,t);
+  }
+  function previewGeometry(g,p,t){
     if(!g.ok)return g;
     if(t<0||g.state==="reverse"||g.v< -1e-6){
       return {...g,state:"reverse",previewKind:"reverse",projected:{center:[],left:[],right:[],surface:[],surfaceParts:[]}};
@@ -207,5 +220,5 @@
       vanishing:visible?"M "+(vx-1.2)+" "+vy+" H "+(vx+1.2)+" M "+vx+" "+Math.max(0,vy-1.8)+" V "+Math.min(100,vy+1.8):"",
       visible};
   }
-  root.PiSDPhysicalGeometry={limits,mapCommand,validate,intrinsics,groundToCamera,trajectory,geometry,calibrationGeometry,paths,perspectiveGrid};
+  root.PiSDPhysicalGeometry={limits,mapCommand,validate,intrinsics,groundToCamera,trajectory,geometry,calibrationGeometry,confirmedGeometry,paths,perspectiveGrid};
 })(typeof window!=="undefined"?window:globalThis);
