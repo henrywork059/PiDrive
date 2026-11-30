@@ -98,6 +98,15 @@ Continue PiDrive [workstream] from exact HEAD [SHA] on [branch/PR]. Verify live 
 - Local DC5 code-candidate checks: focused tests 9/9 PASS, Python compilation PASS, diff check PASS. Full local browser execution was unavailable because pinned Playwright was absent; exact combined-source GitHub CI above passed.
 - No physical tests, stable promotion, release, deployment, or owner acceptance. Next authorized work must address remaining D05/D06 evidence and owner design/functional acceptance; do not infer acceptance from the index or green scoped CI.
 
+## 7. Required completion addendum for new milestones (2026-11-29)
+
+Use [Functional completion](FUNCTIONAL_COMPLETION.md) for status semantics. Add this requirement-level table (replaces ambiguous complete/partial shorthand for new records, not historical records):
+
+| Original ID / owner source | Observable workflow and result | Implemented | Integrated | Software | Design/UX | Owner | Physical/release | Evidence / blocker |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| | | | | | | | | |
+
+Report separate counts with original denominator and unresolved IDs; justify N/A. Include actual before/after visual comparison and remaining requirements, source/tested SHA vs documentation HEAD, pending CI and independent useful work performed while it ran, and next substantial authorized batch. State whether further milestones are already authorized and whether a real blocker requires a decision. Do not infer owner acceptance, merge, promotion or deployment. Keep a single canonical progress tracker and link evidence rather than duplicate inconsistent status snapshots.
 
 ## V17 owner camera startup correction — 2026-11-30
 
@@ -105,6 +114,7 @@ Continue PiDrive [workstream] from exact HEAD [SHA] on [branch/PR]. Verify live 
 - Candidate removes the buttons, starts once on cold entry, reuses warm camera, reports refusal, and retains explicit motor/AI authorization and safety latches. Updated existing browser probes and added refusal/reload/warm-reuse assertions. See `PiSD/PATCH_NOTES/V17_CAMERA_AUTOSTART_OWNER_CORRECTION.md`.
 - Implementation candidate only; exact CI, screenshot inspection, design and owner acceptance remain pending. No physical tests, merge, stable promotion, release or deployment.
 
+- Qualification checkpoint for exact candidate `7b064078eb4dba079fdd82c5dc0182c57abce17d`, tree `4d9d9f738affe78ffd87e41704afcb6e168e710f`: five applicable CI runs succeeded (46410713843 browser, 46410713836 diagnostics, 46410713976 AI/replay, 46410713899 Windows Qt, 46410713904 regression); performance 46410713845 and RC06–08 46410713910 skipped, not PASS. Independently downloaded artifacts 15374266437 and 15372439968; outer SHA-256 matched GitHub digests, all outer/nested ZIP CRC checks passed, all PNGs decoded, and browser index hashes for 9 reports, 54 screenshots and 4 ZIPs matched. AI/replay authority reports bind to test-merge revision `0a6af767daa7b3e62c0bb2bfa30b259565c06b46`, whose tree equals the candidate tree. Shell report confirms cold failure visible, single attempt, reload recovery, no authorization, and all four Manual/AI desktop/portrait cases reuse a warm camera with one stream. Reviewed selected actual Manual/AI desktop, portrait, iframe, capture, AI-drive/fault/takeover/stop screenshots; portrait unused space and authority/status overlays remain visual limitations, not design acceptance. No physical operation. Reconcile documentation-only main advancement through #138/#126/#127 by preserving their text and identical candidate runtime blobs; exact successor CI pending. No merge/release/design acceptance claim.
 
 ## V17 action-based motor authorization owner correction — 2026-11-30
 
@@ -202,3 +212,8 @@ From a7ddded6: solid red button and independent pulse ring for missing deployed 
 ### 2026-12-01 — V17 compact stationary guide
 
 Base a85281ae on fix/v17-action-authorization; main 1925cf43. D07/D09 partial: shorten stationary/pivot guide to 25% of saved full-speed horizon, preserve calibrated width and shared Settings/live projection. 156204 isolated JS assertions PASS including unchanged nonneutral results; actual browser/settings persistence and mandatory CI NOT RUN. No version, motor, schema or merge changes. See PiSD action authorization patch notes.
+
+
+### 2026-12-01 — Owner-tested V17 integration, PR #140
+
+Owner reports all latest cockpit changes tested and explicitly authorizes main integration and stable promotion. Owner-reported tested candidate fbe7d7eed9a3c6af1fbd0906f390667554c14916; main 1925cf43a75e16940e1e748be6c5259956bdbdc0; merge base 53ffd8e6e5883c54828af92e1d2f2c1191a0c006. Preserve 20 main-only blobs and 22 candidate-only blobs; reconcile eight overlapping paths. Unified cockpit supersedes the split V17 UI; preserve main's explicit Physical V1 emulator-only route guard, no legacy engine on that explicit route, retired meter removal, stale frame suppression, STOP render barrier and path clearing. The separate old physical adapter remains in source but is not a second active controller. Main's prior split-route browser probes remain unchanged and require migration to the actual unified workflow, without deleting safety or behavioral assertions. D01–D10 original denominator unchanged; owner-reported acceptance applies to tested cockpit candidate, not unverified combined source or physical P0. DC0–DC5 historic scoped qualification retained; exact combined software/visual/physical/release gates OPEN. PR #120 separate draft not included. No version change, promotion or deployment. Mandatory CI and actual artifact inspection required before main merge.
