@@ -1072,3 +1072,28 @@ body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage[data-v17-control-
   body.v17-cockpit-page[data-v17-unified="true"] #v17DrivingModeDock button {min-width:44px;min-height:44px;background:ButtonFace;color:ButtonText;border-color:ButtonText;forced-color-adjust:auto}
   body.v17-cockpit-page[data-v17-unified="true"] #v17DrivingModeDock button[aria-pressed="true"] {color:HighlightText;background:Highlight;border-color:Highlight;animation:none!important}
 }
+
+/* Owner correction: compact refused-action feedback, not a readiness signal.
+   Red never changes the observed aria-pressed state or motor authority. */
+body.v17-cockpit-page .v17-driving-mode-button.v17-refused-glow {
+  border-color:#ff626e;color:#ff626e;background:#ff626e33;
+  animation:v17-refused-mode-glow 800ms ease-out;
+}
+@keyframes v17-refused-mode-glow {
+  0%,100% {box-shadow:0 0 0 #ff626e00}
+  25%,65% {box-shadow:0 0 15px 3px #ff626e99}
+  45% {box-shadow:0 0 3px #ff626e44}
+}
+body.v17-cockpit-page #v17DrivingModeStatus.v17-visually-hidden,
+body.v17-cockpit-page .v17-live-physical-note.v17-visually-hidden {
+  position:absolute!important;width:1px!important;height:1px!important;
+  min-width:0!important;min-height:0!important;max-width:1px!important;
+  padding:0!important;margin:-1px!important;overflow:hidden!important;
+  clip-path:inset(50%)!important;white-space:nowrap!important;border:0!important;
+}
+@media(prefers-reduced-motion:reduce){
+  body.v17-cockpit-page .v17-driving-mode-button.v17-refused-glow {animation:none!important;box-shadow:0 0 0 2px #ff626e}
+}
+@media(forced-colors:active){
+  body.v17-cockpit-page .v17-driving-mode-button.v17-refused-glow {outline:2px dashed CanvasText;outline-offset:2px}
+}

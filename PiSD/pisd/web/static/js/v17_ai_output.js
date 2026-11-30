@@ -219,13 +219,28 @@
   const names={steering_and_throttle:"AI throttle",steering_manual_throttle:"Manual throttle",steering_only:"Fixed throttle"};
   let observed=null,offline=true,busy=false,errorText="";
   // Presentation-only confirmation token; never creates or retains authority.
-  let glowEpoch=0;
+  let glowEpoch=0,refusalEpoch=0,refusalTimer=null;
   function clearGlow(){for(const button of buttons)button.classList.remove("v17-confirmed-glow");}
   function cancelGlow(){++glowEpoch;clearGlow();}
-  for(const event of ["pisd:space-stop","pagehide","blur"])window.addEventListener(event,cancelGlow);
-  document.addEventListener("visibilitychange",()=>{if(document.hidden)cancelGlow();});
-  document.getElementById("aiStopAll")?.addEventListener("click",cancelGlow);
-  function message(s,tone="neutral"){if(notice.textContent!==s)notice.textContent=s;notice.dataset.tone=tone;}
+  function clearRefusal(){
+    ++refusalEpoch;clearTimeout(refusalTimer);refusalTimer=null;
+    for(const button of buttons)button.classList.remove("v17-refused-glow");
+  }
+  function refuse(button){
+    clearRefusal();
+    button.classList.add("v17-refused-glow");
+    refusalTimer=setTimeout(()=>clearRefusal(),800);
+  }
+  function cancelFeedback(){cancelGlow();clearRefusal();}
+  for(const event of ["pisd:space-stop","pagehide","blur"])window.addEventListener(event,cancelFeedback);
+  document.addEventListener("visibilitychange",()=>{if(document.hidden)cancelFeedback();});
+  document.getElementById("aiStopAll")?.addEventListener("click",cancelFeedback);
+  function message(s,tone="neutral"){
+    if(notice.textContent!==s)notice.textContent=s;notice.dataset.tone=tone;
+    // Keep ordinary readiness refusal available to assistive technology and
+    // the button tooltip, without expanding the camera HUD.
+    notice.classList.toggle("v17-visually-hidden",tone==="error"&&s==="Mode or driving readiness not confirmed");
+  }
   function render(){
     const ai=observed?.ai_mode||observed?.ai||{},mode=ai.settings?.output_mode;
     const known=!offline&&typeof ai.running==="boolean"&&typeof ai.drive_output_enabled==="boolean";
@@ -255,23 +270,29 @@
   });
   for(const button of buttons)button.addEventListener("click",async event=>{
     if(!event.isTrusted||button.disabled||busy||!window.PiSDV17UnifiedDrive)return;
-    cancelGlow();
-    const stamp=glowEpoch;
-    let confirmedActivation=false;
+    cancelFeedback();
+    const stamp=glowEpoch,refusalStamp=refusalEpoch;
+    const originalTitle=button.getAttribute("aria-label");
+    for(const b of buttons)b.title=b.getAttribute("aria-label")||"";
+    let confirmedActivation=false,refused=false;
     busy=true;errorText="";render();
     try{
       await window.PiSDV17UnifiedDrive.toggle(event,button.dataset.driveMode,(text,tone="neutral")=>{
-        if(tone==="error"){errorText=text;confirmedActivation=false;}
+        if(tone==="error"){errorText=text;confirmedActivation=false;refused=true;}
         // Only the existing post-start backend readback emits this outcome.
         // STOP success, saved preferences and ordinary polls cannot glow.
         if(tone==="good"&&text==="AI driving active")confirmedActivation=true;
         message(text,tone);
       });
     }catch(error){
-      confirmedActivation=false;
-      throw error;
+      confirmedActivation=false;refused=true;
+      errorText=String(error?.message||error);
     }finally{
       busy=false;render();
+      if(refused&&refusalStamp===refusalEpoch&&!document.hidden){
+        button.title=(originalTitle||"AI driving")+": "+errorText;
+        refuse(button);
+      }
       if(confirmedActivation&&stamp===glowEpoch&&!errorText&&!document.hidden&&
          button.getAttribute("aria-pressed")==="true"&&!button.disabled&&
          observed?.safety?.latched!==true&&

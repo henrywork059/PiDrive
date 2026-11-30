@@ -256,6 +256,9 @@
     function physicalMessage(text,tone="neutral"){
       if(physicalNotice.textContent!==text)physicalNotice.textContent=text;
       physicalNotice.dataset.tone=tone;physicalNotice.hidden=!text;
+      // Normal reference/limit annotations stay accessible but no longer
+      // occupy the camera view. Actual projection failures remain visible.
+      physicalNotice.classList.toggle("v17-visually-hidden",tone==="neutral");
     }
     function hidePhysical(){physicalGuide.setAttribute("hidden","");}
     let physicalKey=null,physicalResult=null;
@@ -265,7 +268,7 @@
       const key=engine.key(last,w,h,command,true);
       if(key!==physicalKey){physicalResult=engine.project(last,w,h,command,true);physicalKey=key;}
       const g=physicalResult;
-      if(!g.ok){hidePhysical();frame.dataset.overlayMotion="unknown";label("Command unavailable","—");physicalMessage("Physical V1: "+g.reason,"warning");return;}
+      if(!g.ok){hidePhysical();frame.dataset.overlayMotion="unknown";label("Command unavailable","—");physicalMessage(g.reason,"warning");return;}
       const motion=g.state==="reverse"?"reverse":g.state==="stationary"?"stopped":g.state==="pivot"?"pivot":"forward";
       frame.dataset.overlayMotion=motion;
       label(motion==="reverse"?"Actual reverse guide hidden":motion==="forward"?"Confirmed command, not measured motion":motion==="pivot"?"Pivot reference, not measured motion":"Stationary reference, not measured motion",motion==="reverse"?"REV":motion==="forward"?"FWD":motion==="pivot"?"PIVOT":"STOPPED");
@@ -276,7 +279,7 @@
         if(p.style.opacity!==alpha)p.style.opacity=alpha;
       }
       physicalGuide.toggleAttribute("hidden",!visible);
-      physicalMessage(g.previewKind==="unavailable"?"Physical V1: no visible forward ground":g.previewKind==="reference"&&visible?"Physical V1 · reference: "+g.referenceReason:g.truncated&&visible?"Physical V1 · 90° path limit":"",g.previewKind==="unavailable"?"warning":"neutral");
+      physicalMessage(g.previewKind==="unavailable"?"No visible forward ground":g.previewKind==="reference"&&visible?"Reference corridor: "+g.referenceReason:g.truncated&&visible?"90° path limit":"",g.previewKind==="unavailable"?"warning":"neutral");
     }
     toggle?.addEventListener("click",()=>queueMicrotask(render));
     const paths={surfacePath:byId("aiOverlaySurface"),leftPath:byId("aiOverlayPathWide"),rightPath:byId("aiOverlayPathGuide"),centerPath:byId("aiOverlayPath")};

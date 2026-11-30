@@ -182,3 +182,7 @@ Continue PiDrive [workstream] from exact HEAD [SHA] on [branch/PR]. Verify live 
 ### 2026-11-30 — V17 acknowledged-command overlay audit
 
 Scoped fix on fix/v17-action-authorization from 14bff25b; live main observed 1925cf43 (diverged). D07/D09 remain partial: actual-command wheel pair vs remapping regression reproduced, existing analytical and calibration suite plus focused adapter checks executed in isolated V8 (157860 assertions); browser, visual, full CI and owner/physical/release gates unverified. No new motor behavior, config/version, Classic renderer or main merge. See PiSD/PATCH_NOTES/V17_ACTION_AUTHORIZATION_OWNER_CORRECTION.md. Reconcile concurrent cockpit work before combined qualification.
+
+### 2026-11-30 — V17 compact refusal feedback
+
+From 77e71c6e on fix/v17-action-authorization: owner requested removal of normal corridor and generic readiness captions; selected button red refusal glow, accessible reason retained, safety/STOP warnings visible. Source syntax and 19 isolated controller assertions PASS; browser/visual/full CI NOT RUN. No motor, settings, overlay equations, version or merge changes. D04/D09 remain partial; see V17 action authorization patch notes.
