@@ -80,7 +80,16 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
             f=info['frame'];r=info['record'];s=info['snapshot'];i=info['indicator'];d=info['dock'];stage=info['stage']
             def overlaps(a,b):
                 return min(a[0]+a[2],b[0]+b[2])>max(a[0],b[0])+1 and min(a[1]+a[3],b[1]+b[3])>max(a[1],b[1])+1
-            assert abs(r[0]-s[0])<=1 and s[1]>=r[1]+r[3],info
+            # Match the approved responsive dock: horizontal in the
+            # narrow stage, vertical in the wide stage. Both retain order,
+            # non-overlap, full hit targets and the same keyboard sequence.
+            if stage[2]<660 or stage[3]<=330:
+                assert abs(r[1]-s[1])<=1 and s[0]>=r[0]+r[2],info
+            else:
+                assert abs(r[0]-s[0])<=1 and s[1]>=r[1]+r[3],info
+            assert not overlaps(r,s),info
+            for button in (r,s):
+                assert button[0]>=d[0]-1 and button[1]>=d[1]-1 and button[0]+button[2]<=d[0]+d[2]+1 and button[1]+button[3]<=d[1]+d[3]+1,info
             assert d[0]>=stage[0]-1 and d[1]>=stage[1]-1 and d[0]+d[2]<=stage[0]+stage[2]+1 and d[1]+d[3]<=stage[1]+stage[3]+1,info
             assert not overlaps(d,info['modeDock']) and not overlaps(d,info['joystick']),info
             assert i[0]>f[0]+f[2]/2 and i[1]<f[1]+50,info
@@ -158,10 +167,12 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
             rows=[json.loads(x) for x in z.read(labels_name).splitlines()]
             assert rows and len(rows)==manifest['frame_count'] and not manifest['running']
             prefix=labels_name.rsplit('/',1)[0]
+            saved_physical=api.get(origin+'/api/settings').json()['settings']['manual_drive']['physical_overlay']
+            assert manifest['overlay_settings']['physical_overlay']==saved_physical
             for row in rows:
                 assert row['control_label_source']=='manual_command'
                 assert row['steering']==0 and row['throttle']==0
-                assert row['overlay_settings']['physical_overlay']==api.get(origin+'/api/settings').json()['settings']['manual_drive']['physical_overlay']
+                assert row['overlay_settings']['physical_overlay']==saved_physical
                 with Image.open(io.BytesIO(z.read(prefix+'/'+row['frame']))) as im: im.verify()
         report['checks'].append({'case':'finalised_zip','frames':len(rows),'file':p.name,'sha256':hashlib.sha256(data).hexdigest()})
         # Create a snapshot in the cockpit, then use the V17 Settings > Saved Data

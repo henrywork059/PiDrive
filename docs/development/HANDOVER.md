@@ -271,3 +271,7 @@ Base f426275; prior AI/replay, native Qt and cross-platform browser diagnostics 
 ### 2026-12-01 — Unified header actual touch geometry
 
 Base 94dc942, main 1925cf43. Exact four core workflows PASS; frame browser 46472430372 fails actual 40.48px AI settings target. Correct legacy scaling only within unified header and add real iframe target evidence; preserve 44px threshold, equal sizes, STOP and Classic. Source correction, new browser results pending. M01 paired gate, M05 and physical/release gates remain open. PR #140 unmerged, version unchanged.
+
+### 2026-12-01 — M03 responsive placement and scoped Settings checks
+
+Base ef9f06e, main 1925cf43. Four exact core workflows PASS; M01 matched comparison verified in actual artifact 15434160272, frame failed at M03 intentional mobile row. Reconcile orientation-specific assertion and retain containment, hit and keyboard checks. M04/M06 fixture updates to actual grouped category-scoped save/readback; add preservation of invalid draft in another category. Source-only; successor CI and artifacts pending. M05 Classic legacy calibration preservation and physical/release gates remain open. No merge or promotion.

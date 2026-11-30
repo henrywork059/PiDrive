@@ -129,7 +129,7 @@ def capture_v17_physical(browser,runtime,origin,output,revision):
         if not before["manual_drive"]["overlay"]["enabled"]:
             expected_changes["manual_drive.overlay.enabled"]=True
         assert sent.value.post_data_json["changes"]==expected_changes
-        expect(page.locator("#v17SettingsStatus")).to_contain_text("Applied and read back")
+        expect(page.locator("#v17SettingsStatus")).to_have_text("Overlays saved.")
         after=deepcopy(before);after["manual_drive"]["physical_overlay"]["camera_height"]=.31
         after["manual_drive"]["overlay"]["enabled"]=True
         assert api.get(origin+"/api/settings").json()["settings"]==after
