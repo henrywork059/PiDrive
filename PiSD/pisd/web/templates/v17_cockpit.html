@@ -41,7 +41,7 @@
       {% if v17_mode == 'ai' %}
       <div id="v17ManualThrottlePad" class="v17-manual-throttle-pad" role="application" aria-label="Manual throttle. Drag up or down; release for neutral. AI controls steering." tabindex="0" hidden aria-disabled="true">
         <span aria-hidden="true">↑</span><div class="v17-throttle-track"><div id="v17ManualThrottleKnob"></div></div><span aria-hidden="true">↓</span>
-        <output id="v17ManualThrottleValue">0.00</output>
+        <output id="v17ManualThrottleValue" aria-label="Requested throttle fraction of configured limit">0%</output>
       </div>
       {% endif %}
     </div>

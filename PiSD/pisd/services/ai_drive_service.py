@@ -643,7 +643,7 @@ class AIDriveService:
                     return report_payload(False, report, ai=self.status())
                 if requested_mode == "drive":
                     if self._settings.get("output_mode") == "steering_manual_throttle" and not allow_manual_throttle:
-                        return {"ok": False, "message": "Manual throttle drive requires the qualified V17 emulator path.", "ai": self.status()}
+                        return {"ok": False, "message": "Manual throttle drive is restricted to the V17 emulator candidate.", "ai": self.status()}
                     if not bool(safety_ack):
                         report = self._record_error(PiSDErrorCodes.AI_UNARMED, "AI drive refused because the safety acknowledgement was not checked.", severity="warning")
                         return report_payload(False, report, ai=self.status())
@@ -883,6 +883,13 @@ class AIDriveService:
                         left_intended = float(motor_status.get("last_intended_left", left) or 0.0)
                         right_intended = float(motor_status.get("last_intended_right", right) or 0.0)
             with self._lock:
+                # A zero release/STOP may have acquired the lock after motor
+                # commit and before this diagnostic publication. Do not
+                # republish stale nonzero safe output as the latest command.
+                if self._settings.get("output_mode") == "steering_manual_throttle" and (
+                        not self._drive_output_enabled or self._manual_throttle_value_locked() == 0):
+                    safe = {"steering": 0.0, "throttle": 0.0}
+                    left = right = left_intended = right_intended = 0.0
                 self._last_raw = {"steering": float(raw_steering), "throttle": float(raw_throttle)}
                 self._last_mixed = {"steering": float(mixed["steering"]), "throttle": float(mixed["throttle"]), "manual_weight": float(mixed.get("manual_weight", 0.0)), "correction_gain": float(mixed.get("correction_gain", mixed.get("manual_weight", 0.0))), "manual_active": bool(mixed.get("manual_active", False))}
                 self._last_safe = {"steering": float(safe["steering"]), "throttle": float(safe["throttle"])}

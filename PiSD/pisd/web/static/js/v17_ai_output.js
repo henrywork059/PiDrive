@@ -132,15 +132,15 @@
   const pad=document.getElementById("v17ManualThrottlePad");if(!pad)return;
   const knob=document.getElementById("v17ManualThrottleKnob"),out=document.getElementById("v17ManualThrottleValue");
   const old=document.getElementById("aiManualDrivePad");
-  let eligible=false,selected=false,pointer=null,key=null,desired=0,sent=0,timer=null,inFlight=false,epoch=0;
-  function paint(v){knob.style.top=(50-v*46)+"%";out.textContent=v.toFixed(2);}
-  function reset(){epoch++;clearTimeout(timer);timer=null;pointer=key=null;desired=sent=0;paint(0);}
+  let eligible=false,selected=false,pointer=null,key=null,desired=0,sent=0,timer=null,inFlight=false,releasePending=false,epoch=0;
+  function paint(v){knob.style.top=(50-v*46)+"%";out.textContent=Math.round(v*100)+"%";}
+  function reset(){epoch++;clearTimeout(timer);timer=null;pointer=key=null;desired=sent=0;releasePending=false;paint(0);}
   function emergency(){reset();eligible=false;pad.setAttribute("aria-disabled","true");void window.PiSDV17Transition?.spaceStop();}
   async function send(){
     clearTimeout(timer);timer=null;
     if(inFlight||!eligible)return;
-    const stamp=epoch,value=desired;
-    if(value===0&&sent===0)return;
+    const stamp=epoch,value=releasePending?0:desired;
+    if(value===0&&sent===0&&!releasePending)return;
     inFlight=true;
     const abort=new AbortController(),watch=setTimeout(()=>abort.abort(),700);
     try{
@@ -149,30 +149,31 @@
       if(stamp!==epoch)return;
       if(!res.ok||data.ok!==true)throw Error("Manual throttle refused");
       sent=value;
+      if(value===0)releasePending=false;
     }catch(e){if(stamp===epoch)emergency();}
     finally{
       clearTimeout(watch);inFlight=false;
       if(eligible&&stamp===epoch){
-        if(desired!==sent)void send();
-        else if(desired!==0&&pointer!==null||desired!==0&&key!==null)timer=setTimeout(send,80);
-      }else if(eligible&&desired!==0&&(pointer!==null||key!==null))void send();
+        if(releasePending||desired!==sent)void send();
+        else if(desired!==0&&(pointer!==null||key!==null))timer=setTimeout(send,80);
+      }
     }
   }
   function update(v){desired=Math.max(-1,Math.min(1,v));paint(desired);void send();}
   function release(){
     pointer=key=null;desired=0;paint(0);clearTimeout(timer);timer=null;
     // Always queue a zero behind any in-flight nonzero request.
-    if(eligible){if(!inFlight&&sent===0)return;void send();}
+    if(eligible&&(inFlight||sent!==0)){releasePending=true;void send();}
   }
   function value(e){const rect=pad.getBoundingClientRect();return 1-2*(e.clientY-rect.top)/Math.max(1,rect.height);}
   pad.addEventListener("pointerdown",e=>{
-    if(!e.isTrusted||!eligible||pointer!==null||key!==null||e.button!==0)return;
+    if(!e.isTrusted||!eligible||releasePending||inFlight||pointer!==null||key!==null||e.button!==0)return;
     e.preventDefault();pointer=e.pointerId;pad.setPointerCapture(pointer);update(value(e));
   });
   pad.addEventListener("pointermove",e=>{if(e.pointerId===pointer)update(value(e));});
   for(const event of ["pointerup","pointercancel","lostpointercapture"])pad.addEventListener(event,e=>{if(e.pointerId===pointer)release();});
   document.addEventListener("keydown",e=>{
-    if(!eligible||!e.isTrusted||!["ArrowUp","ArrowDown"].includes(e.key)||e.repeat||pointer!==null||key!==null)return;
+    if(!eligible||releasePending||inFlight||!e.isTrusted||!["ArrowUp","ArrowDown"].includes(e.key)||e.repeat||pointer!==null||key!==null)return;
     if(document.activeElement!==pad&&document.activeElement!==document.body)return;
     e.preventDefault();key=e.key;update(e.key==="ArrowUp"?1:-1);
   },true);
