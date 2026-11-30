@@ -69,7 +69,17 @@
   });
   const pad = byId(manual ? "mdrvDragPad" : "aiManualDrivePad");
   const consent = manual ? byId("mdrvArm")?.closest(".mdrv-arm") : byId("aiEnableMotor")?.closest(".ai-shared-drive-controls");
-  if (consent) byId("v17AuthorityControls").append(consent);
+  // Retain controller state internally; do not render the legacy confirmation card.
+  if (consent) consent.hidden = true;
+  if (!manual) {
+    const previewAction = byId("aiStartPreview");
+    if (previewAction) {
+      previewAction.textContent = "Preview AI";
+      previewAction.title = "Run AI prediction without motor output.";
+      previewAction.setAttribute("aria-label", "Start AI preview without motor output");
+      byId("v17AuthorityControls").append(previewAction);
+    }
+  }
   if (pad) {
     pad.setAttribute("aria-label", "Driving joystick. Left and right steer; up is forward throttle; down is reverse throttle. Release to stop. Arrow keys use the same controls; Space sends STOP.");
     pad.setAttribute("aria-describedby", "v17JoystickHelp");
@@ -77,7 +87,7 @@
     const help=document.createElement("span");
     help.id="v17JoystickHelp";
     help.className="v17-visually-hidden";
-    help.textContent="Arrow Up and Down adjust throttle. Hold Left or Right to steer; release to return to centre. Space sends STOP. Touch or drag the joystick; release to stop. Motor authority requires the explicit confirmation above.";
+    help.textContent="Arrow Up and Down adjust throttle. Hold Left or Right to steer; release to return to centre. Space sends STOP. Touch or drag the joystick; release to stop. First deliberate input requests driving authority; after acknowledgement, release and use fresh input. Physical output requires a safety confirmation. No motion on entry.";
     byId("v17JoystickDock").append(help);
   }
 
@@ -389,23 +399,51 @@
     feedback.textContent = guardedNavigationMessage;
     return true;
   }
-  let armReplay = false;
-  arm?.addEventListener("change", async event => {
-    if (armReplay) return;
-    if (!arm.checked) { transition.abandon(); return; }
-    event.stopImmediatePropagation();
-    arm.checked = false; arm.disabled = true;
-    window.dispatchEvent(new Event("pisd:v17-reset-input"));
-    const granted = await transition.claim();
-    if (document.body.dataset.pisdV17Transition === "locked" || document.body.dataset.pisdV17Transition === "pending") return;
-    arm.disabled = false; arm.checked = granted;
-    feedback.hidden = false;
-    feedback.textContent = granted ? "Backend authority confirmed; fresh operator input required." : "Authority refused; STOP or check readiness before retrying.";
-    if (granted) {
-      armReplay = true;
-      try { arm.dispatchEvent(new Event("change",{bubbles:true})); } finally { armReplay = false; }
+  // Automatic neutral readiness is not authority. Only trusted, deliberate
+  // input can request a lease. Preserve physical consent without a persistent
+  // checkbox; the emulator has no physical output and needs no safety dialog.
+  let claimPending = false;
+  function canRequest(status, offline = false) {
+    const ai = status?.ai_mode || status?.ai || {};
+    const motor = status?.motor;
+    const state = document.body.dataset.pisdV17Transition;
+    return Boolean(arm && !claimPending && !document.hidden && !offline &&
+      !["locked","pending","failed"].includes(state) &&
+      status?.safety?.latched === false && ai.camera_frame_fault_latched !== true &&
+      ai.drive_output_enabled !== true &&
+      typeof motor?.hardware_enabled === "boolean" &&
+      status?.camera?.running === true && Number(status.camera.frame_seq) > 0 &&
+      frame.dataset.previewMode === "live");
+  }
+  window.PiSDV17DriveAuthority = {
+    canRequest,
+    async request(event, status, offline = false) {
+      if (event?.isTrusted !== true || event.repeat || !canRequest(status, offline)) return false;
+      if (arm.checked) return true;
+      claimPending = true;
+      try {
+        if (status.motor.hardware_enabled === true &&
+            !window.confirm("Confirm the wheels are lifted or the driving area is safe before enabling physical motor output.")) return false;
+        if (document.hidden) return false;
+        arm.checked = false;
+        arm.disabled = true;
+        window.dispatchEvent(new Event("pisd:v17-reset-input"));
+        const granted = await transition.claim();
+        if (["locked","pending","failed"].includes(document.body.dataset.pisdV17Transition)) return false;
+        arm.disabled = false;
+        arm.checked = granted;
+        feedback.hidden = false;
+        feedback.textContent = granted ? "Driving authority confirmed. Use fresh input." : "Authority refused; check readiness or STOP before retrying.";
+        if (granted) arm.dispatchEvent(new Event("change",{bubbles:true}));
+        return granted;
+      } finally {
+        claimPending = false;
+        if (!["locked","pending","failed"].includes(document.body.dataset.pisdV17Transition)) arm.disabled = false;
+        // Reproject UI after the claim attempt; never replay the initiating input.
+        if (!arm.checked) window.dispatchEvent(new Event("pisd:v17-reset-input"));
+      }
     }
-  }, true);
+  };
   window.addEventListener("pisd:space-stop", () => {
     transition.clearAuthority();
     if (arm) arm.checked = false;

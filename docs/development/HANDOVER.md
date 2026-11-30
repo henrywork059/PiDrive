@@ -104,3 +104,9 @@ Continue PiDrive [workstream] from exact HEAD [SHA] on [branch/PR]. Verify live 
 - Owner request: no Start live button; automatically connect camera when entering V17 Manual/AI. Base `e8388b7435d6b045b30369f0fde8c4eca9b8f930`, PiSD 1.0.0 candidate. Scope is V17-D01 camera-first UX, not new authority or release policy. Classic and Camera settings controls remain intact.
 - Candidate removes the buttons, starts once on cold entry, reuses warm camera, reports refusal, and retains explicit motor/AI authorization and safety latches. Updated existing browser probes and added refusal/reload/warm-reuse assertions. See `PiSD/PATCH_NOTES/V17_CAMERA_AUTOSTART_OWNER_CORRECTION.md`.
 - Implementation candidate only; exact CI, screenshot inspection, design and owner acceptance remain pending. No physical tests, merge, stable promotion, release or deployment.
+
+
+## V17 action-based motor authorization owner correction — 2026-11-30
+
+- Code-only candidate, stacked on camera auto-start PR #135 head `53ffd8e6e5883c54828af92e1d2f2c1191a0c006`; persistent V17 checkbox hidden, trusted deliberate input requests the existing fenced claim, fresh manual input required after acknowledgement, explicit Start AI drive and separate non-motion preview. Physical safety consent retained via dialog, not automatically asserted on page entry. Neutral readiness only; no auto-motion. Classic/backend/versions unchanged.
+- Owner requested no tests/checking for this edit. Existing checkbox-driven browser probes need adaptation and complete safety regression qualification before merge. D04 PARTIAL/UNVERIFIED, no design/owner/physical/release acceptance. See `PiSD/PATCH_NOTES/V17_ACTION_AUTHORIZATION_OWNER_CORRECTION.md`.

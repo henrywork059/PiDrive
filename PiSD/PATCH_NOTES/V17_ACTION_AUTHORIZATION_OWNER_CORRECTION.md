@@ -1,0 +1,12 @@
+# V17 action-based motor authorization — code-only candidate
+
+Date: 2026-11-30. Owner requested removal of the persistent motor confirmation checkbox and automatic neutral readiness; explicitly requested code without tests/checking. Stacked on camera auto-start PR #135 head `53ffd8e6e5883c54828af92e1d2f2c1191a0c006`. PiSD 1.0.0 candidate.
+
+## Implementation
+- Hide the persistent V17 consent card and retain its internal controller state; Classic unchanged.
+- Healthy camera/backend status makes the joystick available to request authority. First intentional trusted joystick/arrow input requests the existing backend claim; subsequent fresh input is required for motion. No replay of held input or automatic claim on load/recovery.
+- Start AI drive explicitly requests authority; preserve a separate non-motion Preview AI action. Physical hardware still requires explicit safety acknowledgement via a one-time dialog per claim; virtual output does not. Backend claim, sequence, renewal, STOP, latch and watchdog contracts unchanged. No physical motor actuation on entry.
+- No config/version/migration changes.
+
+## Limits
+Code-only, untested and unqualified. Existing browser tests that interact with the removed visible checkbox must be adapted and all original safety assertions retained before qualification. No new test execution, independent review, visual inspection, merge, physical test, or stable promotion. Requires integrated negative/STOP/held-input/recovery/AI/virtual browser checks before use outside isolated development. D04 remains PARTIAL/UNVERIFIED.

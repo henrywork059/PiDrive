@@ -110,7 +110,7 @@
     } else if (aiDrive) {
       motorView = indicator('AI drive authorized', 'good');
     } else if (!confirmed) {
-      motorView = indicator('Locked · confirmation unchecked', 'warning');
+      motorView = indicator(options.actionAuthorization ? 'Awaiting deliberate driving input' : 'Locked · confirmation unchecked', 'warning');
     } else if (screen === 'ai') {
       motorView = indicator('Confirmed · drive not started', 'neutral');
     } else {
@@ -132,7 +132,7 @@
         : runtime.text === 'Simulation' ? indicator('Simulation mode; no physical motor output.', 'warning')
         : indicator('Motor adapter cannot be confirmed.', 'warning');
     } else if (!confirmed && !aiDrive) {
-      reason = indicator('Check the single motor safety confirmation before driving.', 'warning');
+      reason = indicator(options.actionAuthorization ? 'Use the joystick or Start AI drive to request authority.' : 'Check the single motor safety confirmation before driving.', 'warning');
     } else if (aiPreview && screen === 'ai' && selectedPanel !== 'manual' && selectedPanel !== 'assist') {
       reason = indicator('AI preview only; drive output is disabled.', 'neutral');
     } else if (ai.camera_frame_stale === true && aiDrive) {

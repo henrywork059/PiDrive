@@ -139,7 +139,8 @@
     window.PiSDV17CapturePlacement?.observeMotor(status, offline);
     window.PiSDV17ManualPrediction?.observe(status, offline);
     const readiness = window.PiSDOperatingReadiness.projectReadiness(status, {
-      screen: 'manual', confirmed: Boolean(arm?.checked), offline
+      screen: 'manual', confirmed: Boolean(arm?.checked), offline,
+      actionAuthorization: Boolean(window.PiSDV17DriveAuthority)
     });
     for (const [key, id] of Object.entries({
       runtime: 'mdrvHardware',
@@ -161,6 +162,7 @@
       const text = readiness.isVerified ? String(value) : 'Unverified';
       if (element && element.textContent !== text) element.textContent = text;
     }
+    if (window.PiSDV17DriveAuthority) updateLock();
   }
   async function pollOperatingReadiness() {
     if (readinessPollBusy || document.hidden) return;
@@ -1123,11 +1125,14 @@
 
   function updateLock() {
     const enabled = Boolean(arm?.checked);
-    pad?.classList.toggle('is-locked', !enabled);
-    pad?.setAttribute('aria-disabled', String(!enabled));
+    const available = enabled || Boolean(window.PiSDV17DriveAuthority?.canRequest(lastReadinessStatus, readinessOffline));
+    pad?.classList.toggle('is-locked', !available);
+    pad?.setAttribute('aria-disabled', String(!available));
     if (safetyText) safetyText.textContent = enabled
       ? 'Drag within the pad to drive. Release to stop. Keep the wheels lifted until calibration is complete.'
-      : 'Drag pad is locked until motor output is enabled. STOP is always active.';
+      : window.PiSDV17DriveAuthority
+        ? 'Use intentional input to request driving authority. STOP is always active.'
+        : 'Drag pad is locked until motor output is enabled. STOP is always active.';
   }
 
   function setPadReadouts(steering, throttle) {
@@ -1309,7 +1314,10 @@
         if (!event.repeat) captureFrame();
         return;
       }
-      if (window.PiSDV17Transition && (!arm?.checked || event.repeat)) return;
+      if (window.PiSDV17Transition && (!arm?.checked || event.repeat)) {
+        if (!arm?.checked && !event.repeat) void window.PiSDV17DriveAuthority?.request(event,lastReadinessStatus,readinessOffline);
+        return;
+      }
       if (key === 'ArrowUp' || key === 'ArrowDown') {
         if (event.repeat) return;
         const delta = key === 'ArrowUp' ? KEYBOARD_THROTTLE_STEP : -KEYBOARD_THROTTLE_STEP;
@@ -1482,7 +1490,14 @@
   function bindPad() {
     if (!pad) return;
     pad.addEventListener('pointerdown', event => {
-      if (!arm?.checked) { updateLock(); writeLog('manual drag blocked', { ok: false, code: 'PISD-MOT-008', message: 'Enable motor output first.' }, 0); return; }
+      if (!arm?.checked) {
+        if (window.PiSDV17DriveAuthority) {
+          event.preventDefault();
+          void window.PiSDV17DriveAuthority.request(event,lastReadinessStatus,readinessOffline);
+          return; // fresh pointerdown only after acknowledged authorization
+        }
+        updateLock(); writeLog('manual drag blocked', { ok: false, code: 'PISD-MOT-008', message: 'Enable motor output first.' }, 0); return;
+      }
       event.preventDefault();
       dragging = true;
       pad.setPointerCapture(event.pointerId);
