@@ -432,8 +432,10 @@
         if (["locked","pending","failed"].includes(document.body.dataset.pisdV17Transition)) return false;
         arm.disabled = false;
         arm.checked = granted;
-        feedback.hidden = false;
-        feedback.textContent = granted ? "Driving authority confirmed. Use fresh input." : "Authority refused; check readiness or STOP before retrying.";
+        // Normal authority acknowledgement is internal; only refusal needs
+        // a visible message beneath the mode selector.
+        feedback.hidden = granted;
+        feedback.textContent = granted ? "" : "Authority refused; check readiness or STOP before retrying.";
         if (granted) arm.dispatchEvent(new Event("change",{bubbles:true}));
         return granted;
       } finally {

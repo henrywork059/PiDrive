@@ -110,3 +110,5 @@ Continue PiDrive [workstream] from exact HEAD [SHA] on [branch/PR]. Verify live 
 
 - Code-only candidate, stacked on camera auto-start PR #135 head `53ffd8e6e5883c54828af92e1d2f2c1191a0c006`; persistent V17 checkbox hidden, trusted deliberate input requests the existing fenced claim, fresh manual input required after acknowledgement, explicit Start AI drive and separate non-motion preview. Physical safety consent retained via dialog, not automatically asserted on page entry. Neutral readiness only; no auto-motion. Classic/backend/versions unchanged.
 - Owner requested no tests/checking for this edit. Existing checkbox-driven browser probes need adaptation and complete safety regression qualification before merge. D04 PARTIAL/UNVERIFIED, no design/owner/physical/release acceptance. See `PiSD/PATCH_NOTES/V17_ACTION_AUTHORIZATION_OWNER_CORRECTION.md`.
+
+- Follow-up owner refinement: suppress the successful authority acknowledgement line under the mode selector only; retain refusal and safety/transition feedback. Code-only, untested; no promotion or merge.

@@ -10,3 +10,7 @@ Date: 2026-11-30. Owner requested removal of the persistent motor confirmation c
 
 ## Limits
 Code-only, untested and unqualified. Existing browser tests that interact with the removed visible checkbox must be adapted and all original safety assertions retained before qualification. No new test execution, independent review, visual inspection, merge, physical test, or stable promotion. Requires integrated negative/STOP/held-input/recovery/AI/virtual browser checks before use outside isolated development. D04 remains PARTIAL/UNVERIFIED.
+
+### Owner UI refinement
+
+Remove the successful authority acknowledgement line beneath Manual/AI. Preserve refusal, STOP, transition, and authority-loss feedback; the existing fresh-input requirement and backend authority logic are unchanged. Code-only; not tested.
