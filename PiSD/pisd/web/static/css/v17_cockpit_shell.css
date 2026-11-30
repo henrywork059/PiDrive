@@ -411,6 +411,14 @@ body.v17-cockpit-page .v17-manual-prediction-guide {
   pointer-events: none;
 }
 
+/* SVG does not reliably inherit the HTML hidden presentation rule.
+   STOP, stale samples and explicit prediction-off must hide the actual
+   rendered element as well as clearing its path data. */
+body.v17-cockpit-page .v17-ai-raw-guide[hidden],
+body.v17-cockpit-page .v17-manual-prediction-guide[hidden] {
+  display: none !important;
+}
+
 /* V17 capture dock owns the S/T readout. Keep legacy caption IDs hidden
    for controller compatibility; detailed meters exist only in Classic. */
 body.v17-cockpit-page :is(#mdrvPreviewFrame, #aiPreviewFrame) .mdrv-overlay-hud {

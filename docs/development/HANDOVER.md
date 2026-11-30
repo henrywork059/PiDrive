@@ -235,3 +235,7 @@ Follow-up evidence: c48e44b source checkpoint, actual browser assertions for pro
 ### 2026-12-01 — PR #140 authority browser fixture reconciliation
 
 Base b95626a9, main 1925cf43. Owner reiterates merge/promotion authorization. Three exact workflows PASS; AI/replay and frame browser FAIL, exact logs inspected (component patch notes). Migrated real unified authority/STOP scenario and cold camera probe; preserve historical results, no mandatory suite removal. Source edits only; Python/browser execution and evidence inspection unverified. Remaining split-route probes and original D01–D10 gates OPEN. Stable release requires exact combined CI, artifact review and physical P0 per release plan. No merge, promotion, hardware test or version allocation.
+
+### 2026-12-01 — PR #140 prediction SVG STOP visibility repair
+
+Base a6f788b; real CI 46466748957 job 142017391552 demonstrated SVG hidden attribute without hidden computed presentation. Add explicit CSS rule and strengthen existing browser assertion with computed display and empty paths. Scope PiSD cockpit presentation only. Native Qt prior exact revision PASS, other suites pending/skipped; latest revision browser and release qualification unverified. D01–D10 denominator unchanged. No merge/promotion.
