@@ -793,10 +793,18 @@
       // The header uses an independent viewport reference to avoid a
       // feedback loop: header height changes stage height, not vice versa.
       px(document.body,"--v17-header-control",Math.max(44,Math.round(Math.min(vw,vh)*ratio*.62)));
-      const w=stage.clientWidth,h=stage.clientHeight;
-      if(w>0&&h>0){
+      // Scrollable fallback content must not inflate its own sizing basis.
+      const w=stage.clientWidth;
+      const h=Math.max(0,vh-Math.ceil(header.getBoundingClientRect().height));
+      if(w>0){
         const preferred=Math.max(44,Math.round(Math.min(w,h)*ratio));
         const preferredJoy=Math.max(88,Math.round(h*.45));
+        const corridor=byId("v17CorridorControls"),authority=byId("v17AuthorityControls");
+        const visibleWarning=!!corridor?.querySelector('.v17-manual-prediction-status[data-tone="warning"]:not([hidden]),.v17-live-physical-note[data-tone="warning"]:not([hidden]):not(.v17-visually-hidden)');
+        const cameraWarning=!cameraNotice.hidden&&!!cameraNotice.textContent.trim();
+        const recoveryVisible=!!authority&&[...authority.children].some(el=>!el.hidden&&getComputedStyle(el).display!=="none");
+        const corridorCount=Math.max(1,corridor?.querySelectorAll("button:not([hidden])").length||0);
+        const safeBottom=Math.max(0,parseFloat(getComputedStyle(stage).getPropertyValue("--v17-safe-bottom"))||0);
         function geometry(b){
           const gap=Math.max(6,Math.round(b*.18));
           const edge=Math.max(8,Math.round(b*.22));
@@ -807,11 +815,11 @@
           const captureWidth=(horizontal?2*b+gap:b)+2*gap;
           const captureHeight=(horizontal?b:2*b+gap)+Math.max(44,Math.round(b*.7))+2*gap;
           const bottomReserve=stacked?b+2*gap:0;
-          const availableHeight=h-bottomReserve-2*edge;
+          const availableHeight=h-bottomReserve-2*edge-safeBottom;
           const joySpace=stacked?w-captureWidth-3*edge-gap:side;
-          const joy=Math.floor(Math.min(preferredJoy,joySpace,availableHeight));
+          const joy=Math.floor(Math.min(preferredJoy,joySpace,availableHeight-b-gap));
           const captureFits=stacked?captureWidth+88+3*edge+gap<=w:captureWidth<=side;
-          const fits=modeWidth+2*edge<=w&&captureFits&&joy>=88&&
+          const fits=modeWidth+2*edge<=w&&corridorCount*b+(corridorCount-1)*gap+2*edge<=w&&captureFits&&joy>=88&&
             availableHeight>=b+gap+captureHeight;
           return {b,gap,edge,stacked,horizontal,joy,side,captureWidth,bottomReserve,availableHeight,fits};
         }
@@ -819,11 +827,21 @@
         // Only reduce the preferred size when the rearranged controls
         // cannot fit. The floor remains a real 44 CSS px target.
         while(!layout.fits&&layout.b>44)layout=geometry(layout.b-1);
+        const flow=!layout.fits||h<285||visibleWarning||cameraWarning||recoveryVisible;
+        if(flow){
+          layout=geometry(preferred);
+          while(layout.b>44&&3*layout.b+2*layout.gap+2*layout.edge>w)layout=geometry(layout.b-1);
+        }
         const {b,gap,edge,stacked,horizontal,side,bottomReserve,availableHeight}=layout;
-        const size=Math.max(88,layout.joy);
-        const captureLimit=stacked?w-size-3*edge-gap:side;
-        stage.dataset.v17ControlLayout=stacked?"stacked":"aligned";
-        stage.dataset.v17CaptureLayout=horizontal?"horizontal":"vertical";
+        const half=Math.floor((w-2*edge-gap)/2);
+        const flowSingle=half<Math.max(88,b+2*gap);
+        const flowHorizontal=half>=2*b+3*gap;
+        const size=flow?Math.max(88,Math.min(preferredJoy,flowSingle?w-2*edge:half)):Math.max(88,layout.joy);
+        const captureLimit=flow?(flowSingle?w-2*edge:half):stacked?w-size-3*edge-gap:side;
+        stage.dataset.v17ControlLayout=flow?"flow":stacked?"stacked":"aligned";
+        stage.dataset.v17FlowColumns=flowSingle?"single":"pair";
+        stage.dataset.v17CaptureLayout=(flow?flowHorizontal:horizontal)?"horizontal":"vertical";
+        px(stage,"--v17-flow-camera-height",Math.max(140,Math.round(h*.48)));
         stage.dataset.v17AuthorityPlacement=availableHeight-size>=b+2*gap?"side":"top";
         stage.dataset.v17SizingProfile=ratio>=.1799?"compact":ratio<=.1401?"large":"transition";
         px(stage,"--v17-icon-size",b);
@@ -842,17 +860,35 @@
   };
   measure();
   const observer = new ResizeObserver(measure);
-  observer.observe(header);
-  if(modeDock)observer.observe(modeDock);
-  if(unified){observer.observe(stage);const c=byId("v17CorridorControls");if(c)observer.observe(c);}
-  window.addEventListener("pagehide", () => { observer.disconnect(); captureObserver?.disconnect(); });
+  const statusNodes=unified?[cameraNotice,...stage.querySelectorAll(".v17-manual-prediction-status,.v17-live-physical-note,#v17AuthorityControls > *")]:[];
+  const statusObserver=unified?new MutationObserver(measure):null;
+  function observeLayout(){
+    observer.observe(header);
+    if(modeDock)observer.observe(modeDock);
+    if(unified){
+      observer.observe(stage);
+      for(const id of ["v17CorridorControls","v17AuthorityControls","v17UnifiedCaptureDock"]){
+        const el=byId(id);if(el)observer.observe(el);
+      }
+      for(const el of statusNodes)statusObserver.observe(el,{attributes:true,attributeFilter:["hidden","data-tone","data-state"],childList:el===cameraNotice});
+    }
+  }
+  const cancelScrolledGestures=()=>{for(const el of gestures.keys())cancelChangedGesture(el);};
+  observeLayout();
+  window.addEventListener("resize",measure);
+  window.addEventListener("scroll",cancelScrolledGestures,true);
+  window.addEventListener("pagehide", () => {
+    observer.disconnect();statusObserver?.disconnect();captureObserver?.disconnect();
+    window.removeEventListener("resize",measure);
+    window.removeEventListener("scroll",cancelScrolledGestures,true);
+  });
   // BFCache restoration must reattach the presentation observer, not a
   // controller or a stream. Existing controllers own lifecycle/STOP.
   window.addEventListener("pageshow", event => {
     if (event.persisted) {
-      observer.observe(header);
-      if(modeDock)observer.observe(modeDock);
-      if(unified){observer.observe(stage);const c=byId("v17CorridorControls");if(c)observer.observe(c);}
+      observeLayout();
+      window.addEventListener("resize",measure);
+      window.addEventListener("scroll",cancelScrolledGestures,true);
       captureObserver?.observe(frame);
       measure(); placeCapture();
     }
