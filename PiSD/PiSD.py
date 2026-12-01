@@ -25,7 +25,7 @@ from pisd.services.motor_service import MotorService  # noqa: E402
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run the PiSD hardware-service sandbox.")
-    parser.add_argument("--host", default="127.0.0.1", help="Host to bind. LAN binding requires PISD_ACCESS_TOKEN (32+ characters).")
+    parser.add_argument("--host", default="127.0.0.1", help="Host to bind. LAN binding requires PISD_ACCESS_TOKEN (32+ characters) or PISD_OPERATOR_PIN (four digits).")
     parser.add_argument("--port", type=int, default=5050, help="Port to bind.")
     parser.add_argument(
         "--hardware",

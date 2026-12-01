@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from pisd.app import create_app
-from pisd.core.access_control import validate_bind_host
+from pisd.core.access_control import validate_bind_host, configured_operator_pin, PIN_LOCK_SECONDS
 from pisd.core.errors import PiSDErrorCodes
 
 TOKEN = "test-only-" + "a" * 40
@@ -23,8 +23,8 @@ class AccessTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def make_app(self, token):
-        with patch.dict(os.environ, {"PISD_ACCESS_TOKEN": token, "PISD_SESSION_SECURE": "0"}), patch("pisd.app.RUNTIME_SETTINGS_PATH", Path(self.tmp.name) / "runtime.json"):
+    def make_app(self, token, pin=""):
+        with patch.dict(os.environ, {"PISD_ACCESS_TOKEN": token, "PISD_OPERATOR_PIN": pin, "PISD_SESSION_SECURE": "0"}), patch("pisd.app.RUNTIME_SETTINGS_PATH", Path(self.tmp.name) / "runtime.json"):
             app = create_app(hardware_enabled=False)
         self.addCleanup(app.config["pisd_services"]["camera"].stop)
         self.addCleanup(app.config["pisd_services"]["motor"].close)
@@ -41,6 +41,63 @@ class AccessTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 create_app()
             motor.assert_not_called()
+
+    def test_pin_configuration_and_rejection_before_hardware(self):
+        self.assertEqual(configured_operator_pin({"PISD_OPERATOR_PIN": "0123"}), "0123")
+        for pin in ("123", "12345", "12 3", "１２３４", "abcd"):
+            with self.subTest(pin=pin), self.assertRaises(RuntimeError):
+                validate_bind_host("0.0.0.0", {"PISD_OPERATOR_PIN": pin})
+        validate_bind_host("0.0.0.0", {"PISD_OPERATOR_PIN": "0123"})
+        with patch.dict(os.environ, {"PISD_ACCESS_TOKEN": "", "PISD_OPERATOR_PIN": "123"}), patch("pisd.app.MotorService") as motor:
+            with self.assertRaises(RuntimeError):
+                create_app()
+            motor.assert_not_called()
+
+    def test_pin_browser_login_preserves_auth_and_origin(self):
+        app = self.make_app("", "0123")
+        c = app.test_client()
+        def post(path, **kw):
+            return c.post(path, base_url=BASE, environ_overrides=LAN, **kw)
+        page = c.get("/login", base_url=BASE, environ_overrides=LAN)
+        self.assertIn(b"Operator PIN", page.data)
+        self.assertIn(b'inputmode="numeric"', page.data)
+        self.assertNotIn(b"0123", page.data)
+        self.assertEqual(c.get("/api/status", base_url=BASE, environ_overrides=LAN,
+                               headers={"Authorization": "Bearer 0123"}).status_code, 401)
+        self.assertEqual(post("/api/control/manual", headers=ORIGIN, json={}).status_code, 401)
+        self.assertEqual(post("/login", data={"token": "0123"}).status_code, 403)
+        self.assertEqual(post("/login", headers=ORIGIN, data={"token": "123"}).status_code, 401)
+        r = post("/login", headers=ORIGIN, data={"token": "0123"})
+        self.assertEqual(r.status_code, 303)
+        self.assertIn("HttpOnly", r.headers["Set-Cookie"])
+        self.assertIn("SameSite=Strict", r.headers["Set-Cookie"])
+        self.assertEqual(c.get("/manual-drive", base_url=BASE, environ_overrides=LAN).status_code, 200)
+        self.assertEqual(post("/api/control/manual", json={}).status_code, 403)
+        self.assertEqual(post("/logout", headers=ORIGIN).status_code, 303)
+        self.assertEqual(c.get("/api/status", base_url=BASE, environ_overrides=LAN).status_code, 401)
+
+    def test_pin_global_budget_expiry_and_long_bearer(self):
+        app = self.make_app(TOKEN, "0123")
+        with patch("pisd.core.access_control.time.monotonic", return_value=100.0) as clock:
+            for i in range(5):
+                c = app.test_client()
+                r = c.post("/login", base_url=BASE, headers=ORIGIN,
+                           environ_overrides={"REMOTE_ADDR": "192.168.1." + str(10 + i)},
+                           data={"token": "9999"})
+                self.assertEqual(r.status_code, 401 if i < 4 else 429)
+            self.assertEqual(r.headers["Retry-After"], str(PIN_LOCK_SECONDS))
+            c = app.test_client()
+            def login():
+                return c.post("/login", base_url=BASE, headers=ORIGIN, environ_overrides=LAN,
+                              data={"token": "0123"})
+            self.assertEqual(login().status_code, 429)
+            self.assertEqual(c.get("/api/status", base_url=BASE, environ_overrides=LAN, headers=BEARER).status_code, 200)
+            clock.return_value = 100.0 + PIN_LOCK_SECONDS
+            self.assertEqual(login().status_code, 303)
+        # A new process/application invalidates the old signed session.
+        restarted = self.make_app(TOKEN, "0123")
+        self.assertEqual(restarted.test_client().get("/api/status", base_url=BASE,
+                         environ_overrides=LAN).status_code, 401)
 
     def test_local_mode_rejects_remote_rebinding_and_cross_origin(self):
         app = self.make_app("")

@@ -12,7 +12,7 @@ from typing import Any
 from pisd import __version__
 from pisd.core.errors import ErrorReporter, PiSDErrorCodes, ok_payload, report_payload
 from pisd.core.request_trace import install_mutation_trace
-from pisd.core.access_control import configured_access_token, install_access_control
+from pisd.core.access_control import configured_access_token, configured_operator_pin, install_access_control
 from pisd.core.v17_authority import install_authority_fence
 from pisd.core.preflight import build_preflight
 from pisd.core.recent_events import RecentEvents, ROUTES
@@ -92,6 +92,7 @@ def create_app(
 
     # Reject invalid access configuration before constructing hardware services.
     access_token = configured_access_token()
+    operator_pin = configured_operator_pin()
     data_root = Path(runtime_root).resolve() if runtime_root is not None else PROJECT_ROOT
     # Qualification roots are deliberately single-use. A restarted process
     # cannot silently forget an unresolved fault, even with opt-in disabled.
@@ -140,7 +141,7 @@ def create_app(
     app.config["pisd_version"] = __version__
     app.config["pisd_errors"] = APP_ERRORS
     install_mutation_trace(app)
-    install_access_control(app, access_token, emulator_frame_port=emulator_frame_port)
+    install_access_control(app, access_token, operator_pin=operator_pin, emulator_frame_port=emulator_frame_port)
     authority_fence = install_authority_fence(app, motor_service, ai_drive_service,
                                               qualify_actuator_recovery=qualify_actuator_recovery)
     recent_events = RecentEvents()

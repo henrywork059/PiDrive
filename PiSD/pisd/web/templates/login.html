@@ -18,10 +18,10 @@
 </head>
 <body><main>
   <h1>PiSD operator access</h1>
-  <p>Enter the access token configured on the Pi. Signing in does not start the camera or enable motor output.</p>
+  <p>{% if pin_mode %}Enter the four-digit PIN configured on the Pi.{% else %}Enter the access token configured on the Pi.{% endif %} Signing in does not start the camera or enable motor output.</p>
   <form method="post" action="/login">
-    <label for="operatorToken">Operator token</label>
-    <input id="operatorToken" name="token" type="password" autocomplete="current-password" maxlength="4096" required autofocus>
+    <label for="operatorToken">{{ 'Operator PIN' if pin_mode else 'Operator token' }}</label>
+    <input id="operatorToken" name="token" type="password" autocomplete="current-password" {% if pin_mode %}inputmode="numeric" pattern="[0-9]{4}" minlength="4" maxlength="4"{% else %}maxlength="4096"{% endif %} required autofocus>
     {% if error %}<p role="alert" class="error">{{ error }}</p>{% endif %}
     <button type="submit">Sign in</button>
   </form>
