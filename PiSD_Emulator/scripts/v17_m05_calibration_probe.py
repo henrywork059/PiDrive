@@ -39,11 +39,13 @@ def capture_v17_calibration(browser,runtime,origin,output,revision):
     })()""")
     page=ctx.new_page();api=ctx.request;requests=[];errors=[]
     page.set_default_timeout(10000)
-    api.set_default_timeout(10000)
+    # APIRequestContext accepts per-request timeout, not set_default_timeout.
+    def get(url, **kwargs): return api.get(url, timeout=10000, **kwargs)
+    def post(url, **kwargs): return api.post(url, timeout=10000, **kwargs)
     page.on("request",lambda r:requests.append((r.method,r.url.split("?")[0])))
     page.on("pageerror",lambda e:errors.append(str(e)))
-    before=api.get(origin+"/api/settings").json()["settings"]
-    defaults=api.get(origin+"/api/settings?layout=v17").json()["defaults"]
+    before=get(origin+"/api/settings").json()["settings"]
+    defaults=get(origin+"/api/settings?layout=v17").json()["defaults"]
     report={"revision":revision,"hardware_enabled":False,"checks":[],
             "geometry_evidence":"Classic renderer with explicitly injected read-only observation; no actuator command",
             "superseded_presentation":"Retired dual legacy draft preview, sliders and duplicated guide groups; current Physical V1 workspace covered by M06"}
@@ -57,12 +59,12 @@ def capture_v17_calibration(browser,runtime,origin,output,revision):
               "perspective_scale":"PerspectiveScale","opacity":"Opacity"}
     fixed={"path_length_scale":1,"curve_strength":3.35,"opacity":.94,"path_width_scale":.34,"turn_rate_visual_scale":2.2}
     sample={"steering":0,"throttle":0}
-    def current():return api.get(origin+"/api/settings").json()["settings"]
+    def current():return get(origin+"/api/settings").json()["settings"]
     def neutral():
         state=runtime.status()
         assert state["hardware_enabled"] is False
         assert all(abs(state["engine"]["motor"][k])<.001 for k in ("left_intended","right_intended")),state
-        real=api.get(origin+"/api/status").json()
+        real=get(origin+"/api/status").json()
         assert real["motor"]["hardware_enabled"] is False and real["motor"]["manual_lease_active"] is False,real["motor"]
         assert not real["ai_mode"]["running"] and not real["ai_mode"]["drive_output_enabled"],real["ai_mode"]
     def field(k):return page.locator("#mdrvOverlay"+bindings[k])
@@ -182,7 +184,7 @@ def capture_v17_calibration(browser,runtime,origin,output,revision):
             refresh(profile)
         neutral()
     try:
-        neutral();assert not api.get(origin+"/api/recording/status").json()["recording"]["running"]
+        neutral();assert not get(origin+"/api/recording/status").json()["recording"]["running"]
         # Verify access through the supported guarded V17 Settings link.
         page.goto(origin+"/settings?layout=v17&return=manual",wait_until="domcontentloaded")
         expect(page.locator("#v17SettingsStatus")).to_contain_text("Saved settings loaded")
@@ -250,12 +252,12 @@ def capture_v17_calibration(browser,runtime,origin,output,revision):
         expect(page.locator("#mdrvPreviewFrame")).to_have_attribute("data-preview-mode","live",timeout=15000)
         page.locator("#mdrvRecordToggle").click()
         expect(page.locator("#mdrvRecordingIndicator")).to_have_attribute("data-recording","on",timeout=15000)
-        state=api.get(origin+"/api/recording/status").json()["recording"];sid=state["active_session"]["session_id"]
+        state=get(origin+"/api/recording/status").json()["recording"];sid=state["active_session"]["session_id"]
         page.wait_for_timeout(1100)
         page.locator("#mdrvRecordToggle").click()
         expect(page.locator("#mdrvRecordingIndicator")).to_have_attribute("data-recording","off",timeout=15000)
-        item=next(x for x in api.get(origin+"/api/recording/items").json()["collections"]["recordings"] if x["id"].endswith(sid))
-        raw=api.get(origin+"/api/recording/download.zip",params={"kind":"recording","id":item["id"]})
+        item=next(x for x in get(origin+"/api/recording/items").json()["collections"]["recordings"] if x["id"].endswith(sid))
+        raw=get(origin+"/api/recording/download.zip",params={"kind":"recording","id":item["id"]})
         assert raw.ok
         target=output/"v17-m05-calibrated-recording.zip";target.write_bytes(raw.body())
         expected_overlay={**overlay,"physical_overlay":before["manual_drive"]["physical_overlay"]}
@@ -282,7 +284,7 @@ def capture_v17_calibration(browser,runtime,origin,output,revision):
             compare(s,t,"ai",fixed,motor)
         fallback="arcade_mix" if motor["steering_mode"]!="arcade_mix" else "turn_rate"
         prior=current()
-        changed=api.post(origin+"/api/settings/apply",headers={"X-PiSD-Settings-Transaction":"1"},data={"expected":prior,"changes":{"motor.steering_mode":fallback}})
+        changed=post(origin+"/api/settings/apply",headers={"X-PiSD-Settings-Transaction":"1"},data={"expected":prior,"changes":{"motor.steering_mode":fallback}})
         assert changed.ok,changed.text()
         updated=current();assert updated["motor"]["steering_mode"]==fallback
         for profile,settings in (("manual",updated["manual_drive"]["overlay"]),("ai",fixed)):
@@ -307,15 +309,15 @@ def capture_v17_calibration(browser,runtime,origin,output,revision):
         report["stage_before_cleanup"]=report.get("last_stage")
         checkpoint("cleanup started")
         page.unroute_all()  # Do not suppress errors from outstanding route callbacks.
-        if api.get(origin+"/api/recording/status").json()["recording"].get("active_session"):
-            api.post(origin+"/api/recording/stop",data={})
-        api.post(origin+"/api/control/stop",data={})
+        if get(origin+"/api/recording/status").json()["recording"].get("active_session"):
+            post(origin+"/api/recording/stop",data={})
+        post(origin+"/api/control/stop",data={})
         prior=current()
         changes={"manual_drive.overlay."+k:v for k,v in before["manual_drive"]["overlay"].items() if prior["manual_drive"]["overlay"].get(k)!=v}
         if prior["motor"]["steering_mode"]!=before["motor"]["steering_mode"]:
             changes["motor.steering_mode"]=before["motor"]["steering_mode"]
         if changes:
-            r=api.post(origin+"/api/settings/apply",headers={"X-PiSD-Settings-Transaction":"1"},data={"expected":prior,"changes":changes})
+            r=post(origin+"/api/settings/apply",headers={"X-PiSD-Settings-Transaction":"1"},data={"expected":prior,"changes":changes})
             assert r.ok,r.text()
         restored=current();assert restored==before
         def digest(value):return hashlib.sha256(json.dumps(value,sort_keys=True,separators=(",",":"),allow_nan=False).encode()).hexdigest()
