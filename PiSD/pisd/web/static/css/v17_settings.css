@@ -182,8 +182,11 @@ body.v17-settings-page :is(.v17-settings-toolbar,.v17-calibration-actions,.v17-s
   transition:background-color 230ms ease,border-color 180ms ease,box-shadow 230ms ease,color 180ms ease;transform:none!important
 }
 body.v17-settings-page :is(.v17-settings-categories,#v17PhysicalTabs) button[aria-pressed="true"] {background:var(--v17-settings-active)!important;color:var(--st-accent)!important;border-color:var(--st-accent)!important}
-body.v17-settings-page #v17Apply {display:inline-flex;align-items:center;justify-content:center;gap:7px;margin-left:auto}
-body.v17-settings-page #v17Apply:not(:disabled),body.v17-settings-page #v17Apply[data-saved="true"] {background:var(--st-accent)!important;color:var(--v17-settings-on)!important;border-color:var(--st-accent)!important;font-weight:750}
+/* Save text and fill must switch together; interpolating independently
+   crosses unreadable foreground/background combinations on enable/theme change.
+   Preserve border/hover feedback and the separate saved glyph animation. */
+body.v17-settings-page #v17Apply {display:inline-flex;align-items:center;justify-content:center;gap:7px;margin-left:auto;transition:border-color 180ms ease,box-shadow 230ms ease!important}
+body.v17-settings-page #v17Apply:not(:disabled),body.v17-settings-page #v17Apply[data-saved="true"] {background:var(--st-accent)!important;color:var(--v17-settings-on,var(--st-bg))!important;border-color:var(--st-accent)!important;font-weight:750}
 body.v17-settings-page #v17Apply svg {width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
 body.v17-settings-page #v17Apply .v17-check-glyph,body.v17-settings-page #v17Apply[data-saved="true"] .v17-save-glyph {display:none}
 body.v17-settings-page #v17Apply[data-saved="true"] .v17-check-glyph {display:block}
