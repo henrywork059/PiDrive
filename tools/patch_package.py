@@ -18,6 +18,7 @@ COMPONENTS = {
 # Owner-authorized major-family transition; keep legacy versions readable.
 V1_BASELINES = {"PiSD": (0, 11, 49), "PiServer": (0, 4, 56), "piTrainer": (0, 11, 36)}
 V1_FAMILY = (1, 0)
+V11_FAMILY = (1, 1)
 MANIFEST = "PATCH_MANIFEST.json"
 ROOT_FILES = {"README.md", "AGENTS.md", "UI_DESIGN_TOKENS.md", "requirement.txt",
               "run_camera_settings_diagnostic.py", "run_windows.bat", "run_linux_mac.sh"}
@@ -102,7 +103,7 @@ def version(root, sha, component):
     raw = values[0].replace("_", ".")
     require(re.fullmatch(r"\d+\.\d+\.\d+", raw), "Invalid version marker")
     v = tuple(map(int, raw.split(".")))
-    require(v[:2] in (family, V1_FAMILY), "Wrong version family")
+    require(v[:2] in (family, V1_FAMILY, V11_FAMILY), "Wrong version family")
     if component == "piTrainer":
         patch = [ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign)
                  and any(isinstance(t, ast.Name) and t.id == "PATCH_VERSION" for t in n.targets)]
@@ -115,15 +116,18 @@ def note_path(component, v):
 
 
 def authorized_transition(root, component, base, target, old, new):
-    """Permit only the owner-authorized 1.0.0 migration, with an exact baseline note."""
+    """Permit only explicitly owner-authorized family transitions with exact notes."""
     if old[:2] == new[:2]:
         return False
-    if old != V1_BASELINES[component] or new != (1, 0, 0):
+    legacy_to_v1 = old == V1_BASELINES[component] and new == (1, 0, 0)
+    v1_to_v11 = old == (1, 0, 0) and new == (1, 1, 0)
+    if not (legacy_to_v1 or v1_to_v11):
         return False
     note = blob(root, target, note_path(component, new))[0].decode("utf-8")
     previous = ".".join(map(str, old))
+    next_version = ".".join(map(str, new))
     return (note.splitlines().count("Package baseline: " + base) == 1
-            and note.splitlines().count("Release transition: " + previous + " -> 1.0.0") == 1)
+            and note.splitlines().count("Release transition: " + previous + " -> " + next_version) == 1)
 
 
 def expected(root, component, base, target):
