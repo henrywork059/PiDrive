@@ -133,15 +133,32 @@ class ObserverTests(unittest.TestCase):
                             stage = frame.locator("#v17CameraStage")
                             def geometry():
                                 return stage.evaluate("""el=>{
-                                    const w=el.clientWidth,h=el.clientHeight,size=Math.max(44,Math.round(Math.min(w,h)*.07));
+                                    const vw=document.documentElement.clientWidth,vh=document.documentElement.clientHeight;
+                                    const w=el.clientWidth,h=Math.max(0,vh-Math.ceil(document.querySelector('.v17-topbar').getBoundingClientRect().height));
+                                    const clamp=v=>Math.max(0,Math.min(1,v));
+                                    const ratio=.14+.04*Math.max(clamp((1280-vw)/256),clamp((650-vh)/170));
+                                    const preferred=Math.max(44,Math.round(Math.min(w,h)*ratio));
+                                    const style=getComputedStyle(el),size=parseFloat(style.getPropertyValue('--v17-icon-size'));
+                                    const profile=ratio>=.1799?'compact':ratio<=.1401?'large':'transition';
+                                    const gap=Math.max(6,Math.round(size*.18));
                                     const buttons=[...el.querySelectorAll('#v17CorridorControls > button,#v17UnifiedCaptureDock .v17-capture-button,#v17DrivingModeDock > button')].filter(b=>b.getClientRects().length);
                                     const header=[...document.querySelectorAll('.v17-topbar .mdrv-actions :is(.v17-settings-link,#v17AIOutputOpen,#aiStopAll)')].map(b=>{
                                         const r=b.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
                                         return {id:b.id||'settings',width:r.width,height:r.height,hit:!!hit&&b.contains(hit),transform:getComputedStyle(b).transform,within:r.x>=0&&r.y>=0&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1};
                                     });
-                                    return {w,h,size,buttons:buttons.map(b=>{const r=b.getBoundingClientRect();return [r.width,r.height]}),header};
+                                    return {w,h,vw,vh,size,preferred,ratio,profile,actualProfile:el.dataset.v17SizingProfile,layout:el.dataset.v17ControlLayout,gap,actualGap:parseFloat(style.getPropertyValue('--v17-icon-gap')),buttons:buttons.map(b=>{const r=b.getBoundingClientRect();return [r.width,r.height]}),header};
                                 }""")
-                            eventually(lambda: bool(geometry()["buttons"]) and all(abs(x-geometry()["size"])<=1 and abs(y-geometry()["size"])<=1 for x,y in geometry()["buttons"]))
+                            def current_geometry():
+                                g=geometry()
+                                return (bool(g["buttons"]) and 44<=g["size"]<=g["preferred"]
+                                        and g["profile"]==g["actualProfile"] and g["gap"]==g["actualGap"]
+                                        and g["layout"] in ("aligned","stacked","flow")
+                                        and all(abs(x-g["size"])<=1 and abs(y-g["size"])<=1
+                                                for x,y in g["buttons"]))
+                            try:
+                                eventually(current_geometry)
+                            except AssertionError as exc:
+                                raise AssertionError(f"Responsive geometry did not settle: {geometry()}") from exc
                             result=geometry()
                             self.assertEqual(len(result["header"]),3,result)
                             for target in result["header"]:
