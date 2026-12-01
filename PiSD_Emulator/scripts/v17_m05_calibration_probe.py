@@ -231,7 +231,7 @@ def capture_v17_calibration(browser,runtime,origin,output,revision):
         page.locator("#mdrvLiveCamera").click()
         expect(page.locator("#mdrvPreviewFrame")).to_have_attribute("data-preview-mode","live",timeout=15000)
         page.wait_for_function("document.querySelector('#mdrvPreview').naturalWidth>0 && new URL(document.querySelector('#mdrvPreview').src).pathname==='/video_feed'")
-        for w,h in ((1440,900),(390,844),(1440,900)):
+        for w,h,phase in ((1440,900,"initial"),(390,844,"narrow"),(1440,900,"restored")):
             page.set_viewport_size({"width":w,"height":h})
             page.locator("#mdrvPreviewFrame").scroll_into_view_if_needed()
             page.wait_for_function("""()=>{const f=document.querySelector('#mdrvPreviewFrame'),a=f.querySelector('img').getBoundingClientRect(),b=f.querySelector('.mdrv-drive-overlay').getBoundingClientRect();return a.width>0&&a.height>0&&['x','y','width','height'].every(k=>Math.abs(a[k]-b[k])<=2)}""")
@@ -241,7 +241,9 @@ def capture_v17_calibration(browser,runtime,origin,output,revision):
             hit=page.locator("#mdrvStopTop").evaluate("""el=>{const r=el.getBoundingClientRect(),e=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return {hit:e===el||el.contains(e),rect:[r.x,r.y,r.width,r.height]}}""")
             assert hit["hit"] and hit["rect"][2]>=44 and hit["rect"][3]>=44,hit
             report["checks"].append({"case":"classic_camera_alignment_and_stop","viewport":[w,h],"stop":hit})
-            page.locator("#mdrvPreviewFrame").scroll_into_view_if_needed();shot("v17-m05-classic-"+str(w))
+            page.locator("#mdrvPreviewFrame").scroll_into_view_if_needed()
+            # Preserve both desktop captures: the evidence index validates every recorded hash.
+            shot("v17-m05-classic-"+str(w)+("-restored" if phase=="restored" else ""))
         base=86 if overlay["base_y"]!=86 else 83
         overlay=save_field("base_y",base)
         open_classic("manual")
