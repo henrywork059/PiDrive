@@ -263,7 +263,7 @@
   let observed=null,offline=true,busy=false,errorText="";
   // Presentation-only confirmation token; never creates or retains authority.
   let glowEpoch=0,refusalEpoch=0,refusalTimer=null;
-  function clearGlow(){for(const button of buttons)button.classList.remove("v17-confirmed-glow");}
+  function clearGlow(){for(const button of buttons){button.classList.remove("v17-confirmed-glow");button.classList.remove("v17-confirmed-off");}}
   function cancelGlow(){++glowEpoch;clearGlow();}
   function clearRefusal(){
     ++refusalEpoch;clearTimeout(refusalTimer);refusalTimer=null;
@@ -272,17 +272,19 @@
   function refuse(button){
     clearRefusal();
     button.classList.add("v17-refused-glow");
-    refusalTimer=setTimeout(()=>clearRefusal(),1100);
+    refusalTimer=setTimeout(()=>clearRefusal(),2000);
   }
-  function cancelFeedback(){cancelGlow();clearRefusal();}
+  function cancelFeedback(){cancelGlow();clearRefusal();for(const button of buttons)button.setAttribute("aria-busy","false");}
   for(const event of ["pisd:space-stop","pagehide","blur"])window.addEventListener(event,cancelFeedback);
   document.addEventListener("visibilitychange",()=>{if(document.hidden)cancelFeedback();});
   document.getElementById("aiStopAll")?.addEventListener("click",cancelFeedback);
   function message(s,tone="neutral"){
     if(notice.textContent!==s)notice.textContent=s;notice.dataset.tone=tone;
-    // Keep ordinary readiness refusal available to assistive technology and
-    // the button tooltip, without expanding the camera HUD.
-    notice.classList.toggle("v17-visually-hidden",tone==="error"&&s==="Mode or driving readiness not confirmed");
+    // Routine active/inactive/progress text stays available to AT, not
+    // below the dock. Preserve STOP confirmation, unknown and fault warnings.
+    notice.classList.toggle("v17-visually-hidden",
+      (tone==="neutral"&&s!=="Confirming STOP…")||tone==="good"||
+      (tone==="error"&&s==="Mode or driving readiness not confirmed"));
   }
   function render(){
     const ai=observed?.ai_mode||observed?.ai||{},mode=ai.settings?.output_mode;
@@ -307,10 +309,11 @@
   }
   window.PiSDV17DrivingModes={
     isConfirmed:()=>!offline&&Boolean(names[(observed?.ai_mode||observed?.ai)?.settings?.output_mode]),
-    observe(status,lost){observed=status;offline=lost;if(lost||status?.safety?.latched===true||(status?.ai_mode||status?.ai)?.camera_frame_fault_latched===true)cancelGlow();render();}
+    observe(status,lost){observed=status;offline=lost;if(lost||status?.safety?.latched===true||(status?.ai_mode||status?.ai)?.camera_frame_fault_latched===true)cancelFeedback();render();}
   };
   for(const button of buttons)button.addEventListener("animationend",event=>{
-    if(event.animationName==="v17-confirmed-mode-glow")button.classList.remove("v17-confirmed-glow");
+    if(event.animationName==="v17-prediction-outward")button.classList.remove("v17-confirmed-glow");
+    if(event.animationName==="v17-prediction-inward")button.classList.remove("v17-confirmed-off");
   });
   for(const button of buttons)button.addEventListener("click",async event=>{
     if(!event.isTrusted||button.disabled||busy||!window.PiSDV17UnifiedDrive)return;
@@ -318,21 +321,22 @@
     const stamp=glowEpoch,refusalStamp=refusalEpoch;
     const originalTitle=button.getAttribute("aria-label");
     for(const b of buttons)b.title=b.getAttribute("aria-label")||"";
-    let confirmedActivation=false,refused=false;
-    busy=true;errorText="";render();
+    let confirmedActivation=false,confirmedOff=false,refused=false;
+    busy=true;errorText="";button.setAttribute("aria-busy","true");render();
     try{
       await window.PiSDV17UnifiedDrive.toggle(event,button.dataset.driveMode,(text,tone="neutral")=>{
-        if(tone==="error"){errorText=text;confirmedActivation=false;refused=true;}
+        if(tone==="error"){errorText=text;confirmedActivation=false;confirmedOff=false;refused=true;}
         // Only the existing post-start backend readback emits this outcome.
         // STOP success, saved preferences and ordinary polls cannot glow.
         if(tone==="good"&&text==="AI driving active")confirmedActivation=true;
+        if(tone==="good"&&text==="AI inactive")confirmedOff=true;
         message(text,tone);
       });
     }catch(error){
-      confirmedActivation=false;refused=true;
+      confirmedActivation=false;confirmedOff=false;refused=true;
       errorText=String(error?.message||error);
     }finally{
-      busy=false;render();
+      busy=false;button.setAttribute("aria-busy","false");render();
       if(refused&&refusalStamp===refusalEpoch&&!document.hidden){
         button.title=(originalTitle||"AI driving")+": "+errorText;
         refuse(button);
@@ -342,6 +346,12 @@
          observed?.safety?.latched!==true&&
          !["locked","pending","failed"].includes(document.body.dataset.pisdV17Transition)){
         button.classList.add("v17-confirmed-glow");
+      }
+      const ai=observed?.ai_mode||observed?.ai;
+      if(confirmedOff&&stamp===glowEpoch&&!errorText&&!document.hidden&&!offline&&
+         ai?.running===false&&ai.drive_output_enabled===false&&observed?.safety?.latched===false&&
+         !["locked","pending","failed"].includes(document.body.dataset.pisdV17Transition)){
+        button.classList.add("v17-confirmed-off");
       }
     }
   });

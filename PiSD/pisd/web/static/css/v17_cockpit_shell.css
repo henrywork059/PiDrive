@@ -1257,3 +1257,45 @@ body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17CorridorContr
   body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17CorridorControls .v17-predict-button[data-v17-manual-prediction="pending"] {outline:2px dashed CanvasText}
   body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17CorridorControls .v17-predict-button:is([data-v17-prediction-motion="activate"],[data-v17-prediction-motion="deactivate"])::after {display:none}
 }
+
+/* Shared prediction motion language, with teal actual-driving semantics.
+   Keep the three existing glyphs and fixed dock geometry. */
+body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17DrivingModeDock .v17-driving-mode-button {position:relative;overflow:visible;transition:background-color 230ms,color 230ms,border-color 230ms}
+body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17DrivingModeDock .v17-driving-mode-button svg {transition:transform 230ms ease-out,opacity 230ms ease-out,filter 230ms ease-out;transform-origin:center}
+body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17DrivingModeDock .v17-driving-mode-button .v17-drive-trace {opacity:0;pointer-events:none}
+@media(hover:hover) and (pointer:fine){
+  body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17DrivingModeDock .v17-driving-mode-button:enabled:hover svg {filter:brightness(1.6)}
+}
+body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17DrivingModeDock .v17-driving-mode-button:enabled:active svg {transform:scale(.8);opacity:.5}
+body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17DrivingModeDock .v17-driving-mode-button[aria-busy="true"] {cursor:progress;opacity:1}
+body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17DrivingModeDock .v17-driving-mode-button[aria-busy="true"] .v17-drive-trace {opacity:1;stroke:#57ffed;stroke-dasharray:.23 .77}
+body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17DrivingModeDock .v17-driving-mode-button[aria-busy="true"] .v17-drive-trace :is(path,circle) {animation:v17-prediction-signal 2s linear infinite}
+body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17DrivingModeDock .v17-driving-mode-button[aria-busy="true"]::after {content:"";position:absolute;inset:3px;border:2px solid transparent;border-top-color:#57ffed;border-right-color:#57ffed;border-radius:50%;pointer-events:none;animation:v17-request-spin 2s linear infinite}
+body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17DrivingModeDock .v17-driving-mode-button.v17-confirmed-glow[aria-pressed="true"] {animation:none!important}
+body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17DrivingModeDock .v17-driving-mode-button:is(.v17-confirmed-glow,.v17-confirmed-off) .v17-drive-trace {stroke:#57ffed;stroke-dasharray:1 1}
+body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17DrivingModeDock .v17-driving-mode-button.v17-confirmed-glow .v17-drive-trace {animation:v17-prediction-trace-in 1s ease-out both}
+body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17DrivingModeDock .v17-driving-mode-button.v17-confirmed-off .v17-drive-trace {animation:v17-prediction-trace-out 1s ease-in-out both}
+body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17DrivingModeDock .v17-driving-mode-button:is(.v17-confirmed-glow,.v17-confirmed-off)::after {content:"";position:absolute;inset:0;border:2px solid #57ffed;border-radius:inherit;pointer-events:none}
+body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17DrivingModeDock .v17-driving-mode-button.v17-confirmed-glow::after {animation:v17-prediction-outward 1s ease-out both}
+body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17DrivingModeDock .v17-driving-mode-button.v17-confirmed-off::after {animation:v17-prediction-inward 1s ease-in both}
+body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17DrivingModeDock .v17-driving-mode-button.v17-refused-glow {color:#ff626e!important;border-color:#ff626e!important;background:#402126!important;animation:none!important}
+body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17DrivingModeDock .v17-driving-mode-button.v17-refused-glow svg {animation:v17-drive-shake 2s ease-out both}
+body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17DrivingModeDock .v17-driving-mode-button.v17-refused-glow::after {content:"";position:absolute;inset:0;border:2px solid #ff626e;border-radius:inherit;pointer-events:none;animation:v17-prediction-double-ripple 2s ease-out both}
+@keyframes v17-drive-shake {
+  0%,30%,100%{transform:translateX(0)}
+  5%,15%{transform:translateX(-9%)}
+  10%,20%{transform:translateX(9%)}
+  25%{transform:translateX(-4%)}
+}
+@media(prefers-reduced-motion:reduce){
+  body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17DrivingModeDock .v17-driving-mode-button svg {transform:none!important;opacity:1!important;filter:none!important}
+  body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17DrivingModeDock .v17-driving-mode-button .v17-drive-trace {opacity:0!important}
+  body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17DrivingModeDock .v17-driving-mode-button:is(.v17-confirmed-glow,.v17-confirmed-off)::after {display:none}
+  body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17DrivingModeDock .v17-driving-mode-button[aria-busy="true"]::after {border-color:#57ffed;border-style:dashed}
+  body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17DrivingModeDock .v17-driving-mode-button.v17-refused-glow::after {border-color:#ff626e;opacity:1}
+}
+@media(forced-colors:active){
+  body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17DrivingModeDock .v17-driving-mode-button .v17-drive-trace {opacity:0!important}
+  body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17DrivingModeDock .v17-driving-mode-button:is(.v17-confirmed-glow,.v17-confirmed-off)::after {display:none}
+  body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17DrivingModeDock .v17-driving-mode-button[aria-busy="true"]::after,body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17DrivingModeDock .v17-driving-mode-button.v17-refused-glow::after {animation:none!important;border-color:CanvasText;border-style:dashed;opacity:1}
+}

@@ -16,12 +16,12 @@ function fixture(){
   const dock=element(),notice=element(),stop=element();
   dock.querySelectorAll=()=>buttons;
   const document={body:{dataset:{}},hidden:false,getElementById:id=>({v17DrivingModeDock:dock,v17DrivingModeStatus:notice,aiStopAll:stop})[id],addEventListener(){}};
-  let toggles=0;
-  const window={addEventListener(){},PiSDV17UnifiedDrive:{toggle:async()=>{toggles++;}}};
+  let toggles=0,action=null;
+  const window={addEventListener(){},PiSDV17UnifiedDrive:{toggle:async(...args)=>{toggles++;if(action)await action(...args);}}};
   new Function("window","document","setTimeout","clearTimeout",code)(window,document,()=>1,()=>{});
   const state={runtime_mode:"emulator",hardware_requested:false,motor:{adapter:"emulator",hardware_requested:false,hardware_enabled:false},safety:{latched:false},ai_mode:{running:false,drive_output_enabled:false,settings:{output_mode:"steering_and_throttle"}}};
   const observe=()=>window.PiSDV17DrivingModes.observe(state,false);
-  return {document,buttons,observe,toggles:()=>toggles};
+  return {document,buttons,notice,stop,state,observe,toggles:()=>toggles,setAction:fn=>action=fn};
 }
 (async()=>{
 const f=fixture();
@@ -38,5 +38,36 @@ f.document.body.dataset.pisdV17Transition="confirmed";f.observe();
 assert.ok(f.buttons.every(b=>!b.disabled));
 await f.buttons[0].handlers.click({isTrusted:true});
 assert.equal(f.toggles(),1);
+assert.ok(f.notice.classes.has("v17-visually-hidden"));
+const b=f.buttons[0];
+f.setAction(async(event,mode,notify)=>{
+  assert.equal(b.attrs["aria-busy"],"true");
+  notify("Confirming STOP…");
+  assert.equal(f.notice.classes.has("v17-visually-hidden"),false);
+  f.state.ai_mode.running=true;f.state.ai_mode.drive_output_enabled=true;
+  f.observe();notify("AI driving active","good");
+});
+await b.handlers.click({isTrusted:true});
+assert.equal(b.attrs["aria-busy"],"false");
+assert.equal(b.attrs["aria-pressed"],"true");
+assert.ok(b.classes.has("v17-confirmed-glow"));
+assert.ok(f.notice.classes.has("v17-visually-hidden"));
+b.handlers.animationend({animationName:"v17-prediction-outward"});
+assert.equal(b.classes.has("v17-confirmed-glow"),false);
+f.observe();assert.equal(b.classes.has("v17-confirmed-glow"),false);
+f.setAction(async(event,mode,notify)=>{
+  f.state.ai_mode.running=false;f.state.ai_mode.drive_output_enabled=false;
+  f.observe();notify("AI inactive","good");
+});
+await b.handlers.click({isTrusted:true});
+assert.equal(b.attrs["aria-pressed"],"false");
+assert.ok(b.classes.has("v17-confirmed-off"));
+f.stop.handlers.click();
+assert.equal(b.classes.has("v17-confirmed-off"),false);
+f.setAction(async(event,mode,notify)=>notify("STOP not confirmed; retry STOP before driving.","error"));
+await b.handlers.click({isTrusted:true});
+assert.ok(b.classes.has("v17-refused-glow"));
+assert.equal(f.notice.classes.has("v17-visually-hidden"),false);
+assert.equal(b.attrs["aria-pressed"],"false");
 console.log("V17 mode buttons require confirmed STOP recovery");
 })().catch(error=>{console.error(error);process.exitCode=1;});
