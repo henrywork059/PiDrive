@@ -293,3 +293,8 @@ Base e11aec348f11d082a522449d9ef38ec7348ae149. Owner requests both Physical V1 d
 ### 2026-12-01 — Owner physical Pi feedback
 
 Base 37d147d28ba0a5fd473da160fb13866fba1e41a0; user log confirms physical camera, login and capture endpoints HTTP success, repeated claim/STOP/release 409; persisted Pi files not independently inspected. Experimental process flag now defaults unified cockpit to Physical V1; replace focus-stealing modal with explicitly labelled trusted input authorization (fresh subsequent joystick action, all backend gates unchanged); expose visible capture result and direct guarded Files link to existing Saved Data readback/download. JS syntax PASS; new route/browser tests authored, not run. Physical M06/actuator gates remain open; no physical throttle activation, merge or promotion. See component note.
+
+
+### 2026-12-01 — Owner-authorized main integration and release qualification
+
+#144 merged at 96ad17f2b37d6e1bce2baca865e67bb7b4efe572 (exact candidate 91e506ac, identical tree 3e4294435480d7ccf10b75d0133b128d48c572bc), #143 included and reported merged. Five scoped CI workflows passed; independently audited actual frame and AI archives, nested ZIP CRC and decoded JPEGs, 13 capture/20 authority cases and six sampled screenshots. Main CI pending at inspection. Reconcile #142 b375208834198ec7ca3c6531bd9458c6cb5a8f8e onto current main, preserving qualification history and component source. Add explicit qualification-document trigger to existing strict/workload workflows; no thresholds changed. Next approved stable 1.0.0 remains candidate; physical P0, full release and remaining visual/native gates not established. See RC06_RC08_QUALIFICATION.md. No stable tag, deployment or physical motor activation.

@@ -2,7 +2,7 @@ name: Performance Update 1 camera workload qualification
 on:
   pull_request:
     branches: [main, update/performance-1-computation, integration/performance-ui2-main-20261128, update/stability-1-0-0, update/pisd-v17-m06, update/pisd-v17-m07]
-    paths: ['piTrainer/piTrainer/services/data/plot_service.py', 'piTrainer/piTrainer/panels/data/data_plot_panel.py', 'piTrainer/piTrainer/services/data/filter_service.py', 'tools/benchmark_camera_workloads.py', '.github/workflows/performance-workloads.yml', 'PiSD/pisd/**', 'PiServer/piserver/**']
+    paths: ['docs/roadmaps/RC06_RC08_QUALIFICATION.md', 'piTrainer/piTrainer/services/data/plot_service.py', 'piTrainer/piTrainer/panels/data/data_plot_panel.py', 'piTrainer/piTrainer/services/data/filter_service.py', 'tools/benchmark_camera_workloads.py', '.github/workflows/performance-workloads.yml', 'PiSD/pisd/**', 'PiServer/piserver/**']
 permissions:
   contents: read
 concurrency:

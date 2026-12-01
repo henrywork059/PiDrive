@@ -2,7 +2,7 @@ name: Strict Performance Update 1 qualification
 on:
   pull_request:
     branches: [main, update/performance-1-computation, integration/performance-ui2-main-20261128, update/stability-1-0-0, update/pisd-v17-m06, update/pisd-v17-m07]
-    paths: ['piTrainer/piTrainer/services/data/plot_service.py', 'piTrainer/piTrainer/panels/data/data_plot_panel.py', 'piTrainer/piTrainer/services/data/filter_service.py', 'tools/benchmark_performance_strict.py', 'tools/benchmark_trainer_cache_budget.py', '.github/workflows/performance-strict.yml', 'PiSD/pisd/services/camera_service.py', 'PiServer/piserver/services/camera_service.py', 'piTrainer/piTrainer/services/data/record_loader_service.py', 'piTrainer/piTrainer/panels/data/preview_panel.py', 'piTrainer/piTrainer/panels/data/preview_model.py', 'piTrainer/piTrainer/utils/image_utils.py']
+    paths: ['docs/roadmaps/RC06_RC08_QUALIFICATION.md', 'piTrainer/piTrainer/services/data/plot_service.py', 'piTrainer/piTrainer/panels/data/data_plot_panel.py', 'piTrainer/piTrainer/services/data/filter_service.py', 'tools/benchmark_performance_strict.py', 'tools/benchmark_trainer_cache_budget.py', '.github/workflows/performance-strict.yml', 'PiSD/pisd/services/camera_service.py', 'PiServer/piserver/services/camera_service.py', 'piTrainer/piTrainer/services/data/record_loader_service.py', 'piTrainer/piTrainer/panels/data/preview_panel.py', 'piTrainer/piTrainer/panels/data/preview_model.py', 'piTrainer/piTrainer/utils/image_utils.py']
 permissions:
   contents: read
 concurrency:
