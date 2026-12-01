@@ -79,14 +79,22 @@ def capture_v17_comparison(browser, runtime, origin, output, revision):
             const f=document.querySelector(s);
             const i=f.querySelector('img'),o=f.querySelector('.mdrv-drive-overlay');
             const style=getComputedStyle(stage);
-            const w=stage.clientWidth,h=stage.clientHeight;
-            const size=Math.max(44,Math.round(Math.min(w,h)*.07));
-            const gap=Math.max(5,Math.round(size*.18));
+            const w=stage.clientWidth,h=Math.max(0,document.documentElement.clientHeight-Math.ceil(document.querySelector('.v17-topbar').getBoundingClientRect().height));
+            const vw=document.documentElement.clientWidth,vh=document.documentElement.clientHeight;
+            const clamp=v=>Math.max(0,Math.min(1,v));
+            const ratio=.14+.04*Math.max(clamp((1280-vw)/256),clamp((650-vh)/170));
+            const preferred=Math.max(44,Math.round(Math.min(w,h)*ratio));
+            const size=parseFloat(style.getPropertyValue('--v17-icon-size'));
+            const gap=Math.max(6,Math.round(size*.18));
+            const buttons=[...stage.querySelectorAll('#v17DrivingModeDock button,#v17CorridorControls > button,#v17UnifiedCaptureDock .v17-capture-button')];
+            const realized=buttons.every(el=>{const r=el.getBoundingClientRect();return Math.abs(r.width-size)<=1&&Math.abs(r.height-size)<=1&&getComputedStyle(el).transform==='none'});
+            const profile=ratio>=.1799?'compact':ratio<=.1401?'large':'transition';
             const a=i.getBoundingClientRect(),b=o.getBoundingClientRect();
             const keys=['x','y','width','height'];
-            const ready=parseFloat(style.getPropertyValue('--v17-icon-size'))===size
+            const ready=size>=44&&size<=preferred&&realized
                 &&parseFloat(style.getPropertyValue('--v17-icon-gap'))===gap
-                &&stage.dataset.v17ControlLayout===(w<660?'stacked':'aligned')
+                &&stage.dataset.v17SizingProfile===profile
+                &&['aligned','stacked','flow'].includes(stage.dataset.v17ControlLayout)
                 &&keys.every(k=>Math.abs(a[k]-b[k])<=2)
                 &&a.height>0&&scrollY===0;
             if(!ready){delete window.__v17M01GeometrySample;return false;}
@@ -226,13 +234,31 @@ def capture_v17_comparison(browser, runtime, origin, output, revision):
                 original=settled_geometry(page,frame)
                 row["resize_original"]=original
                 row["resize"]=[]
-                for w,h in ((768,1024),(1024,768),(1440,900),tuple(viewport)):
+                for w,h in ((2560,1440),(1920,1080),(1366,768),(768,1024),(1024,768),(800,450),(844,390),(1440,900),tuple(viewport)):
                     page.set_viewport_size({"width":w,"height":h})
                     page.evaluate("window.scrollTo(0,0)")
                     page.wait_for_function(ALIGNED,arg=frame,timeout=15000)
                     page.wait_for_function("""s=>{const r=document.querySelector(s+' img').getBoundingClientRect();
                         return scrollY===0&&r.y>=0&&r.y+r.height<=innerHeight+2&&document.documentElement.scrollWidth<=innerWidth+1;}""",arg=frame,timeout=15000)
-                    row["resize"].append({"geometry":settled_geometry(page,frame),"stop":check_stop(page,stop)})
+                    geometry=settled_geometry(page,frame)
+                    controls=page.evaluate("""()=>{
+                        const stage=document.querySelector('#v17CameraStage');
+                        const style=getComputedStyle(stage),rect=e=>{const r=e.getBoundingClientRect();return [r.x,r.y,r.width,r.height]};
+                        const buttons=[...stage.querySelectorAll('#v17DrivingModeDock button,#v17CorridorControls > button,#v17UnifiedCaptureDock .v17-capture-button')];
+                        const dock=['#v17CorridorControls','#v17UnifiedCaptureDock','#v17DrivingModeDock','#v17JoystickDock'].map(s=>rect(document.querySelector(s)));
+                        return {profile:stage.dataset.v17SizingProfile,layout:stage.dataset.v17ControlLayout,size:parseFloat(style.getPropertyValue('--v17-icon-size')),
+                          stage:rect(stage),dock,buttons:buttons.map(el=>({rect:rect(el),name:el.getAttribute('aria-label')||el.title||el.textContent.trim()}))};
+                    }""")
+                    expected="compact" if w<=1024 or h<=480 else "large"
+                    assert controls["profile"]==expected,controls
+                    assert all(x["name"] and min(x["rect"][2:])>=44 for x in controls["buttons"]),controls
+                    def overlaps(a,b):
+                        return min(a[0]+a[2],b[0]+b[2])>max(a[0],b[0])+1 and min(a[1]+a[3],b[1]+b[3])>max(a[1],b[1])+1
+                    assert not any(overlaps(a,b) for idx,a in enumerate(controls["dock"]) for b in controls["dock"][idx+1:]),controls
+                    neutral()
+                    file=output/f"rs09-{mode}-{viewport[0]}-{w}x{h}.png"
+                    page.screenshot(path=str(file),full_page=True)
+                    row["resize"].append({"geometry":geometry,"stop":check_stop(page,stop),"responsive":controls,"file":file.name,"sha256":hashlib.sha256(file.read_bytes()).hexdigest()})
                 restored=row["resize"][-1]["geometry"]
                 assert max(abs(a-b) for a,b in zip(original["image"],restored["image"]))<=2,(original,restored)
                 screenshot=output/f"v17-m01-comparison-{mode}-{viewport[0]}.png"

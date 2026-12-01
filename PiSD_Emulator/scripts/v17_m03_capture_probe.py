@@ -75,7 +75,7 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
                 const rect=e=>{const a=e.getBoundingClientRect();return [a.x,a.y,a.width,a.height]};
                 const hit=e=>{const a=e.getBoundingClientRect(),t=document.elementFromPoint(a.x+a.width/2,a.y+a.height/2);return !!t&&e.contains(t)};
                 return {frame:rect(f),stage:rect(document.querySelector('#v17CameraStage')),modeDock:rect(document.querySelector('#v17DrivingModeDock')),joystick:rect(document.querySelector('#v17JoystickDock')),dock:rect(d),record:rect(r),snapshot:rect(s),indicator:rect(i),hits:[hit(r),hit(s)],
-                    names:[r.getAttribute('aria-label'),s.getAttribute('aria-label')],unique:[document.querySelectorAll(record).length,document.querySelectorAll(snapshot).length],
+                    layout:document.querySelector('#v17CameraStage').dataset.v17CaptureLayout,names:[r.getAttribute('aria-label'),s.getAttribute('aria-label')],unique:[document.querySelectorAll(record).length,document.querySelectorAll(snapshot).length],
                     dot:getComputedStyle(i,'::before').content,overflow:document.documentElement.scrollWidth>innerWidth+1,
                     predict:rect(document.querySelector('.v17-predict-button')), readout:d.querySelector('.v17-capture-readout').textContent};
             }""",{'frame':frame,'indicator':indicator,'record':record,'snapshot':snapshot,'mode':mode})
@@ -91,7 +91,8 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
             # Match the approved responsive dock: horizontal in the
             # narrow stage, vertical in the wide stage. Both retain order,
             # non-overlap, full hit targets and the same keyboard sequence.
-            if stage[2]<660 or stage[3]<=330:
+            assert info['layout'] in ('horizontal','vertical'),info
+            if info['layout']=='horizontal':
                 assert abs(r[1]-s[1])<=1 and s[0]>=r[0]+r[2],info
             else:
                 assert abs(r[0]-s[0])<=1 and s[1]>=r[1]+r[3],info

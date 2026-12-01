@@ -745,6 +745,12 @@
   // RS01–RS10: one presentation owner, measured inside the iframe.
   // Classify the available viewport, not a device name or the host screen.
   const modeDock=byId("v17DrivingModeDock");
+  if(unified){
+    for(const notice of stage.querySelectorAll("#v17CorridorControls .v17-manual-prediction-status,#v17CorridorControls .v17-live-physical-note")){
+      notice.classList.add("v17-responsive-guide-notice");
+      readiness.append(notice);
+    }
+  }
   const px=(el,name,value)=>{
     const next=Math.round(value)+"px";
     if(el.style.getPropertyValue(name)!==next)el.style.setProperty(name,next);
@@ -827,7 +833,7 @@
         // Only reduce the preferred size when the rearranged controls
         // cannot fit. The floor remains a real 44 CSS px target.
         while(!layout.fits&&layout.b>44)layout=geometry(layout.b-1);
-        const flow=!layout.fits||h<285||visibleWarning||cameraWarning||recoveryVisible;
+        const flow=!layout.fits||h<285||cameraWarning||recoveryVisible;
         if(flow){
           layout=geometry(preferred);
           while(layout.b>44&&3*layout.b+2*layout.gap+2*layout.edge>w)layout=geometry(layout.b-1);
@@ -860,7 +866,7 @@
   };
   measure();
   const observer = new ResizeObserver(measure);
-  const statusNodes=unified?[cameraNotice,...stage.querySelectorAll(".v17-manual-prediction-status,.v17-live-physical-note,#v17AuthorityControls > *")]:[];
+  const statusNodes=unified?[cameraNotice,...header.querySelectorAll(".v17-responsive-guide-notice"),...stage.querySelectorAll("#v17AuthorityControls > *")]:[];
   const statusObserver=unified?new MutationObserver(measure):null;
   function observeLayout(){
     observer.observe(header);

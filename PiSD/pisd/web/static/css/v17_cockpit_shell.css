@@ -1526,3 +1526,17 @@ body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage[data-v17-control-
 @media(max-width:240px){
   body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage[data-v17-control-layout="flow"] #v17DrivingModeDock {grid-template-columns:repeat(auto-fit,minmax(var(--v17-icon-size),1fr));width:100%;}
 }
+
+/* RS05: exceptional guide feedback uses the existing readiness area. */
+body.v17-cockpit-page[data-v17-unified="true"] .v17-ready-slot .v17-responsive-guide-notice[data-tone="warning"]:not([hidden]) {
+  display:block;position:static!important;width:auto!important;height:auto!important;
+  min-width:0!important;max-width:100%!important;padding:2px 0!important;
+  margin:0!important;clip-path:none!important;white-space:normal!important;
+  overflow:visible!important;overflow-wrap:anywhere;
+  color:var(--v17-shell-amber);font-size:.75rem;line-height:1.25;
+}
+body.v17-cockpit-page[data-v17-unified="true"] .v17-ready-slot .v17-responsive-guide-notice[hidden] {display:none!important;}
+body.v17-cockpit-page[data-v17-unified="true"] .v17-ready-slot .v17-responsive-guide-notice[data-tone="neutral"] {
+  position:absolute!important;width:1px!important;height:1px!important;
+  clip-path:inset(50%)!important;overflow:hidden!important;
+}

@@ -132,6 +132,30 @@ class FrameTest(unittest.TestCase):
                     expect(frame.locator("#v17DrivingModeDock")).to_be_visible()
                     expect(frame.locator("#aiStopAll")).to_be_visible()
                     expect(frame.locator("#v17ModeNav")).to_be_hidden()
+                    # RS09: actual iframe resize; never request driving output.
+                    iframe_element=page.locator("#pisdFrame")
+                    embedded=iframe_element.element_handle().content_frame()
+                    original_src=iframe_element.get_attribute("src")
+                    for width,height in ((1920,1080),(1024,768),(844,390),(390,844),(1600,1000)):
+                        page.set_viewport_size({"width":width,"height":height})
+                        embedded.wait_for_function("""()=>{
+                            const s=document.querySelector('#v17CameraStage'),b=s.querySelector('#v17DrivingModeDock button');
+                            const size=parseFloat(getComputedStyle(s).getPropertyValue('--v17-icon-size')),r=b.getBoundingClientRect();
+                            return !!s.dataset.v17SizingProfile&&size>=44&&Math.abs(r.width-size)<=1&&Math.abs(r.height-size)<=1;
+                        }""")
+                        assert iframe_element.get_attribute("src")==original_src
+                        stop=frame.locator("#aiStopAll")
+                        expect(stop).to_be_visible()
+                        info=stop.evaluate("""e=>{const r=e.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return {w:r.width,h:r.height,hit:!!hit&&e.contains(hit),visible:r.top>=0&&r.bottom<=innerHeight+1}}""")
+                        assert info["w"]>=44 and info["h"]>=44 and info["hit"] and info["visible"],info
+                        assert runtime.status()["hardware_enabled"] is False
+                        motors=runtime.status()["engine"]["motor"]
+                        assert abs(motors["left_intended"])<.001 and abs(motors["right_intended"])<.001,motors
+                        evidence_dir=os.environ.get("PISD_EMULATOR_EVIDENCE_DIR")
+                        if evidence_dir:
+                            path=Path(evidence_dir)/f"rs09-iframe-{width}x{height}.png"
+                            path.parent.mkdir(parents=True,exist_ok=True)
+                            page.screenshot(path=str(path),full_page=True)
                     # Neutral automatic emulator readiness is not driving.
                     ai = runtime._app.config["pisd_services"]["ai_drive"]
                     self.assertFalse(ai.status()["running"])
