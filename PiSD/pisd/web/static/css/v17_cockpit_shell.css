@@ -1305,3 +1305,13 @@ body.v17-cockpit-page[data-v17-unified="true"][data-pisd-v17="ai"] .v17-readines
   padding:0!important;margin:-1px!important;overflow:hidden!important;
   clip-path:inset(50%)!important;white-space:nowrap!important;border:0!important;
 }
+
+/* Emergency STOP is always immediately actionable. Static pending outline
+   replaces routine visible progress text, including keyboard STOP. Failure
+   stays explicit in the readiness header. No transition or animation delay. */
+body.v17-cockpit-page[data-v17-unified="true"][data-pisd-v17="ai"] .v17-topbar #aiStopAll[aria-busy="true"] {
+  outline:2px dashed #ffbd57!important;outline-offset:3px!important;
+}
+@media(forced-colors:active){
+  body.v17-cockpit-page[data-v17-unified="true"][data-pisd-v17="ai"] .v17-topbar #aiStopAll[aria-busy="true"] {outline-color:CanvasText!important}
+}

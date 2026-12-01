@@ -567,10 +567,12 @@
   // feedback alongside existing readiness, not beneath Manual/AI.
   feedback.className = "v17-authority-warning";
   readiness.append(feedback);
-  function showAuthorityWarning(message) {
+  function showAuthorityWarning(message, visuallyHidden=false) {
+    feedback.classList.toggle("v17-visually-hidden",visuallyHidden);
     feedback.textContent = message || "";
     feedback.hidden = !message;
   }
+  const stopButton=byId(manual?"mdrvStopTop":"aiStopAll");
   const routineAuthorityMessages = new Set([
     "Authority released; fresh acknowledgement required.",
     "Authority released; verify backend motor state.",
@@ -597,13 +599,15 @@
     status: (state, message) => {
       document.body.dataset.pisdV17Transition = state;
       nav?.setAttribute("aria-busy", String(state === "pending"));
-      // A routine internal mode-change pause already has the button's
-      // pending animation. Never flash its progress in the header.
-      // Emergency STOP pending, failed STOP and navigation/settings
-      // transitions retain their existing visible safety feedback.
+      // Routine progress is not a header banner. Emergency STOP remains
+      // immediate and locked until readback; its pending cue is a static
+      // dashed outline on STOP, never a claim of confirmed neutral output.
+      const emergencyPending=unified&&!manual&&state==="pending"&&
+        message==="Space STOP sent — waiting for neutral confirmation.";
+      if(unified&&!manual)stopButton?.setAttribute("aria-busy",String(emergencyPending));
       const routineModePause=unified&&document.body.dataset.v17AIActivationPending==="true"&&
         state==="pending"&&message==="Pausing driving — awaiting STOP.";
-      showAuthorityWarning(state==="confirmed"||routineModePause ? "" : message);
+      showAuthorityWarning(state==="confirmed"||routineModePause ? "" : message,emergencyPending);
     },
     navigate: url => window.location.assign(url),
   });
@@ -688,7 +692,7 @@
     transition.clearAuthority();
     if (arm) arm.checked = false;
     window.dispatchEvent(new Event("pisd:v17-reset-input"));
-    showAuthorityWarning("STOP requested; confirm backend status.");
+    showAuthorityWarning("STOP requested; confirm backend status.",unified&&!manual);
   });
   const abandon = () => { startupAvailable = false; transition.abandon(); };
   window.addEventListener("pagehide", abandon);
