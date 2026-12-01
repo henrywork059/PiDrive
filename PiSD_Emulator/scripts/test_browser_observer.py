@@ -1,6 +1,7 @@
 """Bounded capture and real Chromium controller/PiSD lifecycle evidence."""
 import json
 import os
+import re
 from pathlib import Path
 import tempfile
 import threading
@@ -57,14 +58,94 @@ class ObserverTests(unittest.TestCase):
                         page.locator("#pisdPort").fill(str(pp))
                         page.locator("#startButton").click()
                         frame = page.frame_locator("#pisdFrame")
-                        expect(frame.locator("body[data-pisd-v17='manual'][data-pisd-v17-ready='true']")).to_be_visible(timeout=20000)
+                        expect(frame.locator("body[data-pisd-v17='ai'][data-v17-unified='true'][data-pisd-v17-ready='true']")).to_be_visible(timeout=20000)
                         self.assertFalse(runtime.status()["hardware_enabled"])
                         self.assertFalse(runtime.status()["gpio_access"])
                         page.wait_for_function("document.querySelector('#cameraImage').naturalWidth > 0", timeout=20000)
+                        # The default unified cockpit may acquire a neutral
+                        # emulator lease, but must not start motion or AI.
+                        ai = runtime._app.config["pisd_services"]["ai_drive"]
+                        self.assertFalse(ai.status()["model_ready"])
+                        self.assertFalse(ai.status()["running"])
+                        self.assertFalse(ai.status()["drive_output_enabled"])
+                        prediction = frame.get_by_role("button", name="AI prediction only — no motor control")
+                        expect(prediction).to_be_enabled(timeout=15000)
+                        requests = []
+                        def collect_prediction_request(request):
+                            if request.method == "POST" and request.url.split("?")[0].endswith(("/api/ai/predict-once", "/api/ai/start", "/api/control/manual")):
+                                requests.append(request.url.split("?")[0])
+                        page.context.on("request", collect_prediction_request)
+                        try:
+                            prediction.click()
+                            expect(prediction).to_have_class(re.compile(r"\bv17-refused-glow\b"))
+                            expect(prediction).to_have_attribute("aria-pressed", "false")
+                            expect(prediction).to_have_attribute("title", re.compile("no AI model deployed"))
+                            expect(prediction).to_have_css("background-color", "rgb(185, 36, 50)")
+                            self.assertEqual(prediction.evaluate("el => getComputedStyle(el,'::after').animationName"), "v17-prediction-refusal-ring")
+                            page.screenshot(path=str(evidence/"prediction-no-model-refused.png"), full_page=True)
+                            expect(prediction).not_to_have_class(re.compile(r"\bv17-refused-glow\b"), timeout=3000)
+                            self.assertEqual(requests, [])
+                            self.assertFalse(ai.status()["running"])
+                            self.assertFalse(ai.status()["drive_output_enabled"])
+                            self.assertLess(abs(runtime.status()["engine"]["motor"]["left_intended"]), .001)
+                            self.assertLess(abs(runtime.status()["engine"]["motor"]["right_intended"]), .001)
+                        finally:
+                            page.context.remove_listener("request", collect_prediction_request)
+                        # Real popup in the no-model state. Outside dismissal
+                        # must consume the click rather than replay it on a drive control.
+                        panel = frame.locator("#v17AIOutputPanel")
+                        opener = frame.locator("#v17AIOutputOpen")
+                        backdrop = frame.locator("#v17AIOutputBackdrop")
+                        for dismissal in ("outside", "escape", "toggle"):
+                            opener.click()
+                            expect(panel).to_be_visible()
+                            expect(frame.locator("#v17AIOutputStatus")).to_have_text("Saved settings loaded.", timeout=15000)
+                            expect(frame.locator("#v17PopupModelSelect")).to_be_disabled()
+                            expect(frame.locator("#v17PopupModelLoad")).to_be_disabled()
+                            expect(frame.locator("#v17PopupModelState")).to_have_text("No ready model")
+                            expect(panel.locator("[data-output-mode]")).to_have_count(0)
+                            self.assertEqual(panel.locator("[data-output-field]").evaluate_all("els=>els.map(e=>e.dataset.outputField)"), ["max_steering", "max_throttle", "fixed_throttle"])
+                            expect(frame.locator("#aiStopAll")).to_be_visible()
+                            if dismissal == "outside":
+                                backdrop.click(position={"x": 8, "y": 8})
+                            elif dismissal == "escape":
+                                page.keyboard.press("Escape")
+                            else:
+                                opener.click()
+                            expect(panel).to_be_hidden()
+                            expect(backdrop).to_be_hidden()
+                            expect(opener).to_have_attribute("aria-expanded", "false")
+                            self.assertFalse(frame.locator("#v17CameraStage").evaluate("el=>el.inert"))
+                            self.assertFalse(ai.status()["drive_output_enabled"])
+                            self.assertLess(abs(runtime.status()["engine"]["motor"]["left_intended"]), .001)
+                            self.assertLess(abs(runtime.status()["engine"]["motor"]["right_intended"]), .001)
+                        scale_cases = []
                         for width, height in ((1440, 900), (768, 1024), (390, 844)):
                             page.set_viewport_size({"width": width, "height": height})
-                            expect(frame.locator("body[data-pisd-v17='manual'][data-pisd-v17-ready='true']")).to_be_visible()
+                            expect(frame.locator("body[data-pisd-v17='ai'][data-v17-unified='true'][data-pisd-v17-ready='true']")).to_be_visible()
+                            stage = frame.locator("#v17CameraStage")
+                            def geometry():
+                                return stage.evaluate("""el=>{
+                                    const w=el.clientWidth,h=el.clientHeight,size=Math.max(44,Math.round(Math.min(w,h)*.07));
+                                    const buttons=[...el.querySelectorAll('#v17CorridorControls > button,#v17UnifiedCaptureDock .v17-capture-button,#v17DrivingModeDock > button')].filter(b=>b.getClientRects().length);
+                                    const header=[...document.querySelectorAll('.v17-topbar .mdrv-actions :is(.v17-settings-link,#v17AIOutputOpen,#aiStopAll)')].map(b=>{
+                                        const r=b.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+                                        return {id:b.id||'settings',width:r.width,height:r.height,hit:!!hit&&b.contains(hit),transform:getComputedStyle(b).transform,within:r.x>=0&&r.y>=0&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1};
+                                    });
+                                    return {w,h,size,buttons:buttons.map(b=>{const r=b.getBoundingClientRect();return [r.width,r.height]}),header};
+                                }""")
+                            eventually(lambda: bool(geometry()["buttons"]) and all(abs(x-geometry()["size"])<=1 and abs(y-geometry()["size"])<=1 for x,y in geometry()["buttons"]))
+                            result=geometry()
+                            self.assertEqual(len(result["header"]),3,result)
+                            for target in result["header"]:
+                                self.assertGreaterEqual(target["width"],44,target)
+                                self.assertGreaterEqual(target["height"],44,target)
+                                self.assertTrue(target["hit"] and target["within"],target)
+                                self.assertEqual(target["transform"],"none",target)
+                            self.assertLessEqual(max(t["height"] for t in result["header"])-min(t["height"] for t in result["header"]),1,result)
+                            scale_cases.append(result)
                             page.screenshot(path=str(evidence/f"workspace-{width}.png"), full_page=True)
+                        (evidence/"cockpit-responsive-controls.json").write_text(json.dumps(scale_cases,indent=2),encoding="utf-8")
                         direct = context.new_page()
                         direct.goto(pisd + "/manual-drive")
                         expect(direct.locator("#manualDriveShell")).to_be_visible()
@@ -82,7 +163,7 @@ class ObserverTests(unittest.TestCase):
                         page.set_viewport_size({"width": 1440, "height": 900})
                         page.locator("#restartButton").click()
                         eventually(lambda: runtime.status()["generation"] >= 2)
-                        expect(frame.locator("body[data-pisd-v17='manual'][data-pisd-v17-ready='true']")).to_be_visible(timeout=20000)
+                        expect(frame.locator("body[data-pisd-v17='ai'][data-v17-unified='true'][data-pisd-v17-ready='true']")).to_be_visible(timeout=20000)
                         page.locator("#stopButton").click()
                         eventually(lambda: not runtime.status()["running"])
                         self.assertFalse(runtime.status()["hardware_enabled"])

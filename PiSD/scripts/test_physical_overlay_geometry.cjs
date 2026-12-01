@@ -41,3 +41,156 @@ for(const pitch of [-45,0,80])for(const fov of [10,80,150])for(const offset of [
   }count++;
 }
 console.log("Physical V1 analytic, clipping, scale and extreme cases:",count);
+
+/* Owner's calibration-only visibility contract; original strict API above
+   must still pass without changes to its stationary/pivot/centre-only rules. */
+for(const [s,t,motor] of [[0,0,{}],[1,0,{allow_pivot_turn:true}],[0,.05,{}],[1,1,{}],[-1,1,{}],[1,1,{allow_pivot_turn:true}]]){
+  const q=G.calibrationGeometry(p,640,480,s,t,motor);
+  assert.ok(q.ok);
+  if(q.previewKind==="unavailable"){
+    assert.ok(q.v>0&&q.referenceReason==="Trajectory outside camera view");
+    assert.equal(G.paths(q).surface,"");
+  }else{
+    assert.ok(G.paths(q).surface,JSON.stringify({s,t,motor,kind:q.previewKind}));
+    assert.ok(["trajectory","reference"].includes(q.previewKind));
+  }
+}
+assert.equal(G.calibrationGeometry(p,640,480,0,0,{}).previewKind,"reference");
+assert.equal(G.calibrationGeometry(p,640,480,0,-.05,{}).previewKind,"reverse");
+assert.equal(G.paths(G.calibrationGeometry(p,640,480,0,-.05,{})).surface,"");
+assert.equal(G.calibrationGeometry({...p,pitch:-45,horizontal_fov:10},640,480,0,0,{}).previewKind,"unavailable");
+assert.equal(G.calibrationGeometry(p,640,480,0,0,{}, {hflip:true}).ok,false);
+const tight=G.calibrationGeometry({...p,wheel_track:.1,corridor_width:.4,forward_offset:0,camera_height:.05},640,480,1,1,{});
+assert.equal(tight.previewKind,"trajectory");assert.ok(tight.projected.surfaceParts.length>0);
+assert.ok(tight.groundParts.length>1);
+for(const part of tight.projected.surfaceParts){
+  const signed=part.reduce((a,q,i)=>{const n=part[(i+1)%part.length];return a+q.x*n.y-q.y*n.x;},0);
+  assert.ok(signed>0);
+}
+let previewCount=0;
+for(const pitch of [-45,0,10,80])for(const fov of [10,80,150])for(const offset of [-2,0,2])for(const wh of [[426,240],[640,480],[390,844]])for(const s of [-1,0,1])for(const t of [-1,0,.05,1]){
+  const q=G.calibrationGeometry({...p,pitch,horizontal_fov:fov,forward_offset:offset},...wh,s,t,{allow_pivot_turn:true});
+  assert.ok(q.ok);
+  assert.ok(!/NaN|Infinity/.test(JSON.stringify(G.paths(q))));
+  if(t<0)assert.equal(G.paths(q).surface,"");
+  if(q.previewKind==="reference"||q.previewKind==="trajectory")assert.ok(G.paths(q).surface);
+  for(const pt of [...q.projected.center.flat(),...q.projected.left.flat(),...q.projected.right.flat(),...(q.projected.surfaceParts||[]).flat()]){
+    assert.ok(Number.isFinite(pt.x)&&Number.isFinite(pt.y)&&pt.z>=.01-1e-9);
+    assert.ok(pt.x>=-1e-7&&pt.x<=wh[0]+1e-7&&pt.y>=-1e-7&&pt.y<=wh[1]+1e-7);
+  }
+  previewCount++;
+}
+console.log("Calibration-only corridor visibility cases:",previewCount);
+
+/* Live acknowledged outputs are not a second invocation of the motor mixer. */
+require("../pisd/web/static/js/v17_live_physical.js");
+const Live=globalThis.PiSDV17LivePhysical;
+const cmd={steering:.5,throttle:.4,left_intended:.6,right_intended:.2};
+const status={runtime_mode:"emulator",hardware_requested:false,settings:{manual_drive:{physical_overlay:p}},
+  camera:{hflip:false,vflip:false,scaler_crop:null},ai_mode:{drive_output_enabled:false},
+  motor:{adapter:"emulator",hardware_enabled:false,hardware_requested:false,steering_mode:"arcade_mix",
+    steer_mix:1,last_command:cmd,last_intended_left:.6,last_intended_right:.2,last_left:.6,last_right:.2}};
+const observed=Live.project(status,640,480,cmd,true),hypothetical=Live.project(status,640,480,cmd);
+assert.ok(observed.ok&&hypothetical.ok);assert.ok(observed.omega>0&&hypothetical.omega<0);
+close(observed.omega,(.6-.2)*p.maximum_speed/p.wheel_track*p.turn_correction);
+assert.deepEqual(observed.paths,G.paths(G.confirmedGeometry(p,640,480,.4,.6,.2,status.camera)));
+const changed={...status,motor:{...status.motor,steer_mix:0,left_bias:-.2,left_direction:-1}};
+assert.deepEqual(Live.project(changed,640,480,cmd,true).paths,observed.paths);
+assert.equal(Live.key(changed,640,480,cmd,true),Live.key(status,640,480,cmd,true));
+const other={...cmd,left_intended:.2,right_intended:.6};
+const changedPair={...status,motor:{...status.motor,last_command:other,last_intended_left:.2,last_intended_right:.6}};
+assert.ok(Live.project(changedPair,640,480,other,true).omega<0);
+assert.ok(Live.key(changedPair,640,480,other,true)!==Live.key(status,640,480,cmd,true));
+assert.equal(Live.project(status,640,480,other,true).ok,false);
+assert.equal(Live.project(status,640,480,{steering:.5,throttle:.4},true).ok,false);
+assert.equal(Live.project({...status,safety:{latched:true}},640,480,cmd,true).ok,false);
+assert.equal(Live.project({...status,motor:{...status.motor,last_error_code:"PISD-MOT-004"}},640,480,cmd,true).ok,false);
+const neutral={...status,motor:{...status.motor,last_command:{},manual_lease_active:false,last_intended_left:0,last_intended_right:0,last_left:0,last_right:0}};
+assert.equal(Live.project(neutral,640,480,{steering:0,throttle:0},true).previewKind,"reference");
+assert.equal(Live.project({...neutral,motor:{...neutral.motor,last_left:undefined}},640,480,{steering:0,throttle:0},true).ok,false);
+assert.equal(G.geometry(p,640,480,NaN,0,{}).ok,false);
+assert.equal(G.confirmedGeometry(p,640,480,.4,NaN,.2).ok,false);
+assert.equal(G.confirmedGeometry(p,640,480,-.001,.6,.2).previewKind,"reverse");
+console.log("Confirmed logical wheel regression cases passed");
+
+/* Resting reference respects saved geometry without a minimum-size floor. */
+const restBase={...p,maximum_speed:.8,lookahead:2,corridor_width:.18};
+function restProjection(q){
+  const st={...neutral,settings:{manual_drive:{physical_overlay:q}}};
+  const actual=Live.project(st,426,240,{steering:0,throttle:0},true);
+  const preview=G.calibrationGeometry(q,426,240,0,0,st.motor,st.camera);
+  assert.ok(actual.ok&&preview.ok);
+  assert.equal(actual.previewKind,"reference");
+  assert.deepEqual(actual.paths,G.paths(preview));
+  close(actual.referenceNominalSpan,.25*q.maximum_speed*q.lookahead);
+  close(actual.center.at(-1).z-actual.center[0].z,actual.referenceNominalSpan);
+  for(let i=0;i<actual.left.length;i++)close(actual.right[i].x-actual.left[i].x,q.corridor_width);
+  return actual;
+}
+const baselineRest=restProjection(restBase);
+for(const q of [{...restBase,lookahead:.1},{...restBase,lookahead:.2},{...restBase,maximum_speed:.01,lookahead:.05},{...restBase,camera_height:.8,lookahead:.1},{...restBase,corridor_width:.36}]){
+  const result=restProjection(q);
+  assert.ok(result.paths.surface!==baselineRest.paths.surface);
+  const st={...neutral,settings:{manual_drive:{physical_overlay:q}}};
+  assert.ok(Live.key(st,426,240,{steering:0,throttle:0},true)!==Live.key({...neutral,settings:{manual_drive:{physical_overlay:restBase}}},426,240,{steering:0,throttle:0},true));
+}
+const shortRest=restProjection({...restBase,lookahead:.1});
+const longerRest=restProjection({...restBase,lookahead:.2});
+assert.ok(shortRest.paths.surface!==longerRest.paths.surface);
+const movingRest=G.calibrationGeometry(restBase,426,240,0,.4,{});
+close(movingRest.center.at(-1).z,.64);
+assert.ok(movingRest.previewKind==="trajectory");
+assert.ok(movingRest.projected.surfaceParts.length);
+assert.equal(G.confirmedGeometry(restBase,426,240,-.4,-.4,-.4).previewKind,"reverse");
+console.log("Rest reference sensitivity and saved calibration parity passed");
+
+/* Never substitute an off-screen moving trajectory with a stationary strip. */
+const slow=G.calibrationGeometry(restBase,426,240,0,.05,{});
+assert.equal(slow.previewKind,"unavailable");
+assert.equal(slow.referenceReason,"Trajectory outside camera view");
+close(slow.center.at(-1).z,.08);
+assert.equal(G.paths(slow).surface,"");
+assert.equal(G.confirmedGeometry(restBase,426,240,.05,.05,.05).previewKind,"unavailable");
+const interval=G.forwardGroundInterval(restBase,G.intrinsics(restBase,426,240));
+assert.ok(interval.near>restBase.forward_offset&&interval.far===Infinity);
+const nearCamera=G.groundToCamera({x:0,z:interval.near},restBase);
+const intr=G.intrinsics(restBase,426,240);
+close(intr.cy+intr.fy*nearCamera.y/nearCamera.z,240,1e-8);
+for(const throttle of [.4,.6,1]){
+  const cmd={steering:0,throttle,left_intended:throttle,right_intended:throttle};
+  const st={...status,motor:{...status.motor,steering_mode:"turn_rate",last_command:cmd,last_intended_left:throttle,last_intended_right:throttle,last_left:throttle,last_right:throttle},settings:{manual_drive:{physical_overlay:restBase}}};
+  const actual=Live.project(st,426,240,cmd,true);
+  assert.equal(actual.previewKind,"trajectory");
+  assert.deepEqual(actual.paths,G.paths(G.calibrationGeometry(restBase,426,240,0,throttle,st.motor,st.camera)));
+  close(actual.center.at(-1).z,throttle*restBase.maximum_speed*restBase.lookahead);
+  for(const patch of [{corridor_width:.36},{maximum_speed:1.2},{lookahead:3}]){
+    const changed={...st,settings:{manual_drive:{physical_overlay:{...restBase,...patch}}}};
+    const next=Live.project(changed,426,240,cmd,true);
+    assert.ok(next.paths.surface!==actual.paths.surface);
+    assert.ok(Live.key(st,426,240,cmd,true)!==Live.key(changed,426,240,cmd,true));
+  }
+}
+console.log("Off-frame distinction, visible-ground interval and moving saved-setting sensitivity passed");
+
+/* Compact rest guide: full calibrated width, quarter-speed horizon. */
+close(baselineRest.referenceNominalSpan,.4);
+close(baselineRest.center.at(-1).z-baselineRest.center[0].z,.4);
+for(const changes of [{maximum_speed:.4},{maximum_speed:1.6},{lookahead:1},{lookahead:4},{corridor_width:.09},{corridor_width:.36},{pitch:15},{horizontal_fov:65},{camera_height:.35},{optical_y:.6}]){
+  const q={...restBase,...changes},actual=restProjection(q);
+  assert.ok(actual.paths.surface!==baselineRest.paths.surface,JSON.stringify(changes));
+}
+// A pure camera-forward translation shifts the first visible ground and
+// entire reference in axle coordinates, not its camera-relative pixels.
+const shifted=restProjection({...restBase,forward_offset:.2});
+close(shifted.center[0].z-baselineRest.center[0].z,.1);
+assert.deepEqual(shifted.paths,baselineRest.paths);
+const clippedParams={...restBase,pitch:70,lookahead:10,maximum_speed:5};
+const clipped=G.calibrationGeometry(clippedParams,426,240,0,0,{});
+assert.equal(clipped.previewKind,"reference");
+close(clipped.referenceNominalSpan,12.5);
+assert.ok(clipped.center.at(-1).z-clipped.center[0].z<clipped.referenceNominalSpan);
+assert.equal(G.confirmedGeometry(restBase,426,240,-.2,-.2,-.2).previewKind,"reverse");
+const pivot=G.confirmedGeometry(restBase,426,240,0,.4,-.4);
+assert.equal(pivot.previewKind,"reference");
+close(pivot.referenceNominalSpan,.4);
+console.log("Compact rest-reference span and calibration sensitivity passed");

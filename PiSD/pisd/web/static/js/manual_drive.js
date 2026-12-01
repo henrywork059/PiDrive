@@ -140,7 +140,8 @@
     window.PiSDV17ManualPrediction?.observe(status, offline);
     window.PiSDV17PhysicalManual?.observe(status, offline);
     const readiness = window.PiSDOperatingReadiness.projectReadiness(status, {
-      screen: 'manual', confirmed: Boolean(arm?.checked), offline
+      screen: 'manual', confirmed: Boolean(arm?.checked), offline,
+      actionAuthorization: Boolean(window.PiSDV17DriveAuthority)
     });
     for (const [key, id] of Object.entries({
       runtime: 'mdrvHardware',
@@ -162,6 +163,7 @@
       const text = readiness.isVerified ? String(value) : 'Unverified';
       if (element && element.textContent !== text) element.textContent = text;
     }
+    if (window.PiSDV17DriveAuthority) updateLock();
   }
   async function pollOperatingReadiness() {
     if (readinessPollBusy || document.hidden) return;
@@ -174,9 +176,11 @@
       if (!status || status.app !== 'PiSD') throw new Error('invalid PiSD status');
       lastReadinessStatus = status;
       renderOperatingReadiness(status, false);
+      window.PiSDV17DriveAuthority?.observe(status, false);
       if (recordingGate.accept(recordingRead)) renderRecording(status.recording);
     } catch (error) {
       renderOperatingReadiness(lastReadinessStatus, true);
+      window.PiSDV17DriveAuthority?.observe(lastReadinessStatus, true);
       if (recordingGate.accept(recordingRead)) v17Capture?.unverified();
     } finally {
       readinessPollBusy = false;
@@ -720,7 +724,7 @@
   }
 
   function drawIntendedPath(throttle, steering) {
-    // The isolated candidate owns confirmed-command rendering exclusively.
+    // Isolated physical candidate rendering belongs to the cockpit.
     if (document.body.dataset.v17PhysicalCandidate === 'true') return;
     if (!overlayPath) return;
     const safeThrottle = clamp(throttle, -1, 1, 0);
@@ -1126,11 +1130,14 @@
 
   function updateLock() {
     const enabled = Boolean(arm?.checked);
-    pad?.classList.toggle('is-locked', !enabled);
-    pad?.setAttribute('aria-disabled', String(!enabled));
+    const available = enabled || Boolean(window.PiSDV17DriveAuthority?.canRequest(lastReadinessStatus, readinessOffline));
+    pad?.classList.toggle('is-locked', !available);
+    pad?.setAttribute('aria-disabled', String(!available));
     if (safetyText) safetyText.textContent = enabled
       ? 'Drag within the pad to drive. Release to stop. Keep the wheels lifted until calibration is complete.'
-      : 'Drag pad is locked until motor output is enabled. STOP is always active.';
+      : window.PiSDV17DriveAuthority
+        ? 'Use intentional input to request driving authority. STOP is always active.'
+        : 'Drag pad is locked until motor output is enabled. STOP is always active.';
   }
 
   function setPadReadouts(steering, throttle) {
@@ -1312,7 +1319,11 @@
         if (!event.repeat) captureFrame();
         return;
       }
-      if (window.PiSDV17Transition && (!arm?.checked || event.repeat)) return;
+      if (neutralReleasePending) return;
+      if (window.PiSDV17Transition && (!arm?.checked || event.repeat)) {
+        if (!arm?.checked && !event.repeat) void window.PiSDV17DriveAuthority?.request(event,lastReadinessStatus,readinessOffline);
+        return;
+      }
       if (key === 'ArrowUp' || key === 'ArrowDown') {
         if (event.repeat) return;
         const delta = key === 'ArrowUp' ? KEYBOARD_THROTTLE_STEP : -KEYBOARD_THROTTLE_STEP;
@@ -1350,13 +1361,35 @@
     });
   }
 
-  async function stopAll(target = 'stop') {
+  let neutralReleasePending = false;
+  async function stopAll(target = 'stop', routineRelease = false) {
     manualLease.cancel();
     dragging = false;
     keyboardThrottle = keyboardSteering = 0;
     keyboardLeftHeld = keyboardRightHeld = false;
     stopKeyboardSteeringLoop();
     setStoppedDriveState('stopped');
+    // Ordinary emulator pointer release is a sequenced zero manual command,
+    // not an emergency STOP. No new claim is made and no motion is replayed.
+    if (routineRelease && window.PiSDV17DriveAuthority?.hasVirtualAuthority()) {
+      neutralReleasePending = true;
+      try {
+        const { response, payload } = await api('POST', '/api/control/manual', {
+          steering: 0, throttle: 0, safety_ack: true, enable_motor_output: true, source: 'v17-virtual-pad-release'
+        }, target);
+        const motor = payload?.motor;
+        if (response.ok && payload.ok === true && motor?.manual_lease_active === false &&
+            ['last_left','last_right','last_intended_left','last_intended_right'].every(k =>
+              typeof motor[k] === 'number' && Math.abs(motor[k]) <= 1e-6) &&
+            payload?.ai?.drive_output_enabled === false) {
+          renderMotorSignalsFromApiResponse(payload, STOP_COMMAND, 'stopped');
+          return;
+        }
+      } catch (err) {
+        writeLog('Virtual neutral release unconfirmed; requesting STOP', {ok:false, message:String(err)});
+      } finally { neutralReleasePending = false; }
+      // Unknown/refused neutral always falls back to full STOP and revocation.
+    }
     try {
       const { payload } = await api('POST', '/api/control/stop', {}, target);
       if (payload?.ok === false) return; // STOP outcome is unconfirmed; retain error reference
@@ -1414,6 +1447,7 @@
         renderRecording(payload.recording);
         const file = record.relative_file || record.file || '';
         showCaptureNotice(`Frame captured: ${record.frame_id || 'saved'} ${file ? '(' + shortPath(file) + ')' : ''}`, payload.code);
+        v17Capture?.snapshotSaved();
       } else {
         const code = !payload?.code || isOk(payload.code) ? 'PISD-REC-002' : payload.code;
         showCaptureNotice(`Capture failed: ${code}`, code);
@@ -1485,7 +1519,15 @@
   function bindPad() {
     if (!pad) return;
     pad.addEventListener('pointerdown', event => {
-      if (!arm?.checked) { updateLock(); writeLog('manual drag blocked', { ok: false, code: 'PISD-MOT-008', message: 'Enable motor output first.' }, 0); return; }
+      if (neutralReleasePending) return;
+      if (!arm?.checked) {
+        if (window.PiSDV17DriveAuthority) {
+          event.preventDefault();
+          void window.PiSDV17DriveAuthority.request(event,lastReadinessStatus,readinessOffline);
+          return; // fresh pointerdown only after acknowledged authorization
+        }
+        updateLock(); writeLog('manual drag blocked', { ok: false, code: 'PISD-MOT-008', message: 'Enable motor output first.' }, 0); return;
+      }
       event.preventDefault();
       dragging = true;
       pad.setPointerCapture(event.pointerId);
@@ -1496,7 +1538,7 @@
       if (!dragging) return;
       dragging = false;
       try { pad.releasePointerCapture(event.pointerId); } catch (_err) {}
-      stopAll('drive');
+      stopAll('drive', event.type === 'pointerup');
     }
     pad.addEventListener('pointerup', release);
     pad.addEventListener('pointercancel', release);

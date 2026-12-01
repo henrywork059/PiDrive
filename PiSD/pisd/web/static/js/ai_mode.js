@@ -41,6 +41,11 @@
   let statusPollInFlight = false;
   let aiRunning = false;
   let v17AIActionPending = null;
+  let unifiedModeEpoch=0;
+  let unifiedStopEpoch=0;
+  let unifiedModeBusy=false;
+  const unifiedModeNames=new Set(["steering_and_throttle","steering_manual_throttle","steering_only"]);
+  const unified=document.body.dataset.v17Unified==="true";
   let recordingRunning = Boolean(initial.recording?.running);
   let confirmedRecording = null;
   const recordingGate = window.PiSDRecordingReader.createRecordingGate();
@@ -52,14 +57,42 @@
   let lastReadinessStatus = initial;
   let readinessPollBusy = false;
   let readinessOffline = false;
+  let lastReadinessPollAt = -Infinity;
+  // Match the established idle observation cadence only when a positively
+  // observed neutral, inactive runtime is not engaged in another workflow.
+  // Unknown, armed, active, recording, prediction and recovery retain fast
+  // observations. This does not control motor leases, inference or STOP.
+  function v17ReadinessPeriod(status, offline, interactive) {
+    const ai=status?.ai_mode||status?.ai, motor=status?.motor;
+    const idle=!offline&&!interactive&&status?.safety?.latched===false&&
+      ai?.running===false&&ai?.drive_output_enabled===false&&ai?.camera_frame_fault_latched!==true&&
+      motor?.manual_lease_active===false&&status?.recording?.running===false&&
+      status?.camera?.running===true&&Number(status.camera.frame_seq)>0&&
+      ["last_left","last_right","last_intended_left","last_intended_right"].every(k=>typeof motor[k]==="number"&&motor[k]===0);
+    return idle?1400:500;
+  }
+  function tickUnifiedReadiness() {
+    const transition=document.body.dataset.pisdV17Transition;
+    const interactive=Boolean(els.aiEnableMotor?.checked||manualDriveDragging||
+      manualDriveKeyboardThrottle||manualDriveKeyboardSteering||recordingRunning||
+      window.PiSDV17ManualPrediction?.isActive()||window.PiSDV17ManualPrediction?.hasPending()||
+      document.body.dataset.v17AIOutputOpen==="true"||
+      ["locked","pending","failed"].includes(transition));
+    if(performance.now()-lastReadinessPollAt>=v17ReadinessPeriod(lastReadinessStatus,readinessOffline,interactive))
+      void pollOperatingReadiness();
+  }
   function renderOperatingReadiness(status = lastReadinessStatus, offline = readinessOffline) {
     readinessOffline = offline;
     lastReadinessStatus = status || lastReadinessStatus;
+    window.PiSDV17ManualPrediction?.observe(status, offline);
+    window.PiSDV17DrivingModes?.observe(status, offline);
+    window.PiSDV17ManualThrottle?.observe(status, offline);
     window.PiSDV17CapturePlacement?.observeMotor(status, offline);
     window.PiSDV17AIDualGuide?.observe(status, offline);
     const readiness = window.PiSDOperatingReadiness.projectReadiness(status, {
       screen: 'ai',
       confirmed: Boolean(els.aiEnableMotor?.checked),
+      actionAuthorization: Boolean(window.PiSDV17DriveAuthority),
       selectedPanel: outputPanelMode,
       selectedModel: els.aiModelSelect?.value || '',
       offline
@@ -82,20 +115,25 @@
       const text = readiness.isVerified ? value : 'Unverified';
       if (element && element.textContent !== text) element.textContent = text;
     }
-    updateV17AIControls(lastAIStatus);
+    updateV17AIControls(offline ? lastAIStatus : ai);
+    window.PiSDV17DriveAuthority?.observe(status, offline);
   }
   async function pollOperatingReadiness() {
-    // An active AI run already polls the full status every 250 ms.
-    if (readinessPollBusy || statusTimer || document.hidden) return;
+    // Active AI has a single full-status polling owner; idle uses this loop.
+    if (readinessPollBusy || statusTimer || document.hidden || unifiedModeBusy) return;
+    const modeEpoch=unifiedModeEpoch;
+    lastReadinessPollAt=performance.now();
     readinessPollBusy = true;
     const recordingRead = recordingGate.read();
     try {
       const data = await api('/api/ai/status');
+      if(modeEpoch!==unifiedModeEpoch||unifiedModeBusy)return;
       if (data?.ok !== true || !data.ai || !data.safety) throw new Error('AI readiness status unavailable');
       lastReadinessStatus = { ...data, ai_mode: data.ai };
       renderOperatingReadiness(lastReadinessStatus, false);
       if (recordingGate.accept(recordingRead)) renderRecording(data.recording);
     } catch (error) {
+      if(modeEpoch!==unifiedModeEpoch||unifiedModeBusy)return;
       renderOperatingReadiness(lastReadinessStatus, true);
       if (recordingGate.accept(recordingRead)) v17Capture?.unverified();
     } finally {
@@ -630,10 +668,13 @@
     v17Capture?.observe(incoming);
   }
 
-  async function refreshStatus() {
+  async function refreshStatus(modeTransaction=false) {
+    const modeEpoch=unifiedModeEpoch;
+    if(unifiedModeBusy&&!modeTransaction)return null;
     const recordingRead = recordingGate.read();
     try {
       const data = await api('/api/ai/status');
+      if(modeEpoch!==unifiedModeEpoch||unifiedModeBusy&&!modeTransaction)return null;
       updateOverlayMotorSettings(data.motor || {});
       renderGlobalSettings(data.settings || {}, { force: false });
       renderCameraWorkflowSettings(data.camera || (data.settings || {}).camera || {});
@@ -645,6 +686,7 @@
       if (els.aiGlobalCode) els.aiGlobalCode.textContent = data.code || 'PISD-OK-000';
       return data;
     } catch (err) {
+      if(modeEpoch!==unifiedModeEpoch||unifiedModeBusy&&!modeTransaction)return null;
       renderOperatingReadiness(lastReadinessStatus, true);
       if (recordingGate.accept(recordingRead)) v17Capture?.unverified();
       log(err.message, err.payload || {});
@@ -826,6 +868,9 @@
   }
 
   function manualDrivePanelActive() {
+    if(document.body.dataset.v17Unified==="true" &&
+       (lastAIStatus?.drive_output_enabled!==false||lastReadinessStatus?.ai_mode?.drive_output_enabled!==false||
+        document.body.dataset.v17AIOutputOpen==="true"||document.body.dataset.v17AIActivationPending==="true"||readinessOffline))return false;
     return outputPanelMode === 'manual';
   }
 
@@ -998,6 +1043,14 @@
     onLost: () => { if (manualDrivePanelActive()) void stopFullManualDrive('manual-lease-lost'); else if (aiAssistPanelActive()) void stopAssistDrive('assist-lease-lost'); },
   });
 
+  // Reuse actual command acknowledgements: no additional requests and no
+  // speculative joystick position passed off as confirmed motor output.
+  function publishManualGuideFeedback(data){
+    if(!unified||data?.ok!==true||!data.motor||!data.ai||document.hidden||readinessOffline||unifiedModeBusy)return;
+    const observation={...lastReadinessStatus,motor:data.motor,ai_mode:data.ai,ai:data.ai};
+    window.PiSDV17AIDualGuide?.observe(observation,false);
+    window.PiSDV17CapturePlacement?.observeMotor(observation,false);
+  }
   async function sendFullManualDrive(force = false, source = 'ai-manual-pad') {
     if (!manualDrivePanelActive()) return;
     if (!fullManualOutputEnabled()) {
@@ -1020,6 +1073,7 @@
         },
       });
       manualLease.finish(leaseTicket, data);
+      publishManualGuideFeedback(data);
       if (data.ai) {
         renderAI(data.ai);
       } else {
@@ -1035,7 +1089,8 @@
     }
   }
 
-  async function stopFullManualDrive(reason = 'ai-manual-stop') {
+  let virtualNeutralReleasePending = false;
+  async function stopFullManualDrive(reason = 'ai-manual-stop', routineRelease = false) {
     manualLease.cancel();
     manualDriveDragging = false;
     manualDriveKeyboardSteering = 0;
@@ -1044,8 +1099,28 @@
     manualDriveKeyboardRightHeld = false;
     stopManualDriveKeyboardLoop();
     setManualDriveKnob(0, 0);
+    if (routineRelease && window.PiSDV17DriveAuthority?.hasVirtualAuthority()) {
+      virtualNeutralReleasePending = true;
+      try {
+        const data = await api('/api/control/manual', { method: 'POST', body: {
+          steering: 0, throttle: 0, safety_ack: true, enable_motor_output: true, source: 'v17-virtual-pad-release'
+        } });
+        const motor = data.motor;
+        if (data.ok === true && motor?.manual_lease_active === false &&
+            ['last_left','last_right','last_intended_left','last_intended_right'].every(k =>
+              typeof motor[k] === 'number' && Math.abs(motor[k]) <= 1e-6) &&
+            data.ai?.drive_output_enabled === false) {
+          publishManualGuideFeedback(data);
+          renderAI(data.ai);
+          updateManualDriveStatus('Manual input released.', 'ready');
+          return;
+        }
+      } catch (err) { log('Virtual neutral release unconfirmed; requesting STOP.', err.payload || {}); }
+      finally { virtualNeutralReleasePending = false; }
+    }
     try {
       const data = await api('/api/control/stop', { method: 'POST', body: { reason, keep_ai_preview: true } });
+      publishManualGuideFeedback(data);
       renderAI(data.ai || lastAIStatus || {});
       updateManualDriveStatus(aiRunning ? 'Manual STOP sent. AI preview kept.' : 'Manual STOP sent.', 'ready');
       log('Full manual STOP sent from AI Mode.', data.motor || data || {});
@@ -1227,6 +1302,7 @@
   }
 
   function shortcutBlocked() {
+    if (document.body.dataset.v17AIOutputOpen === 'true') return true;
     if (els.aiWorkflowSettingsPopup && !els.aiWorkflowSettingsPopup.hidden) return true;
     const active = document.activeElement;
     if (!active || active === document.body || active === document.documentElement || active === els.aiCorrectionPad || active === els.aiManualDrivePad || active === els.aiAssistPad) return false;
@@ -1306,54 +1382,69 @@
 
   function updateV17AIControls(ai = lastAIStatus || {}) {
     if (document.body.dataset.pisdV17 !== 'ai') return;
-    const idle = ai.running !== true;
+    const unknown = readinessOffline || typeof ai.running !== 'boolean' || typeof ai.drive_output_enabled !== 'boolean';
+    const idle = !unknown && ai.running === false && ai.drive_output_enabled === false;
     const camera = lastReadinessStatus?.camera || {};
     const safety = lastReadinessStatus?.safety || {};
     const cameraReady = camera.running === true && Number(camera.frame_seq || 0) > 0 &&
       els.aiPreviewFrame?.dataset.previewMode === 'live' && !document.hidden;
     const readinessAllowsDrive = ai.model_ready === true && cameraReady &&
       safety.latched !== true && ai.camera_frame_fault_latched !== true && !readinessOffline;
-    const safeToStart = idle && readinessAllowsDrive;
+    const manualThrottleMode=ai.settings?.output_mode==="steering_manual_throttle";
+    const emulatorOnlyBlocked=manualThrottleMode && (lastReadinessStatus?.runtime_mode!=="emulator" || lastReadinessStatus?.hardware_requested!==false);
+    const manualBusy=lastReadinessStatus?.motor?.manual_lease_active===true||manualDriveDragging||manualDriveKeyboardThrottle!==0||manualDriveKeyboardSteering!==0;
+    const modeKnown=document.body.dataset.v17Unified!=="true"||window.PiSDV17DrivingModes?.isConfirmed()===true;
+    const safeToStart = idle && readinessAllowsDrive && !emulatorOnlyBlocked && !manualBusy && modeKnown;
     const authorized = driveConfirmationEnabled();
-    const canDrive = safeToStart;
-    const action = idle ? (authorized ? 'drive' : 'preview') : 'stop';
+    const canRequest = Boolean(window.PiSDV17DriveAuthority?.canRequest(lastReadinessStatus, readinessOffline));
+    const action = idle ? 'drive' : 'stop';
     const transitionState = document.body.dataset.pisdV17Transition;
     const transitionBlocksStart = action !== 'stop' && ['pending', 'failed', 'locked'].includes(transitionState);
-    const label = action === 'drive' ? 'Start AI drive' : action === 'preview' ? 'Start AI preview' : 'Stop AI';
+    const label = action === 'drive' ? 'Activate AI' : 'Deactivate AI';
     if (els.v17AIPrimaryAction) {
-      els.v17AIPrimaryAction.hidden = idle && !safeToStart;
-      els.v17AIPrimaryAction.disabled = (idle && !safeToStart) || transitionBlocksStart || Boolean(v17AIActionPending);
+      const panelOpen=document.body.dataset.v17AIOutputOpen==='true';
+      const blocked=idle&&(!safeToStart||(!authorized&&!canRequest)||virtualNeutralReleasePending||transitionBlocksStart);
+      els.v17AIPrimaryAction.hidden = false;
+      els.v17AIPrimaryAction.disabled = panelOpen||blocked||Boolean(v17AIActionPending);
       els.v17AIPrimaryAction.dataset.action = action;
-      const visibleLabel = v17AIActionPending ? (v17AIActionPending === 'stop' ? 'Stopping AI…' : 'Starting AI…') : label;
-      els.v17AIPrimaryAction.textContent = visibleLabel;
+      els.v17AIPrimaryAction.dataset.aiState = unknown?'unknown':idle?'inactive':ai.drive_output_enabled?'active':'preview';
+      const visibleLabel = v17AIActionPending ? (v17AIActionPending === 'stop' ? 'Deactivating…' : 'Activating…') : label;
+      document.getElementById('v17AIActivationLabel').textContent = visibleLabel;
       els.v17AIPrimaryAction.setAttribute('aria-label', visibleLabel);
       els.v17AIPrimaryAction.setAttribute('aria-busy', String(Boolean(v17AIActionPending)));
-      els.v17AIPrimaryAction.title = v17AIActionPending ? 'Waiting for the current AI action to be acknowledged.' : transitionBlocksStart
-        ? 'Start is blocked until the STOP transition is confirmed.' : action === 'preview'
-        ? 'Start AI preview only; motor output remains disabled.'
-        : action === 'drive'
-          ? 'Start AI driving with the explicitly confirmed motor authority.'
-          : 'Stop the current AI run; it will not restart automatically.';
+      const reason=unknown?'AI state unverified · Deactivate to confirm STOP':
+        !idle?(ai.drive_output_enabled?'AI driving active':'AI preview active'):
+        emulatorOnlyBlocked?'Manual throttle: emulator only':
+        manualBusy?'Release manual controls before activating':
+        !modeKnown?'Confirm driving mode before activating':
+        transitionBlocksStart?'Confirm STOP before activating':
+        ai.model_ready!==true?'Load a ready AI model':
+        !cameraReady?'Waiting for live camera':
+        safety.latched===true||ai.camera_frame_fault_latched===true?'Safety fault · rearm required':
+        !authorized&&!canRequest?'Driving authority unavailable':
+        virtualNeutralReleasePending?'Waiting for neutral acknowledgement':'AI inactive';
+      const indicator=document.getElementById('v17AIActivationStatus');
+      const statusText=v17AIActionPending?'Waiting for acknowledgement…':reason;
+      if(indicator.textContent!==statusText)indicator.textContent=statusText;
+      indicator.dataset.state=unknown?'unknown':idle?'inactive':ai.drive_output_enabled?'active':'preview';
+      els.v17AIPrimaryAction.title=reason;
     }
     // The shared action above dispatches through these original handlers.
     // Keep their nodes for controller compatibility, but do not present a
     // second set of Start/Stop controls in the V17 cockpit.
-    if (els.aiStartPreview) { els.aiStartPreview.hidden = true; els.aiStartPreview.disabled = !safeToStart; }
+    if (els.aiStartPreview) {
+      els.aiStartPreview.hidden = document.body.dataset.v17Unified==="true"||!(idle && readinessAllowsDrive);
+      els.aiStartPreview.disabled = !(idle && readinessAllowsDrive) || transitionBlocksStart || Boolean(v17AIActionPending);
+    }
     if (els.aiStartDrive) { els.aiStartDrive.hidden = true; els.aiStartDrive.disabled = !safeToStart || !authorized; }
     if (els.aiStop) els.aiStop.hidden = true;
     if (els.aiSafetyRearm) els.aiSafetyRearm.hidden = ai.camera_frame_fault_latched !== true;
     const consent = els.aiEnableMotor?.closest('.ai-shared-drive-controls');
-    // Keep explicit motor consent available during an active, unarmed AI
-    // preview so the operator can take manual control. AI drive, a safety
-    // latch, stale camera fault, or unavailable readiness never exposes the
-    // consent flow. The server authority fence still rejects the first
-    // takeover input while AI drive owns output.
-    const previewAllowsManualConsent = ai.running === true && ai.mode === 'preview' &&
-      ai.drive_output_enabled === false && readinessAllowsDrive;
-    if (consent) consent.hidden = !(canDrive || previewAllowsManualConsent);
+    if (consent) consent.hidden = true;
     if (els.aiManualDrivePad) {
-      els.aiManualDrivePad.classList.toggle('is-locked', !authorized);
-      els.aiManualDrivePad.setAttribute('aria-disabled', String(!authorized));
+      const available = (authorized || canRequest)&&manualDrivePanelActive();
+      els.aiManualDrivePad.classList.toggle('is-locked', !available);
+      els.aiManualDrivePad.setAttribute('aria-disabled', String(!available));
     }
   }
 
@@ -1460,10 +1551,13 @@
   }
 
   async function startAI(mode) {
-    const enableMotorOutput = driveConfirmationEnabled();
+    const enableMotorOutput = window.PiSDV17DriveAuthority && mode === 'preview' ? false : driveConfirmationEnabled();
     const safetyAck = enableMotorOutput;
     const authorityGeneration = window.PiSDV17Transition?.generation();
-    await saveConfig();
+    // V17 AI output is explicitly saved through the scoped settings transaction.
+    // Never replay stale hidden Classic limiter controls on Start.
+    if (document.body.dataset.pisdV17 !== 'ai') await saveConfig();
+    if (document.body.dataset.v17AIOutputOpen === 'true') return;
     if (window.PiSDV17Transition && authorityGeneration !== window.PiSDV17Transition.generation()) return;
     try {
       const data = await api('/api/ai/start', {
@@ -1477,6 +1571,7 @@
       renderAI(data.ai || {});
       log(mode === 'drive' ? 'AI drive started.' : 'AI preview started.', data.ai || {});
       startStatusLoop();
+      return data;
     } catch (err) {
       // Failed or revoked Start is not an idle/stopped acknowledgement.
       if (err.payload?.ai) renderAI(err.payload.ai);
@@ -1512,6 +1607,10 @@
   }
 
   async function predictOnce() {
+    const indicator = document.body.dataset.pisdV17 === 'ai' ? els.aiPredictOnce : null;
+    // Reflect the existing request, not an optimistic successful prediction.
+    if (indicator?.getAttribute('aria-busy') === 'true') return;
+    indicator?.setAttribute('aria-busy', 'true');
     try {
       const data = await api('/api/ai/predict-once', { method: 'POST', body: {} });
       renderAI(data.ai || {});
@@ -1519,6 +1618,8 @@
     } catch (err) {
       renderAI((err.payload || {}).ai || {});
       log(err.message, err.payload || {});
+    } finally {
+      indicator?.setAttribute('aria-busy', 'false');
     }
   }
 
@@ -1536,7 +1637,8 @@
     v17Capture?.begin('snapshot');
     try {
       await api('/api/camera/start', { method: 'POST', body: {} }).catch(() => null);
-      const data = await api('/api/recording/capture', { method: 'POST', body: { label: 'ai_mode_capture', command_source: 'ai_safe_command', ...(v17Capture ? {command_source:'v17_actual_command'} : {}) } });
+      const manualCapture=document.body.dataset.v17Unified==="true"&&lastAIStatus?.drive_output_enabled===false;
+      const data = await api('/api/recording/capture', { method: 'POST', body: { label: manualCapture?'manual_capture':'ai_mode_capture', command_source: 'ai_safe_command', ...(v17Capture ? {command_source:'v17_actual_command'} : {}) } });
       if (data.ok !== true) throw new Error('Recording acknowledgement missing.');
       if (v17Capture && !(data.record?.frame_id && data.record?.relative_file)) throw new Error('Capture file identity missing.');
       renderRecording(data.recording || {});
@@ -1548,6 +1650,7 @@
       }
       const frame = data.record?.frame_id;
       showRecordingNotice(typeof frame === 'string' && frame ? 'Snapshot saved: ' + frame : 'Snapshot saved.');
+      v17Capture?.snapshotSaved();
       log('AI snapshot saved. Live stream kept running when already active.', data.record || data.recording || {});
       await refreshAIRecordingFiles();
     } catch (err) {
@@ -1575,8 +1678,9 @@
         log('AI recording stopped.', data.stopped_session || data.recording || {});
       } else {
         await api('/api/camera/start', { method: 'POST', body: {} }).catch(() => null);
-        const fps = clamp(Number(els.aiUpdateHz?.value || 20), 0.2, 30, 20);
-        const data = await api('/api/recording/start', { method: 'POST', body: { label: 'ai_mode', fps, command_source: 'ai_safe_command', ...(v17Capture ? {command_source:'v17_actual_command'} : {}) } });
+        const manualCapture=document.body.dataset.v17Unified==="true"&&lastAIStatus?.drive_output_enabled===false;
+        const fps = manualCapture?clamp(Number(lastReadinessStatus?.settings?.manual_drive?.recording_fps),.2,30,6):clamp(Number(els.aiUpdateHz?.value || 20), 0.2, 30, 20);
+        const data = await api('/api/recording/start', { method: 'POST', body: { label: manualCapture?'manual_drive':'ai_mode', fps, command_source: 'ai_safe_command', ...(v17Capture ? {command_source:'v17_actual_command'} : {}) } });
         if (data.ok !== true) throw new Error('Recording acknowledgement missing.');
         renderRecording(data.recording || {});
         if (v17Capture && v17Capture.phase() !== 'active') throw new Error('Active recording session not confirmed.');
@@ -1599,6 +1703,9 @@
       // R43: this is read-only UI observation, NOT the AI prediction/control loop.
       // The existing tab-hide safety stop still runs independently.
       if (document.hidden || statusPollInFlight) return;
+      // The unified transaction and readiness observation also own status.
+      // Do not start competing reads while either is pending.
+      if (readinessPollBusy || unifiedModeBusy) return;
       statusPollInFlight = true;
       try {
         const data = await refreshStatus();
@@ -1609,7 +1716,7 @@
       } finally {
         statusPollInFlight = false;
       }
-    }, 250);
+    }, unified ? 100 : 250);
   }
 
   function refreshAIRecordingFiles() {
@@ -1726,11 +1833,12 @@
     }
     if (els.aiManualDrivePad) {
       els.aiManualDrivePad.addEventListener('pointerdown', (event) => {
-        if (!manualDrivePanelActive()) return;
+        if (!manualDrivePanelActive() || virtualNeutralReleasePending) return;
         if (document.body.dataset.pisdV17 === 'ai' && !fullManualOutputEnabled()) {
           event.preventDefault();
           setManualDriveKnob(0, 0);
-          updateManualDriveStatus('Joystick locked. Confirm motor output before using fresh input.', 'locked');
+          updateManualDriveStatus('Requesting authority; use fresh input after acknowledgement.', 'locked');
+          void window.PiSDV17DriveAuthority?.request(event,lastReadinessStatus,readinessOffline);
           return;
         }
         event.preventDefault();
@@ -1748,7 +1856,7 @@
       const manualRelease = (event) => {
         if (!manualDriveDragging) return;
         try { els.aiManualDrivePad.releasePointerCapture(event.pointerId); } catch (_err) {}
-        stopFullManualDrive('ai-manual-drag-release');
+        stopFullManualDrive('ai-manual-drag-release', event.type === 'pointerup');
       };
       els.aiManualDrivePad.addEventListener('pointerup', manualRelease);
       els.aiManualDrivePad.addEventListener('pointercancel', manualRelease);
@@ -1794,6 +1902,7 @@
         closeWorkflowSettingsPopup();
         return;
       }
+      if (document.body.dataset.v17ManualThrottleSelected==="true" && ["ArrowUp","ArrowDown","ArrowLeft","ArrowRight"].includes(key)) return;
       if (shortcutBlocked()) return;
       const shortcut = String(key || '').toLowerCase();
       const isRecordOrSnapshot = shortcut === 'r' || shortcut === 's';
@@ -1811,7 +1920,12 @@
         if (!event.repeat) saveAISnapshot();
         return;
       }
-      if (window.PiSDV17Transition && isPanelDriveKey && key !== ' ' && (!driveConfirmationEnabled() || event.repeat)) return;
+      if (virtualNeutralReleasePending && isPanelDriveKey && key !== ' ') return;
+      if (window.PiSDV17Transition && isPanelDriveKey && key !== ' ' && (!driveConfirmationEnabled() || event.repeat)) {
+        if (!driveConfirmationEnabled() && !event.repeat && isManualDriveKey)
+          void window.PiSDV17DriveAuthority?.request(event,lastReadinessStatus,readinessOffline);
+        return;
+      }
       if (aiAssistPanelActive()) {
         if (key === ' ') {
           if (!event.repeat) window.PiSDGlobalSpaceStop?.sendSpaceStop?.();
@@ -1929,32 +2043,51 @@
     els.aiUploadModel?.addEventListener('click', uploadModel);
     els.aiDeleteModel?.addEventListener('click', deleteSelectedModel);
     els.aiSaveConfig?.addEventListener('click', saveConfig);
-    els.aiStartPreview?.addEventListener('click', () => startAI('preview'));
-    els.aiStartDrive?.addEventListener('click', () => startAI('drive'));
-    els.aiStop?.addEventListener('click', stopAI);
-    els.v17AIPrimaryAction?.addEventListener('click', async () => {
+    els.aiStartPreview?.addEventListener('click', async () => {
+      if (!window.PiSDV17DriveAuthority) { await startAI('preview'); return; }
       updateV17AIControls(lastAIStatus);
+      if (els.aiStartPreview.hidden || els.aiStartPreview.disabled || v17AIActionPending) return;
+      v17AIActionPending = 'start';
+      updateV17AIControls(lastAIStatus);
+      try { await startAI('preview'); }
+      finally { v17AIActionPending = null; updateV17AIControls(lastAIStatus); }
+    });
+    els.aiStartDrive?.addEventListener('click', () => {if(!unified)void startAI('drive');});
+    els.aiStop?.addEventListener('click', stopAI);
+    els.v17AIPrimaryAction?.addEventListener('click', async (event) => {
+      const observed=()=>lastReadinessStatus?.ai_mode||lastReadinessStatus?.ai||lastAIStatus;
+      updateV17AIControls(observed());
       if (els.v17AIPrimaryAction.hidden || els.v17AIPrimaryAction.disabled || v17AIActionPending) return;
       const action = els.v17AIPrimaryAction.dataset.action;
-      if (action === 'stop' && lastAIStatus?.running === true) {
+      if (action === 'stop') {
         v17AIActionPending = 'stop';
-        updateV17AIControls(lastAIStatus);
-        try { await stopAI(); }
-        finally { v17AIActionPending = null; updateV17AIControls(lastAIStatus); }
-      } else if (action === 'drive' && driveConfirmationEnabled()) {
+        updateV17AIControls(observed());
+        try {
+          // Existing fence drains outstanding motion and checks neutral and
+          // idle AI together. Never infer deactivation from a click alone.
+          const ok=await window.PiSDV17Transition.pause();
+          if(!ok){renderOperatingReadiness(lastReadinessStatus,true);return;}
+          await refreshStatus();
+        }
+        finally { v17AIActionPending = null; updateV17AIControls(observed()); }
+      } else if (action === 'drive' && event.isTrusted) {
         v17AIActionPending = 'start';
+        document.body.dataset.v17AIActivationPending="true";
+        window.PiSDV17ManualPrediction?.stop();
         updateV17AIControls(lastAIStatus);
-        try { await startAI('drive'); }
-        finally { v17AIActionPending = null; updateV17AIControls(lastAIStatus); }
-      } else if (action === 'preview' && !driveConfirmationEnabled()) {
-        v17AIActionPending = 'start';
-        updateV17AIControls(lastAIStatus);
-        try { await startAI('preview'); }
-        finally { v17AIActionPending = null; updateV17AIControls(lastAIStatus); }
+        try {
+          if (!driveConfirmationEnabled() &&
+              !await window.PiSDV17DriveAuthority?.request(event,lastReadinessStatus,readinessOffline)) return;
+          if (!driveConfirmationEnabled() || document.hidden) return;
+          await startAI('drive');
+        } finally { v17AIActionPending = null; delete document.body.dataset.v17AIActivationPending; await refreshStatus(); updateV17AIControls(observed()); }
       }
     });
     els.aiSafetyRearm?.addEventListener('click', rearmCameraFault);
-    els.aiStopAll?.addEventListener('click', async () => { await stopAI(); await api('/api/control/stop', { method: 'POST', body: {} }).catch(() => null); });
+    els.aiStopAll?.addEventListener('click', async () => {
+      if(unified){++unifiedModeEpoch;++unifiedStopEpoch;await window.PiSDV17Transition.spaceStop();await refreshStatus();return;}
+      await stopAI();await api('/api/control/stop', { method: 'POST', body: {} }).catch(() => null);
+    });
     els.aiRefreshStatus?.addEventListener('click', refreshStatus);
     els.aiRefreshErrors?.addEventListener('click', refreshLastErrors);
     els.aiSaveSnapshot?.addEventListener('click', saveAISnapshot);
@@ -2054,9 +2187,112 @@
     });
   }
 
+  // One controller owns the unified mode transaction. The same trusted
+  // click authorizes the selected mode, but never bypasses neutral, CAS,
+  // readiness, authority or STOP cancellation.
+  if(unified){
+    const cancel=()=>{++unifiedModeEpoch;};
+    window.addEventListener("pisd:space-stop",()=>{cancel();++unifiedStopEpoch;});
+    for(const name of ["pagehide","blur"])window.addEventListener(name,cancel);
+    document.addEventListener("visibilitychange",()=>{if(document.hidden)cancel();});
+    window.PiSDV17UnifiedDrive={
+      async toggle(event,requested,notify){
+        if(!event?.isTrusted||unifiedModeBusy||document.hidden||!unifiedModeNames.has(requested)||document.body.dataset.v17AIOutputOpen==="true")return;
+        // A mode selection is not an acknowledgement of a failed STOP.
+        // Require a separate successful emergency STOP before activation.
+        if(["locked","pending","failed"].includes(document.body.dataset.pisdV17Transition)){
+          notify("STOP not confirmed; retry STOP before driving.","error");return;
+        }
+        const transition=window.PiSDV17Transition,stage=document.getElementById("v17CameraStage"),open=document.getElementById("v17AIOutputOpen");
+        if(!transition)return;
+        const stamp=++unifiedModeEpoch,stopStamp=unifiedStopEpoch;
+        const check=()=>{if(stamp!==unifiedModeEpoch||document.hidden)throw Error("Cancelled by STOP or focus loss");};
+        const neutral=data=>window.PiSDV17TransitionFactory.neutralAck(data);
+        const configRequest=async(path,body)=>{
+          const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);
+          try{
+            const response=await fetch(path,{method:body===undefined?"GET":"POST",cache:"no-store",signal:controller.signal,headers:body===undefined?{}:{"Content-Type":"application/json","X-PiSD-Settings-Transaction":"1"},body:body===undefined?undefined:JSON.stringify(body)});
+            const data=await response.json();
+            if(!response.ok||data.ok!==true)throw Error(data.message||"Settings request failed");
+            return data;
+          }finally{clearTimeout(timer);}
+        };
+        unifiedModeBusy=true;
+        v17AIActionPending="start";
+        document.body.dataset.v17AIActivationPending="true";
+        document.body.dataset.v17AIOutputOpen="true";
+        stage.inert=true;open.disabled=true;
+        window.PiSDV17ManualPrediction?.stop();
+        let attemptedStart=false,stopped=false;
+        try{
+          // Get a fresh observed state rather than trusting a stale icon.
+          const current=await refreshStatus(true);check();
+          if(!current||typeof current.ai?.running!=="boolean"||typeof current.ai?.drive_output_enabled!=="boolean")throw Error("AI state unverified; use STOP");
+          const turnOff=current.ai.drive_output_enabled===true&&current.ai.settings?.output_mode===requested;
+          if(!turnOff&&requested==="steering_manual_throttle"&&
+             (current.runtime_mode!=="emulator"||current.hardware_requested!==false||current.motor?.adapter!=="emulator"||current.motor?.hardware_enabled!==false||current.motor?.hardware_requested!==false))throw Error("Manual throttle is emulator-only");
+          notify("Confirming STOP…");
+          if(!await transition.pause())throw Error("STOP not confirmed");
+          check();stopped=true;
+          const generation=transition.generation();
+          const stillNeutral=()=>{check();if(transition.generation()!==generation)throw Error("Authority changed; fresh selection required");};
+          let fresh=await refreshStatus(true);stillNeutral();
+          if(!neutral(fresh))throw Error("Neutral readback unavailable");
+          if(turnOff){notify("AI inactive","good");return;}
+          if(fresh.settings?.ai_mode?.output_mode!==requested||fresh.ai?.settings?.output_mode!==requested){
+            const before=await configRequest("/api/settings?layout=v17");stillNeutral();
+            if(!before.settings?.ai_mode)throw Error("Settings readback missing");
+            notify("Saving driving mode…");
+            const result=await configRequest("/api/settings/apply",{expected:before.settings,changes:{"ai_mode.output_mode":requested}});stillNeutral();
+            const verified=await configRequest("/api/settings?layout=v17");stillNeutral();
+            if(JSON.stringify(result.settings)!==JSON.stringify(verified.settings)||verified.settings.ai_mode?.output_mode!==requested)throw Error("Mode save not confirmed");
+          }
+          fresh=await refreshStatus(true);stillNeutral();
+          if(!neutral(fresh)||fresh.ai?.settings?.output_mode!==requested||fresh.settings?.ai_mode?.output_mode!==requested||
+             fresh.ai.model_ready!==true||fresh.camera?.running!==true||!(Number(fresh.camera.frame_seq)>0)||
+             fresh.safety?.latched!==false||fresh.ai.camera_frame_fault_latched===true||
+             els.aiPreviewFrame?.dataset.previewMode!=="live")throw Error("Mode or driving readiness not confirmed");
+          // Only this transaction may proceed to a fresh authority claim.
+          // Keep the manual input and settings interactions blocked.
+          delete document.body.dataset.v17AIOutputOpen;
+          notify("Requesting driving authority…");
+          if(!await window.PiSDV17DriveAuthority?.request(event,lastReadinessStatus,readinessOffline))throw Error("Driving authority not granted");
+          check();
+          if(!driveConfirmationEnabled())throw Error("Driving authority lost");
+          notify("Starting AI…");attemptedStart=true;
+          const started=await startAI("drive");check();
+          if(started?.ai?.running!==true||started.ai.drive_output_enabled!==true||started.ai.settings?.output_mode!==requested)throw Error("AI start not confirmed");
+          const verified=await refreshStatus(true);check();
+          if(verified?.ai?.running!==true||verified.ai.drive_output_enabled!==true||verified.ai.settings?.output_mode!==requested)throw Error("AI driving readback not confirmed");
+          notify("AI driving active","good");
+        }catch(error){
+          // A failed start or interrupted authority claim must not leave
+          // a running drive behind. Never automatically retry activation.
+          // Emergency STOP already owns neutralization and the pending
+          // motion drain. Never issue a second automatic STOP that could
+          // replace its unconfirmed result with a misleading confirmation.
+          // Other failures still get the existing independent cleanup.
+          if((attemptedStart||stopped)&&stopStamp===unifiedStopEpoch){
+            try{await transition.spaceStop();}catch(_){}
+          }
+          notify(String(error?.message||error),"error");
+        }finally{
+          ++unifiedModeEpoch;
+          // Publish a new observation while manual input is still blocked.
+          await refreshStatus(true);
+          unifiedModeBusy=false;v17AIActionPending=null;
+          delete document.body.dataset.v17AIActivationPending;
+          delete document.body.dataset.v17AIOutputOpen;
+          stage.inert=false;open.disabled=false;
+          renderOperatingReadiness(lastReadinessStatus,readinessOffline);
+        }
+      }
+    };
+  }
+
   enforceFullScaleThrottleRanges();
   setPreview('idle', '');
-  setOverlayEnabled(true);
+  setOverlayEnabled(unified?initial.settings?.manual_drive?.overlay?.enabled!==false:true);
   updateOverlayMotorSettings(initial.motor || {});
   renderGlobalSettings(initial.settings || {}, { force: true });
   renderCameraWorkflowSettings(initial.camera || (initial.settings || {}).camera || {}, { force: true });
@@ -2075,7 +2311,10 @@
   }
   renderOperatingReadiness(initial, false);
   if (correctionDestination) els.aiCorrectionTab?.focus();
-  window.setInterval(pollOperatingReadiness, 1400);
+  // One timer per document. Local scheduling does not send extra HTTP
+  // requests; a change of activity can shorten the next due interval.
+  if(unified)window.setInterval(tickUnifiedReadiness,100);
+  else window.setInterval(pollOperatingReadiness,1400);
   refreshModels().then(() => refreshStatus()).then(() => refreshAIRecordingFiles()).then(() => refreshLastErrors());
   pollOperatingReadiness();
 })();

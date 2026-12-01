@@ -36,6 +36,7 @@ test("preserve safety stop, streaming, AI ownership and version",()=>{
  assert.match(ai,/stopFullManualDrive\('ai-manual-hidden'\)/);
  assert.match(ai,/stopAssistDrive\('ai-assist-hidden'\)/);
  assert.match(ai,/if \(document\.hidden \|\| statusPollInFlight\) return/);
+ assert.match(ai,/if \(readinessPollBusy \|\| unifiedModeBusy\) return/);
  const m=version.match(/__version__\s*=\s*"(0\.11|1\.0)\.(\d+)"/);assert.ok(m&&(m[1]==='1.0'||Number(m[2])>=19));
 });
 

@@ -12,7 +12,7 @@
 <script src="{{ static_asset('js/panel_presentation_global.js') }}" defer></script>
 </head>
 <body class="settings-page v17-settings-page">
-<header class="st-topbar"><div><h1>Settings</h1><p>Driving stays paused until explicitly authorized again.</p></div>
+<header class="st-topbar"><div class="v17-settings-heading"><h1 id="v17SettingsTitle">Settings</h1><span id="v17SettingsSafetyStatus" class="v17-paused-note" role="status" title="Driving stays paused until explicitly authorized again.">Driving paused</span></div>
 <nav class="st-actions" aria-label="Settings navigation"><a id="v17SettingsBack" class="pisd-front-link" href="{{ url_for('v17_drive',mode=return_mode) }}">Back to drive</a><button id="v17SettingsStop" class="st-button st-danger" type="button">STOP</button></nav></header>
 {% set choice_labels = {
   'steering_and_throttle':'Steering + throttle', 'steering_only':'Steering only',
@@ -23,120 +23,180 @@
   'rgb':'RGB', 'bgr':'BGR', 'auto':'Automatic', 'request':'Request', 'array':'Array'
 } %}
 <main class="v17-settings-main">
-  <nav class="v17-settings-categories" aria-label="Settings categories">
-    {% for category in settings_fields %}<button type="button" data-category="{{ category }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ category }}</button>{% endfor %}
-  </nav>
+  <div class="v17-settings-rail">
+    <nav id="v17SettingsSidebar" class="v17-settings-categories" aria-label="Settings categories" data-expanded="false">
+      <button id="v17SidebarToggle" type="button" aria-label="Expand settings menu" aria-expanded="false" aria-controls="v17SidebarItems" title="Expand settings menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M4 12h16M4 19h16"/></svg><span class="v17-sidebar-label">Settings</span></button>
+      <div id="v17SidebarItems">
+      {% for category in settings_fields %}
+      <button type="button" data-category="{{ category }}" aria-label="{{ category }}" title="{{ category }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+        {% if category == 'AI Model' %}<path d="M10 3H7L4 6v3l-2 2v4l3 3v2l4 2 3-3 3 3 4-2v-2l3-3v-4l-2-2V6l-3-3h-3l-2 2zM12 5v14M7 3v6l2 2v4m8-12v6l-2 2v4M2 12h3m17 0h-3"/><circle cx="6" cy="12" r="1"/><circle cx="18" cy="12" r="1"/><circle cx="9" cy="16" r="1"/><circle cx="15" cy="16" r="1"/>
+        {% elif category == 'Camera' %}<path d="M3 6h5l2-3h4l2 3h5v15H3z"/><circle cx="12" cy="13" r="4"/>
+        {% elif category == 'Overlays' %}<path d="M4 20 9 4m11 16L15 4M12 4v4m0 4v4m0 4v1"/>
+        {% elif category == 'Driving' %}<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="m4 8 5 3m11-3-5 3m-3 4v6"/>
+        {% elif category == 'Recording' %}<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="currentColor"/>
+        {% elif category == 'Saved Data' %}<path d="M3 6h7l2 2h9v12H3z"/>
+        {% elif category == 'Diagnostics' %}<path d="M3 12h4l3-7 4 14 3-7h4"/>
+        {% else %}<circle cx="12" cy="12" r="8"/><path d="M12 8v8M8 12h8"/>{% endif %}
+        </svg><span class="v17-sidebar-label">{{ category }}</span><span class="v17-category-dirty" aria-hidden="true" hidden></span>
+      </button>
+      {% endfor %}
+      </div>
+    </nav>
+  </div>
   <div class="v17-settings-content">
-    <div class="v17-settings-toolbar">
-      <button id="v17Apply" type="button" disabled>Apply changes</button>
-      <button id="v17Discard" type="button" disabled>Discard draft</button>
-      <button id="v17Reset" type="button" disabled>Reset category draft</button>
-      <button id="v17Reload" type="button">Reload saved</button>
-      <span id="v17DraftCount"></span>
+    <div id="v17SaveHome">
+      <div id="v17SettingsToolbar" class="v17-settings-toolbar">
+        <span id="v17DraftCount"></span>
+        <button id="v17Discard" type="button" disabled title="Discard changes in this category">Discard</button>
+        <button id="v17Reset" type="button" disabled title="Draft defaults for this category; save to persist">Reset defaults</button>
+        <button id="v17Reload" type="button" title="Reload all saved settings; discards drafts after confirmation">Reload</button>
+        <button id="v17Apply" type="button" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path class="v17-save-glyph" d="M5 3h12l4 4v14H3V3h2zm2 0v6h10V3M7 21v-8h10v8"/><path class="v17-check-glyph" d="m5 12 4 4L19 6"/></svg><span>Save settings</span></button>
+        <p id="v17SettingsStatus" role="status" aria-live="polite">Loading settings.</p>
+      </div>
     </div>
-    <p id="v17SettingsStatus" role="status" aria-live="polite">Loading confirmed settings.</p>
     {% for category, fields in settings_fields.items() %}
     <section data-settings-category="{{ category }}" class="st-card" {% if not loop.first %}hidden{% endif %}>
-      <h2>{{ category }}</h2>
+      {% if category != 'Overlays' %}<h2 class="v17-settings-sr-only">{{ category }}</h2>{% endif %}
       {% if category == 'Overlays' %}
-      <p id="v17CalNote" class="v17-calibration-note">Visual-only legacy guide. Manual values are editable; AI uses its existing fixed profile. Synthetic test inputs never command the vehicle.</p>
+      <div class="v17-overlay-heading"><span id="v17CalNote" class="v17-calibration-note" title="Flat-ground illustration, not measured geometry or collision avoidance.">Physical V1 · Experimental</span><span class="v17-calibration-runtime-note">Unified emulator driving uses this saved calibration. Physical driving retains the existing guide until qualification.</span></div>
       <div class="v17-calibration-layout" id="v17Calibration">
         <div class="v17-calibration-preview">
+          <div class="v17-preview-panel">
+          <div class="v17-panel-heading"><h3>Live preview</h3><span id="v17CalCameraStatus" role="status" data-tone="neutral">Preview idle</span></div>
           <div class="v17-calibration-actions" role="group" aria-label="Calibration preview">
-            <button id="v17CalLive" type="button">Start live preview</button>
-            <button id="v17CalFreeze" type="button" disabled>Close preview</button>
-            <label>Engine <select id="v17CalEngine" data-field="manual_drive.physical_overlay.engine" data-kind="choice"><option value='"legacy"'>Legacy</option><option value='"physical_v1"'>Experimental physical V1</option></select></label>
-            <label>View <select id="v17CalView"><option value="manual">Manual</option><option value="ai">AI (fixed)</option><option value="both">Both</option></select></label>
-            <label><input id="v17CalShow" type="checkbox" checked> Show preview guides</label>
+            <button id="v17CalLive" type="button" title="Open camera preview after confirming neutral output">Open preview</button>
+            <button id="v17CalFreeze" type="button" title="Close preview without stopping the shared camera or recording" disabled hidden>Close preview</button>
+            <label class="v17-toggle" title="Show the draft corridor now. Save settings to persist manual driving guide visibility."><input id="v17CalShow" type="checkbox" data-field="manual_drive.overlay.enabled" data-kind="bool" disabled> Show guide</label>
+            <label class="v17-perspective-grid-toggle v17-toggle" title="Projected flat-ground reference grid; 0.5 metre spacing. Amber cross marks the calculated forward vanishing point."><input id="v17CalGrid" type="checkbox" checked> Perspective grid</label>
           </div>
-          <p id="v17PhysicalProjectionNotice" role="status" hidden></p>
           <div class="v17-calibration-frame" id="v17CalFrame">
-            <div id="v17CalIdle" class="v17-calibration-idle">Camera preview idle</div>
+            <div id="v17CalIdle" class="v17-calibration-idle" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h5l2-3h4l2 3h5v15H3z"/><circle cx="12" cy="13" r="4"/></svg></div>
             <img id="v17CalImage" alt="Live camera calibration preview" hidden>
-            <svg id="v17CalGuide" viewBox="0 0 100 100" preserveAspectRatio="none" aria-label="Legacy road guide over the camera" role="img">
-              {% for profile in ['manual','ai'] %}
-              <g data-cal-profile="{{ profile }}">
-                <path data-part="surfacePath"/><path data-part="leftPath"/><path data-part="rightPath"/><path data-part="centerPath"/>
-                <circle data-point="start" r="0.7"/><circle data-point="end" r="1"/>
-              </g>
-              {% endfor %}
+            <svg id="v17CalGuide" viewBox="0 0 100 100" preserveAspectRatio="none" aria-label="Experimental physical road guide over the camera" role="img">
+              <g id="v17PerspectiveGrid" class="v17-perspective-grid" hidden aria-hidden="true"><path data-grid="depth"/><path data-grid="cross"/><path data-grid="horizon"/><path data-grid="vanishing"/></g>
               <g id="v17PhysicalGuide" hidden><path data-physical="surface"/><path data-physical="left"/><path data-physical="right"/><path data-physical="center"/></g>
             </svg>
           </div>
-          <p id="v17CalCameraStatus" role="status">Preview idle. Start explicitly; closing the preview does not stop the shared camera or recording.</p>
-          <div class="v17-calibration-tests">
-            <label>Synthetic steering <input id="v17CalSteering" type="range" min="-1" max="1" step="0.05" value="0"><output id="v17CalSteeringOut">0</output></label>
-            <label>Synthetic throttle <input id="v17CalThrottle" type="range" min="-1" max="1" step="0.05" value="0.4"><output id="v17CalThrottleOut">0.4</output></label>
-            <button id="v17CalZero" type="button">Zero test inputs</button>
+          <div class="v17-preview-meta"><p id="v17PhysicalProjectionNotice" role="status" hidden></p><span id="v17CalGeometryStatus" title="Estimated logical wheel speeds, not measured.">Waiting for settings</span></div>
+          <div id="v17GridLegend" class="v17-grid-legend" hidden><span><i data-swatch="grid"></i>Grid</span><span><i data-swatch="horizon"></i>Horizon / vanishing point</span><span id="v17CorridorLegend"><i data-swatch="corridor"></i>Corridor</span></div>
           </div>
-          <p id="v17CalGeometryStatus" role="status">Waiting for saved settings.</p>
-          <p class="v17-calibration-legend"><span>Manual draft</span><span>AI fixed</span></p>
+          <div class="v17-simulation-panel">
+            <div class="v17-panel-heading"><h3 title="Local simulated inputs only; never commands the vehicle">Simulation inputs</h3><button id="v17CalZero" type="button" title="Set both simulated commands to zero">Reset inputs</button></div>
+            <div class="v17-calibration-tests">
+              <label><span>Steering</span><input id="v17CalSteering" type="range" min="-1" max="1" step="0.05" value="0"><output id="v17CalSteeringOut">0.00</output></label>
+              <label><span>Throttle</span><input id="v17CalThrottle" type="range" min="-1" max="1" step="0.05" value="0"><output id="v17CalThrottleOut">0.00</output></label>
+            </div>
+          </div>
         </div>
         <div class="v17-calibration-side">
           <div class="v17-calibration-diagram">
-            <h3 id="v17CalDiagramTitle">Image geometry</h3>
+            <h3 id="v17CalDiagramTitle" class="v17-settings-sr-only">Side geometry</h3>
             <div id="v17PhysicalTabs" role="group" aria-label="Physical technical diagrams" hidden>
               <button type="button" data-physical-tab="side" aria-pressed="true">Side</button>
               <button type="button" data-physical-tab="top" aria-pressed="false">Top</button>
               <button type="button" data-physical-tab="image" aria-pressed="false">Image</button>
             </div>
-            <svg id="v17PhysicalDiagram" viewBox="0 0 100 100" role="img" aria-label="Experimental physical geometry diagram" hidden></svg>
-            <svg id="v17CalDiagram" viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="Projected legacy path geometry">
-              <rect x="0.5" y="0.5" width="99" height="99" class="v17-calibration-outline"/>
-              {% for profile in ['manual','ai'] %}
-              <g data-cal-profile="{{ profile }}">
-                <path data-part="surfacePath"/><path data-part="leftPath"/><path data-part="rightPath"/><path data-part="centerPath"/>
-                <circle data-point="start" r="0.7"/><circle data-point="end" r="1"/>
-              </g>
-              {% endfor %}
-              <line id="v17CalHighlight" x1="0" x2="100" y1="50" y2="50" hidden/>
-            </svg>
-            <p id="v17CalFocus">Focus a calibration control to inspect its image-space effect.</p>
+            <svg id="v17PhysicalDiagram" viewBox="0 0 320 144" role="img" aria-label="Experimental physical geometry diagram" aria-describedby="v17DiagramMetrics v17CalFocus" hidden></svg>
+            <div id="v17DiagramMetrics" class="v17-diagram-metrics" aria-label="Diagram measurements"></div>
+
+            <p id="v17CalFocus" class="v17-parameter-help">Select a parameter to inspect its effect.</p>
           </div>
-          <div class="v17-calibration-controls" tabindex="0" role="region" aria-label="Legacy calibration controls">
-      {% endif %}
-      <div class="st-form-grid">
-      {% for path,label,kind,args in fields %}
-        {% if path != 'manual_drive.physical_overlay.engine' %}
-        <label {% if path.startswith('manual_drive.physical_overlay.') %}data-cal-engine="physical_v1" hidden{% elif path.startswith('manual_drive.overlay.') and path != 'manual_drive.overlay.enabled' %}data-cal-engine="legacy"{% endif %}>{{ label }}
-        {% if kind == 'choice' %}<select data-field="{{ path }}" data-kind="{{ kind }}">{% for choice in args %}<option value='{{ choice|tojson }}'>{{ choice_labels.get(choice, choice) }}</option>{% endfor %}</select>
-        {% elif kind == 'bool' %}<input type="checkbox" data-field="{{ path }}" data-kind="{{ kind }}">
-        {% elif kind == 'crop' %}<input type="text" data-field="{{ path }}" data-kind="{{ kind }}" placeholder="null or [0,0,640,480]" required>
-        {% elif kind == 'finite' %}<input type="number" data-field="{{ path }}" data-kind="{{ kind }}" step="any" required>
-        <input type="range" data-cal-slider="{{ path }}" aria-label="{{ label }} slider" min="{{ args[0] }}" max="{{ args[1] }}" step="{{ args[2] }}">
-        {% else %}<input type="number" data-field="{{ path }}" data-kind="{{ kind }}" min="{{ args[0] }}" max="{{ args[1] }}" step="any" required>
-        {% if path.startswith('manual_drive.physical_overlay.') %}<input type="range" data-physical-slider="{{ path }}" aria-label="{{ label }} slider" min="{{ args[0] }}" max="{{ args[1] }}" step="0.01">{% endif %}
-        {% endif %}</label>
-        {% endif %}
-      {% endfor %}
-      </div>
-      {% if category == 'AI Model' %}
-        <div class="v17-service-actions"><label>Model<select id="v17ModelSelect"></select></label><button id="v17Models" type="button">Refresh models</button><button id="v17LoadModel" type="button">Load model</button><button id="v17Predict" type="button">Predict once</button><button id="v17DeleteModel" type="button">Delete model</button>
-        <label>Model file<input id="v17ModelFile" type="file" accept=".keras,.tflite,.h5"></label><label>Manifest (optional)<input id="v17ManifestFile" type="file" accept=".json"></label><button id="v17UploadModel" type="button">Upload model</button></div>
-      {% elif category == 'Camera' %}
-        <div class="v17-service-actions"><button id="v17CameraCapabilities" type="button">Capabilities</button><button id="v17CameraStart" type="button">Start camera</button><button id="v17CameraStop" type="button">Stop camera</button></div>
-        <p>Camera settings are staged until Apply. Applying camera settings during active recording is blocked. Hardware support remains dependent on camera capabilities.</p>
-        <a href="{{ url_for('v17_drive',mode='ai') }}#aiWorkflowSettingsOpen">Existing camera workflow</a>
-      {% elif category == 'Overlays' %}
-          <p data-cal-engine="legacy">Sliders cover common values only. Numeric inputs preserve uncapped finite legacy values. Apply, Reset and Discard use the settings toolbar.</p>
-          <p data-cal-engine="physical_v1" hidden>Experimental V1 only. Distances use metres, angles use degrees, speed uses metres per second, time uses seconds; optical Y and opacity use fractions. Defaults are illustrations, not measurements. No collision or motor authority. The driving renderer remains legacy pending separate physical approval.</p>
+          <div class="v17-calibration-controls" tabindex="0" role="region" aria-label="Physical V1 calibration controls">
+            <div class="v17-panel-heading"><h3>Calibration</h3><span id="v17ParamDirtyCount" class="v17-parameter-help"></span></div>
+            {% for group, keys in [('Camera',['camera_height','pitch','horizontal_fov','forward_offset']),('Vehicle',['wheel_track','corridor_width']),('Prediction',['maximum_speed','lookahead','opacity']),('Advanced calibration',['optical_y','turn_correction'])] %}
+            <details class="v17-parameter-group" {% if group != 'Advanced calibration' %}open{% else %}data-advanced="true"{% endif %}>
+              <summary>{{ group }}</summary>
+              <div class="v17-parameter-rows">
+                {% for path,label,kind,args in fields %}
+                  {% if path.startswith('manual_drive.physical_overlay.') and path.split('.')[-1] in keys %}
+                  {% set key=path.split('.')[-1] %}
+                  {% set display_label={'pitch':'Pitch','maximum_speed':'Estimated max. speed'}.get(key,label) %}
+                  <div class="v17-parameter-row" data-cal-engine="physical_v1">
+                    <label for="v17Param_{{ key }}">{{ display_label }}</label>
+                    <input type="range" data-physical-slider="{{ path }}" aria-label="{{ display_label }} slider" min="{{ args[0] }}" max="{{ args[1] }}" step="{{ 0.1 if key in ['pitch','horizontal_fov'] else 0.01 }}">
+                    <input id="v17Param_{{ key }}" type="number" data-field="{{ path }}" data-kind="{{ kind }}" min="{{ args[0] }}" max="{{ args[1] }}" step="any" required>
+                  </div>
+                  {% endif %}
+                {% endfor %}
+              </div>
+            </details>
+            {% endfor %}
           </div>
+          <div class="v17-overlay-save" id="v17OverlaySaveHome"></div>
         </div>
       </div>
+      {% else %}
+      {% set groups = {
+        'AI Model':[('Inference',['ai_mode.update_hz'],false)],
+        'Camera':[
+          ('Capture and preview',['camera.width','camera.height','camera.fps','camera.live_preview_fps','camera.preview_quality','manual_drive.preview_mode'],false),
+          ('Exposure',['camera.auto_exposure','camera.exposure_us','camera.analogue_gain','camera.exposure_compensation','camera.ae_metering_mode','camera.ae_exposure_mode','camera.ae_constraint_mode'],false),
+          ('Colour and image',['camera.auto_white_balance','camera.awb_mode','camera.colour_gains_red','camera.colour_gains_blue','camera.awb_settle_seconds','camera.brightness','camera.contrast','camera.saturation','camera.sharpness'],false),
+          ('Advanced capture',['camera.capture_source','camera.array_color_order','camera.format','camera.buffer_count','camera.queue','camera.hflip','camera.vflip','camera.noise_reduction_mode','camera.scaler_crop'],true)],
+        'Driving':[
+          ('Manual drive',['manual_drive.speed','manual_drive.max_speed_limit','manual_drive.drag_send_interval_ms'],false),
+          
+          ('Advanced correction',['ai_mode.manual_mix_percent','ai_mode.manual_correction_timeout_s','ai_mode.manual_correction_enabled'],true),
+          ('Steering and motor calibration',['motor.steering_mode','motor.min_inside_speed','motor.allow_pivot_turn','motor.steer_mix','motor.left_direction','motor.right_direction','motor.steering_direction','motor.left_max_speed','motor.right_max_speed','motor.left_bias','motor.right_bias'],true)],
+        'Recording':[('Capture rate',['manual_drive.recording_fps'],false)],
+        'Diagnostics':[
+          ('Appearance',['panel_presentation.theme','panel_presentation.density','panel_presentation.fontScale','panel_presentation.panelGap','panel_presentation.panelRadius','panel_presentation.borderStrength','panel_presentation.panelPadding','panel_presentation.buttonScale','panel_presentation.shadowStrength','panel_presentation.cardAccent'],true),
+          ('Layout and presentation',['panel_presentation.layoutMode','panel_presentation.layoutSystem','panel_presentation.semanticLayoutLock','panel_presentation.previewPriority','panel_presentation.topbarMode','panel_presentation.panelHeaderMode','panel_presentation.previewFit','panel_presentation.previewAspect','panel_presentation.consoleHeight','panel_presentation.minPanelWidth','panel_presentation.adaptivePanels','panel_presentation.autoSave'],true)]
+      }.get(category,[]) %}
+      {% set ns=namespace(used=["ai_mode.output_mode","ai_mode.max_throttle","ai_mode.max_steering","ai_mode.fixed_throttle","ai_mode.steering_smoothing","ai_mode.throttle_smoothing","ai_mode.command_timeout_s","ai_mode.preview_only_by_default"] if category == 'Driving' else []) %}
+      {% macro render_field(path,label,kind,args) %}
+        <div class="v17-setting-row" data-setting-kind="{{ kind }}">
+          <label for="v17Field_{{ path }}">{{ label }}</label>
+          {% if kind == 'choice' %}<select id="v17Field_{{ path }}" data-field="{{ path }}" data-kind="{{ kind }}">{% for choice in args %}<option value='{{ choice|tojson }}'>{{ choice_labels.get(choice, choice) }}</option>{% endfor %}</select>
+          {% elif kind == 'bool' %}<input id="v17Field_{{ path }}" type="checkbox" data-field="{{ path }}" data-kind="{{ kind }}">
+          {% elif kind == 'crop' %}<input id="v17Field_{{ path }}" type="text" data-field="{{ path }}" data-kind="{{ kind }}" placeholder="null or [0,0,640,480]" required>
+          {% elif kind == 'finite' %}<input id="v17Field_{{ path }}" type="number" data-field="{{ path }}" data-kind="{{ kind }}" step="any" required>
+          {% else %}<input id="v17Field_{{ path }}" type="number" data-field="{{ path }}" data-kind="{{ kind }}" min="{{ args[0] }}" max="{{ args[1] }}" step="{{ 1 if kind == 'integer' else 'any' }}" required>
+          {% endif %}
+        </div>
+      {% endmacro %}
+      {% for title, keys, collapsed in groups %}
+        <details class="v17-setting-group" {% if not collapsed %}open{% endif %}>
+          <summary>{{ title }}<span class="v17-group-dirty" hidden></span></summary>
+          <div class="v17-setting-rows">
+          {% for path,label,kind,args in fields if path in keys %}
+            {{ render_field(path,label,kind,args) }}
+            {% set ns.used=ns.used+[path] %}
+          {% endfor %}
+          </div>
+        </details>
+      {% endfor %}
+      {% set remaining=fields|rejectattr('0','in',ns.used)|list %}
+      {% if remaining %}
+        <details class="v17-setting-group" {% if category != 'Diagnostics' %}open{% endif %}>
+          <summary>{{ 'Advanced panel weights' if category == 'Diagnostics' else 'Additional settings' }}<span class="v17-group-dirty" hidden></span></summary>
+          <div class="v17-setting-rows">{% for path,label,kind,args in remaining %}{{ render_field(path,label,kind,args) }}{% endfor %}</div>
+        </details>
+      {% endif %}
+      {% endif %}
+      {% if category == 'AI Model' %}
+        <section class="v17-service-panel"><h3>AI driving settings</h3><p class="v17-service-note">Choose AI throttle, manual throttle, or fixed throttle; adjust driving limits and smoothing.</p><div class="v17-service-actions"><a data-v17-stop-transition="classic" href="{{ url_for('v17_drive',mode='ai',output=1) }}">Open AI driving settings</a></div></section>
+        <section class="v17-service-panel"><h3>Model library</h3><div class="v17-service-actions"><label class="v17-wide-field">Model<select id="v17ModelSelect"><option value="">Refresh models to list files</option></select></label><button id="v17Models" type="button">Refresh models</button><button id="v17LoadModel" type="button" disabled>Load model</button><button id="v17DeleteModel" class="v17-destructive" type="button" disabled>Delete model</button><button id="v17ModelStatus" type="button">Check loaded model</button></div><p id="v17ModelListInfo" class="v17-service-note">Model list not read yet.</p><dl id="v17ModelSummary" class="v17-service-summary" aria-live="polite"><div><dt>Runtime model</dt><dd>Not checked</dd></div></dl></section>
+        <section class="v17-service-panel"><h3>Upload model</h3><div class="v17-service-actions"><label>Model file<input id="v17ModelFile" type="file" accept=".keras,.tflite,.h5"></label><label>Manifest (optional)<input id="v17ManifestFile" type="file" accept=".json"></label><button id="v17UploadModel" type="button" disabled>Upload model</button></div></section>
+      {% elif category == 'Camera' %}
+        <section class="v17-service-panel"><h3>Camera service</h3><div class="v17-service-actions"><button id="v17CameraStatus" type="button">Check status</button><button id="v17CameraCapabilities" type="button">Capabilities</button><button id="v17CameraStart" type="button">Start camera</button><button id="v17CameraStop" type="button">Stop camera</button></div>
+        <dl id="v17CameraSummary" class="v17-service-summary" aria-live="polite"><div><dt>Runtime</dt><dd>Not checked</dd></div></dl>
+        <p class="v17-service-note">Save to apply camera settings. Changes are blocked during recording; hardware support varies.</p>
+        <a href="{{ url_for('v17_drive',mode='ai') }}#aiWorkflowSettingsOpen">Existing camera workflow</a></section>
       {% elif category == 'Driving' %}
-        <p>Motor authorization is never saved. Advanced correction and assist remain available in Classic AI Mode.</p><a data-v17-stop-transition="classic" href="{{ url_for('motor_tuning') }}">Motor tuning (separate safety workflow)</a> · <a data-v17-stop-transition="classic" href="{{ url_for('ai_mode') }}#aiCorrectionTab">Advanced correction</a>
+        <section class="v17-service-panel"><h3>Advanced workflows</h3><p class="v17-service-note">AI output settings are now in the AI driving page. <a data-v17-stop-transition="classic" href="{{ url_for('v17_drive',mode='ai',output=1) }}">Open AI driving settings</a></p><p class="v17-service-note">Motor authorization is never saved. These workflows require a separate neutral STOP acknowledgement.</p><div class="v17-service-actions"><a data-v17-stop-transition="classic" href="{{ url_for('motor_tuning') }}">Motor tuning</a><a data-v17-stop-transition="classic" href="{{ url_for('ai_mode') }}#aiCorrectionTab">Advanced correction</a></div></section>
       {% elif category == 'Recording' %}
-        <button id="v17Storage" type="button">Read recording and storage status</button><p>Recording uses the existing shared storage guard and root. No storage migration.</p>
+        <section class="v17-service-panel"><h3>Recording and storage</h3><div class="v17-service-actions"><button id="v17Storage" type="button">Refresh status</button></div><dl id="v17RecordingSummary" class="v17-service-summary" aria-live="polite"><div><dt>Recording</dt><dd>Not checked</dd></div></dl><p class="v17-service-note">Uses the existing recording store and storage guard.</p></section>
       {% elif category == 'Saved Data' %}
       <section class="mdrv-panel ai-panel ai-files-panel" id="v17FilesPanel" aria-labelledby="v17FilesHeading" data-recording-download-panel="v17">
         <div class="mdrv-panel-head compact">
           <div>
-            <p class="mdrv-label ai-panel-kicker">Saved data</p>
-            <h2 id="v17FilesHeading">Records & snaps</h2>
+            <h2 id="v17FilesHeading">Recording library</h2>
           </div>
           <span class="mdrv-code" data-code-for="ai-files">PISD-OK-000</span>
         </div>
-        <p class="ai-note">Download or delete AI/Manual recording sessions and snapshot folders from the shared PiSD recordings store.</p>
+        <p class="v17-service-note">Recordings and snapshots from both driving modes.</p>
         <div class="mdrv-file-controls">
           <label>Type
             <select id="v17FileKind" aria-label="Recording library type">
@@ -164,11 +224,12 @@
         <p id="v17FilesNotice" class="mdrv-help" role="status" aria-live="polite">Select a recording session or snapshot day folder. Uses the same recording library as Manual Drive and AI Mode.</p>
       </section>
       {% elif category == 'Diagnostics' %}
-        <div class="v17-service-actions"><button id="v17Diagnostics" type="button">Refresh runtime</button><button id="v17Preflight" type="button">Preflight</button><button id="v17Errors" type="button">Errors</button><button id="v17Events" type="button">Recent events</button><button id="v17ExportDiagnostics" type="button">Export last response</button><a data-v17-stop-transition="classic" href="{{ url_for('settings_tab') }}">All Classic settings / import / export</a><a class="pisd-front-link v17-classic-fallback-link" data-v17-stop-transition="classic" href="{{ url_for('manual_drive') }}">Classic Manual Drive</a><a class="pisd-front-link v17-classic-fallback-link" data-v17-stop-transition="classic" href="{{ url_for('ai_mode') }}">Classic AI Mode</a></div>
+        <section class="v17-service-panel"><h3>Runtime diagnostics</h3><div class="v17-service-actions"><button id="v17Diagnostics" type="button">Refresh runtime</button><button id="v17Preflight" type="button">Preflight</button><button id="v17Errors" type="button">Errors</button><button id="v17Events" type="button">Recent events</button><button id="v17ExportDiagnostics" type="button" disabled>Export last response</button></div><dl id="v17RuntimeSummary" class="v17-service-summary" aria-live="polite"><div><dt>Runtime</dt><dd>Not checked</dd></div></dl></section>
+        <section class="v17-service-panel"><h3>Classic tools</h3><div class="v17-service-actions"><a data-v17-stop-transition="classic" href="{{ url_for('settings_tab') }}">All Classic settings / import / export</a><a class="pisd-front-link v17-classic-fallback-link" data-v17-stop-transition="classic" href="{{ url_for('manual_drive') }}">Classic Manual Drive</a><a class="pisd-front-link v17-classic-fallback-link" data-v17-stop-transition="classic" href="{{ url_for('ai_mode') }}">Classic AI Mode</a></div></section>
       {% endif %}
     </section>
     {% endfor %}
-    <details id="v17ResponseDetails"><summary>Last backend response</summary><pre id="v17SettingsResponse" class="st-console" tabindex="0"></pre></details>
+    <details id="v17ResponseDetails" class="v17-service-panel"><summary>Last backend response <span id="v17ResponseSource"></span></summary><pre id="v17SettingsResponse" class="st-console" tabindex="0"></pre></details>
   </div>
 </main>
 <script src="{{ static_asset('js/global_space_stop.js') }}"></script>

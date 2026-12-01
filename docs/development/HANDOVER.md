@@ -115,3 +115,171 @@ Report separate counts with original denominator and unresolved IDs; justify N/A
 - Implementation candidate only; exact CI, screenshot inspection, design and owner acceptance remain pending. No physical tests, merge, stable promotion, release or deployment.
 
 - Qualification checkpoint for exact candidate `7b064078eb4dba079fdd82c5dc0182c57abce17d`, tree `4d9d9f738affe78ffd87e41704afcb6e168e710f`: five applicable CI runs succeeded (46410713843 browser, 46410713836 diagnostics, 46410713976 AI/replay, 46410713899 Windows Qt, 46410713904 regression); performance 46410713845 and RC06–08 46410713910 skipped, not PASS. Independently downloaded artifacts 15374266437 and 15372439968; outer SHA-256 matched GitHub digests, all outer/nested ZIP CRC checks passed, all PNGs decoded, and browser index hashes for 9 reports, 54 screenshots and 4 ZIPs matched. AI/replay authority reports bind to test-merge revision `0a6af767daa7b3e62c0bb2bfa30b259565c06b46`, whose tree equals the candidate tree. Shell report confirms cold failure visible, single attempt, reload recovery, no authorization, and all four Manual/AI desktop/portrait cases reuse a warm camera with one stream. Reviewed selected actual Manual/AI desktop, portrait, iframe, capture, AI-drive/fault/takeover/stop screenshots; portrait unused space and authority/status overlays remain visual limitations, not design acceptance. No physical operation. Reconcile documentation-only main advancement through #138/#126/#127 by preserving their text and identical candidate runtime blobs; exact successor CI pending. No merge/release/design acceptance claim.
+
+## V17 action-based motor authorization owner correction — 2026-11-30
+
+- Code-only candidate, stacked on camera auto-start PR #135 head `53ffd8e6e5883c54828af92e1d2f2c1191a0c006`; persistent V17 checkbox hidden, trusted deliberate input requests the existing fenced claim, fresh manual input required after acknowledgement, explicit Start AI drive and separate non-motion preview. Physical safety consent retained via dialog, not automatically asserted on page entry. Neutral readiness only; no auto-motion. Classic/backend/versions unchanged.
+- Owner requested no tests/checking for this edit. Existing checkbox-driven browser probes need adaptation and complete safety regression qualification before merge. D04 PARTIAL/UNVERIFIED, no design/owner/physical/release acceptance. See `PiSD/PATCH_NOTES/V17_ACTION_AUTHORIZATION_OWNER_CORRECTION.md`.
+
+- Follow-up owner refinement: suppress the successful authority acknowledgement line under the mode selector only; retain refusal and safety/transition feedback. Code-only, untested; no promotion or merge.
+
+- Follow-up UI refinement: routine release/confirmation messages suppressed; exceptional authority and STOP uncertainty feedback moved from the mode selector to the readiness header. Code-only, untested; existing browser status-location assertions need adaptation. No merge or promotion.
+
+- Follow-up: automatic one-shot neutral emulator claim on ready mode entry, server-verified virtual runtime, ordinary virtual pointer release uses sequenced neutral command with STOP fallback, no automatic physical consent or recovery after STOP/fault. Code-only and unqualified. D04 remains PARTIAL/UNVERIFIED; regression and visual review outstanding.
+
+- UI-only corridor icon refinement: center both glyphs; amber AI prediction guide uses a microchip symbol. Existing toggle semantics and safety unchanged. Untested; visual acceptance remains open.
+
+- UI follow-up: prediction action uses a centered microchip; common capture-action glyphs centered. No behavior change or visual qualification.
+
+- Owner selected PCB brain A1 for both AI guide and prediction action icons. Both CSS masks updated; centering and existing behavior preserved. Code-only; no visual acceptance, test execution, merge or version change.
+
+- Owner camera-size refinement: maximize uncropped V17 live image against real stage dimensions instead of fixed large bottom reservation, with responsive top control band and existing capture-placement logic. CSS-only, untested; desktop/mobile/iframe geometry and overlap remain unverified.
+
+- Owner recording-timer update: existing backend elapsed_seconds drives upper-right camera indicator in both modes; hide confirmed off, keep pending/fault states, bound local display interpolation without new requests. Code-only, untested; real recording, reload/mode-switch, responsive position and fault checks outstanding. No merge or promotion.
+
+- Owner selected Graphite color/state refinement and expressive animation. Shared V17-only CSS, actual pending state attributes for capture and AI predict-once, fixed targets and immediate STOP/joystick. No merge, version allocation or promotion. Source-only; browser/contrast/focus/motion/accessibility qualification remains unverified.
+
+- Owner requested removal of routine capture textbox below S/T. V17 successful capture notices visually hidden, failure notices retained; no recording or control behavior change. Browser verification outstanding.
+
+- Owner capture feedback: fix CSS token specificity, neutral idle record / red confirmed recording, actual saved snapshot triggers 500ms teal checkmark pop and ring in both modes. No optimistic success, Classic unchanged. Source-only; browser and recording qualification outstanding. No merge/version change.
+
+- Owner requested removal of the separate prediction readiness textbox. Prediction notice visually hidden, explanation retained in tooltip and accessible status; no readiness or inference policy change. Browser verification outstanding.
+
+- Owner requested Physical V1-only calibration settings, explicit Save, and collapsible icon settings sidebar. Implemented settings UI with existing transaction/camera lifecycle; saved legacy keys and runtime driving renderer retained. Source-only; responsive, keyboard, persistence and regression gates unverified. No merge/version change or physical cutover.
+
+- Owner requested perspective guiding grid. Physical V1 calibration now has default-on independently toggleable ground lattice and calculated horizon/vanishing point, using the existing projection in live preview and Image diagram. Chosen 0.5m grid, 6m × 10m illustrative extent; source-only, untested. Physical driving cutover unchanged. No merge/version change.
+
+- Owner authorized reviewed settings/Overlays redesign. Graphite V17 settings, grouped physical controls, grid-preserving four-region calibration, concise status, single category-scoped Save/Discard and verified-save animation. Other drafts preserved, runtime renderer unchanged. Source-only; all new browser, settings, responsive and visual gates unverified. No merge/version change.
+
+- Owner approved simplifying Overlays: 9 main physical parameters, 2 collapsed advanced parameters, one saved-draft guide visibility checkbox, independent grid, no repeated title/idle/diagram labels. Existing saved keys and runtime renderer retained. Source-only; browser/persistence qualification outstanding. No merge/version change.
+
+- Owner requested tighter technical diagram, improved drawings and persistence while scrolling. Compact fitted side/top geometry, exact-aspect image diagram, measurement strip and sticky right calibration workspace with independent controls scroll implemented. Short-height fallback deliberately allows page scrolling. No motor/config/engine changes; source-only, browser qualification outstanding. No merge/version change.
+
+- Overlays integrated source review from fe237d5: synchronized Image guide visibility/opacity, correct idle/decoded dimensions, bounded sticky workspace based on measured viewport budget, compact grid legend, changed/invalid field cues and concise status. Physical V1 remains calibration-only; no driving cutover. No exact base workflow runs found. Code-only; browser, scroll, persistence and regression verification outstanding. No merge/version change.
+
+- Physical V1 equation/visibility correction: original strict geometry API preserved; separate calibration-only projected full ribbon for tight/capped turns, labelled reference for stationary/pivot/off-frame, reverse hides. Verified actual pure JS and existing/new assertion source in JS isolate (assert adapter): Physical V1 analytic, clipping, scale and extreme cases: 729; Calibration-only corridor visibility cases: 1296; 157843 assertions. No Node CI/browser/physical qualification, merge, version or renderer cutover. No measured wheel-speed claim.
+
+- Owner requested review/update all settings pages. Grouped editable fields, shared compact Graphite form and service panels, dirty/invalid cues, real readback summaries and model selection gating, persistent explicit STOP outcome. Existing physical calibration and service/data contracts retained. Source-only; no browser/persistence/CI qualification or merge/version change.
+
+- Owner approved arrows, removal of V17 Predict once and relocation of eight AI output fields to guarded cockpit panel. Explicit neutral pause and scoped save/readback; Manual prediction preserved. V17 Start no longer replays hidden Classic config. JS syntax parsed only; browser/persistence/safety regression outstanding. No merge/version change.
+
+- AI output refinement: three driving modes, mode cards and conditional controls. Manual-throttle mode is an isolated emulator-only candidate, with fenced held input, zero release and authority watchdog expiry; physical/Classic drive explicitly refused. No physical activation or acceptance. JS syntax only; Python/backend/browser/safety/restart gates outstanding. No merge/version change.
+
+- Follow-up: enforced zero acknowledgement before re-press; added focused manual-throttle negative and unit tests (not run). JS syntax checked; emulator integration and full CI remain unverified.
+
+- Owner requested AI Activate/Deactivate. Existing primary action remains visible, with explicit blocked/active/unknown state and neutral-fenced deactivation. Separate STOP unchanged. JS syntax only; browser and safety qualification outstanding. No merge/version change.
+
+- Owner reported missing AI settings update. Added explicit cockpit AI settings entry and deep links from AI Model/Driving, visible locked panel on STOP failure with retry, V17 asset revision and no-store HTML. Actual local cause unverified; JS syntax only, browser/runtime qualification outstanding. No merge/version change.
+
+- Owner approved unified driving cockpit: one AI controller/camera, manual input when idle, top-left prediction-only brain, two capture actions, bottom-centre three mode icons with guarded persisted selection, independent activation and STOP. Both old /drive mode URLs retained, Classic unchanged. JS syntax parsed; browser/recording/safety verification outstanding. No merge/version change.
+
+- Follow-up: retained original manual snapshot label/rate fallback, mode-confirmation gate and visible prediction errors. JavaScript syntax only; original safety/physical restrictions unchanged.
+
+- Owner replaced separate Activate AI with direct bottom-centre toggles. Confirmed active-state highlight, same mode stops, different mode uses neutral/CAS/fresh authority and readback; STOP/focus cancellation and stale poll guard. Existing safety and emulator-only manual throttle retained. JS syntax only; no runtime qualification or merge/version change.
+
+- Owner reported missing overlay after cockpit consolidation. Corrected forward-only legacy visibility gate, restored stationary reference and saved legacy calibration/initial visibility, retained reverse/unknown/camera-error suppression and prediction isolation. JS syntax and extracted guide checks only; no browser/physical qualification or merge/version change.
+
+- Owner reported legacy corridor still visible. Unified emulator now uses exact Physical V1 calibration engine and saved settings for both guide and visual-only prediction, full decoded frame, existing physical guard. 96 isolated adapter/projection cases passed; browser/runtime/physical qualification outstanding. Legacy physical driving remains unchanged. No merge/version change.
+
+- Owner reported elevated AI buttons, opaque surfaces and slow overlay. Bottom pin with measured narrow clearance, translucent control styling, immediate acknowledged manual feedback and stale-timestamp rejection, cached Physical V1 rendering, existing polling 100ms active/500ms idle. Actual rendered layout and latency remain unverified; no physical cutover or merge/version change.
+
+- Owner requested all button positions reviewed. Unified stage-relative anchors, measured joystick and mode-dock sizing, compact header, narrow/short responsive placement and stable capture parent implemented. Syntax only; actual integrated screenshots, hit testing and acceptance outstanding. No merge/version change.
+
+- Removed conflicting older narrow breakpoint and added exceptional narrow/short viewport scroll fallback with sticky STOP. Existing qualification limits retained.
+
+- Owner-approved D04/D09 middle-button design implemented: B/D/A, 20% opacity, 44×44, 8px gap, 14px radius, 500ms confirmed-only glow. Scope: v17 cockpit template, shell CSS and mode presentation; 19 isolated controller presentation assertions and syntax PASS. Real browser/visual, backend and physical gates remain unverified. Base e235224; main f9d1101 and PRs #135/#137 reviewed for overlap; no integration/merge/version change.
+
+### 2026-11-30 — V17 acknowledged-command overlay audit
+
+Scoped fix on fix/v17-action-authorization from 14bff25b; live main observed 1925cf43 (diverged). D07/D09 remain partial: actual-command wheel pair vs remapping regression reproduced, existing analytical and calibration suite plus focused adapter checks executed in isolated V8 (157860 assertions); browser, visual, full CI and owner/physical/release gates unverified. No new motor behavior, config/version, Classic renderer or main merge. See PiSD/PATCH_NOTES/V17_ACTION_AUTHORIZATION_OWNER_CORRECTION.md. Reconcile concurrent cockpit work before combined qualification.
+
+### 2026-11-30 — V17 compact refusal feedback
+
+From 77e71c6e on fix/v17-action-authorization: owner requested removal of normal corridor and generic readiness captions; selected button red refusal glow, accessible reason retained, safety/STOP warnings visible. Source syntax and 19 isolated controller assertions PASS; browser/visual/full CI NOT RUN. No motor, settings, overlay equations, version or merge changes. D04/D09 remain partial; see V17 action authorization patch notes.
+
+### 2026-11-30 — V17 stationary-reference calibration parity
+
+From 8d9d4c67 on fix/v17-action-authorization: reproduced owner screenshot discrepancy and actual minimum-length plateau, removed the reference length floor and changed default local simulated throttle to zero. Source geometry/adapter regression suite 157923 assertions PASS in isolated JS; real browser/persisted-settings and combined-main qualification pending. No schema, motor or physical renderer change. D07/D09 remain partial.
+
+### 2026-11-30 — V17 corridor sensitivity and rejection feedback follow-up
+
+Base b0551dec0 on fix/v17-action-authorization; live main 1925cf43. D04/D07/D09 partial: corrected misleading off-frame fallback, settings/live parity and ground-interval/diagram readouts; matching header heights and red failure presentation for prediction and mode. 156247 isolated JS assertions PASS, source syntax PASS; actual browser/saved settings restart, visual and mandatory CI qualification NOT RUN. Preserve safety and physical restrictions. No merge/promotion.
+
+### 2026-11-30 — V17 top-left prediction refusal
+
+From a7ddded6: solid red button and independent pulse ring for missing deployed model; 24 isolated controller assertions PASS. Browser visual and full CI unverified; no motor/config/version change or merge.
+
+### 2026-12-01 — V17 compact stationary guide
+
+Base a85281ae on fix/v17-action-authorization; main 1925cf43. D07/D09 partial: shorten stationary/pivot guide to 25% of saved full-speed horizon, preserve calibrated width and shared Settings/live projection. 156204 isolated JS assertions PASS including unchanged nonneutral results; actual browser/settings persistence and mandatory CI NOT RUN. No version, motor, schema or merge changes. See PiSD action authorization patch notes.
+
+
+### 2026-12-01 — Owner-tested V17 integration, PR #140
+
+Owner reports all latest cockpit changes tested and explicitly authorizes main integration and stable promotion. Owner-reported tested candidate fbe7d7eed9a3c6af1fbd0906f390667554c14916; main 1925cf43a75e16940e1e748be6c5259956bdbdc0; merge base 53ffd8e6e5883c54828af92e1d2f2c1191a0c006. Preserve 20 main-only blobs and 22 candidate-only blobs; reconcile eight overlapping paths. Unified cockpit supersedes the split V17 UI; preserve main's explicit Physical V1 emulator-only route guard, no legacy engine on that explicit route, retired meter removal, stale frame suppression, STOP render barrier and path clearing. The separate old physical adapter remains in source but is not a second active controller. Main's prior split-route browser probes remain unchanged and require migration to the actual unified workflow, without deleting safety or behavioral assertions. D01–D10 original denominator unchanged; owner-reported acceptance applies to tested cockpit candidate, not unverified combined source or physical P0. DC0–DC5 historic scoped qualification retained; exact combined software/visual/physical/release gates OPEN. PR #120 separate draft not included. No version change, promotion or deployment. Mandatory CI and actual artifact inspection required before main merge.
+
+### 2026-12-01 — PR #140 CI repair phase 1
+
+Exact 1b0348a integration: four failed workflows (see component patch notes), native Qt PASS. First source and default-iframe/observer fixture corrections; add blocked-mode STOP recovery safety gate and actual no-model browser assertions. 24 isolated mode-controller assertions and focused guard/recording checks PASS. D01–D10 denominator unchanged, owner-tested pre-reconciliation revision accepted; combined source remains PARTIAL/FAIL pending full migrated AI/browser probes and exact CI/artifact inspection. Main remains 1925cf43; no merge/stable promotion or physical acceptance. Preserve separate PR #120.
+
+### 2026-12-01 — V17 activation STOP race repair
+
+Base f640060a; explicit emergency STOP failure could be replaced by activation's automatic cleanup STOP after held CAS. Reproduced in actual extracted controller; repaired by separate STOP generation, preserving other cleanup; 15 focused isolated assertions PASS. No motor/safety latch bypass. Observer and native Qt previous head PASS; frame and AI probes FAIL on retired split UI assumptions. Exact successor CI/visual/release remain unverified. PR #140 remains open; main unchanged.
+
+### 2026-12-01 — Owner cockpit and capture refinements
+
+Base 81685cda; main 1925cf43; PR #140. D03/D04/D06/D07/D09/D10: proportional stage controls (7%, 44px floor), compact neutral-gated model/limit popup with outside/Escape dismissal, saved physical calibration extension in existing per-frame overlay metadata plus relocated trainer-import check. Source implementation PARTIAL; JS syntax PASS, full software/visual/owner/release gates UNVERIFIED. Owner decisions: keep min 44px; use 7% smaller stage dimension; explicit Load; preserve saved model/limits and separate full Settings; nested metadata rather than schema/label changes. Existing mandatory browser/AI probe migration remains incomplete; do not promote or merge on partial evidence.
+
+Follow-up evidence: c48e44b source checkpoint, actual browser assertions for proportional controls, popup dismissal/empty state, real model load and unchanged limits added to mandatory suites. Existing legacy probes retained. No independent browser execution or artifact inspection yet; no release or merge.
+
+### 2026-12-01 — PR #140 authority browser fixture reconciliation
+
+Base b95626a9, main 1925cf43. Owner reiterates merge/promotion authorization. Three exact workflows PASS; AI/replay and frame browser FAIL, exact logs inspected (component patch notes). Migrated real unified authority/STOP scenario and cold camera probe; preserve historical results, no mandatory suite removal. Source edits only; Python/browser execution and evidence inspection unverified. Remaining split-route probes and original D01–D10 gates OPEN. Stable release requires exact combined CI, artifact review and physical P0 per release plan. No merge, promotion, hardware test or version allocation.
+
+### 2026-12-01 — PR #140 prediction SVG STOP visibility repair
+
+Base a6f788b; real CI 46466748957 job 142017391552 demonstrated SVG hidden attribute without hidden computed presentation. Add explicit CSS rule and strengthen existing browser assertion with computed display and empty paths. Scope PiSD cockpit presentation only. Native Qt prior exact revision PASS, other suites pending/skipped; latest revision browser and release qualification unverified. D01–D10 denominator unchanged. No merge/promotion.
+
+### 2026-12-01 — PR #140 shell cohort and visual epoch readback
+
+Base 71219e9; main 1925cf43. Three mandatory suites PASS, AI/replay and frame FAIL (exact logs inspected, see patch notes). Add visual epoch diagnostics and post-STOP readback parity check without accepting stale results; migrate shell cohort from split navigation to unified routes and guarded Settings. JS syntax PASS. Browser/Python validation and further legacy probes remain open; D01–D10 original denominator preserved; no merge/promotion.
+
+### 2026-12-01 — PR #140 refusal assertion and downstream capture fixture
+
+Base 3b017c2; main 1925cf43. AI/replay actual failure 46468716919 is overescaped regex; observed red class present. Fix assertion. Update downstream M03 and M04 for unified real controls, retain actual capture/ZIP/library/settings/STOP and geometry checks. Tests not executed locally; remaining M01 paired counts, M05/M06 migration, full CI and release gates OPEN. No merge/promotion.
+
+### 2026-12-01 — PR #140 M07 visual-only and physical alias fixtures
+
+Base a6b5ec9, main 1925cf43. Exact AI/replay failure 46469376081 at retired Manual frame after migrated authority scenario returned. M07 and explicit Physical V1 alias checks reconciled to real unified UI; preserve recording isolation, fresh samples, reverse suppression, independent actual guide, backend inference concurrency and STOP. Source-only edits; real browser and artifacts pending. Native Qt/diagnostics prior exact PASS; original release/physical and mandatory gates open. No merge/promotion.
+
+### 2026-12-01 — Motor tuning guarded transition locator
+
+From 6b4df97, fix the two Motor tuning accessible-name selectors against live template; exact predecessor a6b5ec9 frame job 142026759094 observed timeout after unified shell cohort. Retain navigation and active-output/STOP assertions. Prior exact regression/native/diagnostic PASS; full successor CI unverified. Main 1925cf43; PR #140 unmerged; no release change.
+
+### 2026-12-01 — Physical calibration probe reconciliation
+
+Base e88232f; main 1925cf43; PR #140. Reconcile M06 browser expectations with actual sole calibration renderer, compact reference, reverse/clipping and draft/save controls. Retain 6 cases, 11 pairs, numerical rays, mobile STOP, replay and settings roundtrip; add 3 stationary sensitivity checks. Source-only, not run. M05 historical legacy obligations and M01 matched measurement reconciliation remain open; no changed thresholds, version, merge or stable promotion.
+
+### 2026-12-01 — Model library prediction journey
+
+From 6d3350c5; observed predecessor e88232f AI/replay 46470575195 failed on retired Settings prediction control after earlier migrated scenarios progressed. Preserve real upload/load/predict/delete sequence via supported cockpit and guarded Settings navigation. Source-only change, full exact CI/artifacts unverified; main 1925cf43 unchanged, PR #140 open. No release or version change.
+
+### 2026-12-01 — M01 matched comparison and adaptive readiness
+
+Base f426275; prior AI/replay, native Qt and cross-platform browser diagnostics exact PASS; frame comparison migration and confirmed-idle 1400ms pacing, 500ms other readiness retained; 33 isolated source assertions PASS. Original measurement windows/count envelope retained by equivalent status function, raw endpoint deltas and no duplicate FPS. Full successor browser/performance/physical qualification unverified. No merge, stable marker or motor-control change.
+
+### 2026-12-01 — Unified header actual touch geometry
+
+Base 94dc942, main 1925cf43. Exact four core workflows PASS; frame browser 46472430372 fails actual 40.48px AI settings target. Correct legacy scaling only within unified header and add real iframe target evidence; preserve 44px threshold, equal sizes, STOP and Classic. Source correction, new browser results pending. M01 paired gate, M05 and physical/release gates remain open. PR #140 unmerged, version unchanged.
+
+### 2026-12-01 — M03 responsive placement and scoped Settings checks
+
+Base ef9f06e, main 1925cf43. Four exact core workflows PASS; M01 matched comparison verified in actual artifact 15434160272, frame failed at M03 intentional mobile row. Reconcile orientation-specific assertion and retain containment, hit and keyboard checks. M04/M06 fixture updates to actual grouped category-scoped save/readback; add preservation of invalid draft in another category. Source-only; successor CI and artifacts pending. M05 Classic legacy calibration preservation and physical/release gates remain open. No merge or promotion.
+
+### 2026-12-01 — Snapshot transient feedback and Classic calibration reconciliation
+
+Base 70100d5; main 1925cf43. Four exact core CI workflows PASS, frame failed at M03 temporary Snapshot saved accessible label. Verify success and restoration explicitly. M05 replaced retired dual-preview fixture with 41 original input cases rendered by retained Classic controllers using read-only simulated observations, plus actual seven-field save/readback, draft/restore, camera, recording and steering-mode journeys. Evidence type explicitly separates simulated geometry from real persistence and physical safety. Source-only; exact successor qualification pending. D01–D10 unchanged; no version, merge or stable release change.
+
+### 2026-12-01 — M04 occupied-column geometry
+
+Base 347b113, main 1925cf43. Four exact core workflows PASS; actual AI artifact 15437705182 and frame artifact 15437362724 independently inspected (76 AI labels/images, 20 authority cases, M03 13 checks/28 frames, no reported page errors). Frame reached M04 and failed on unused auto-fit 0px tracks; keep 250px occupied-column gate, raw tracks and actual row geometry/containment. Source-only correction. Release workflow skipped by branch restriction, not passed. M04–M06 and final software/visual/physical/release qualification remain open. No merge/promotion.

@@ -84,10 +84,12 @@
     for(let i=1;i<q.length;i++){const seg=clipSegment(q[i-1],q[i],ps);if(seg)out.push(seg.map(x=>project(x,k)));}
     return out;
   }
-  function geometry(p,w,h,s,t,motor,camera={}){
+  const validUnit=x=>typeof x==="number"&&Number.isFinite(x)&&Math.abs(x)<=1;
+  function wheelGeometry(p,w,h,t,command,camera={}){
     if(!validate(p,w,h))return {ok:false,reason:"Invalid or unsupported physical V1 calibration"};
     if(camera.scaler_crop!=null||camera.hflip||camera.vflip)return {ok:false,reason:"ROI or flipped camera unsupported: use legacy until calibrated intrinsics are available"};
-    const k=intrinsics(p,w,h),command=mapCommand(s,t,motor),g=trajectory(command.left*p.maximum_speed,command.right*p.maximum_speed,p);
+    if(!validUnit(t)||!validUnit(command?.left)||!validUnit(command?.right))return {ok:false,reason:"Invalid command"};
+    const k=intrinsics(p,w,h),g=trajectory(command.left*p.maximum_speed,command.right*p.maximum_speed,p);
     if(t<-.02)g.state="reverse";
     const forward=g.state==="forward",visible=forward||g.state==="center_only";
     const center=visible?projectedLine(g.center,p,k):[],left=forward?projectedLine(g.left,p,k):[],right=forward?projectedLine(g.right,p,k):[];
@@ -96,13 +98,136 @@
     const surface=polygon.map(q=>project(q,k));
     return {ok:true,k,command,...g,projected:{center,left,right,surface},estimated:true};
   }
+  function geometry(p,w,h,s,t,motor,camera={}){
+    if(!validUnit(s)||!validUnit(t))return {ok:false,reason:"Invalid command"};
+    return wheelGeometry(p,w,h,t,mapCommand(s,t,motor),camera);
+  }
+  // Calibration preview only. Retain the original strict trajectory API.
+  // Build a union of nonfolding strip cells, splitting at the instantaneous
+  // turning centre when the inner edge crosses it. A single self-intersecting
+  // polygon would otherwise cancel portions of the corridor.
+  function area(points){
+    return points.reduce((a,q,i)=>{const n=points[(i+1)%points.length];return a+q.x*n.y-q.y*n.x;},0)/2;
+  }
+  function projectStrip(g,p,k){
+    const ps=planes(k),groundParts=[],surfaceParts=[];
+    const add=points=>{
+      let polygon=points.map(q=>groundToCamera(q,p));
+      for(const plane of ps)polygon=clipPolygon(polygon,plane);
+      const pixels=polygon.map(q=>project(q,k));
+      if(pixels.length<3||Math.abs(area(pixels))<1e-8)return;
+      // Identical winding makes overlapping strips fill as a union.
+      if(area(pixels)<0)pixels.reverse();
+      surfaceParts.push(pixels);
+    };
+    const split=Math.abs(g.omega)>EPS&&Math.abs(g.v/g.omega)<p.corridor_width/2;
+    if(split){
+      const icc={x:g.v/g.omega,z:0};
+      for(let i=1;i<g.center.length;i++){
+        for(const edge of [g.left,g.right]){
+          const part=[icc,edge[i-1],edge[i]];
+          const signed=(part[1].x-icc.x)*(part[2].z-icc.z)-(part[1].z-icc.z)*(part[2].x-icc.x);
+          if(Math.abs(signed)<EPS)continue;
+          if(signed<0)part.reverse();
+          groundParts.push(part);add(part);
+        }
+      }
+    }else{
+      const part=[...g.left,...g.right.slice().reverse()];
+      groundParts.push(part);add(part);
+    }
+    return {groundParts,projected:{center:projectedLine(g.center,p,k),left:projectedLine(g.left,p,k),right:projectedLine(g.right,p,k),surface:[],surfaceParts}};
+  }
+  // Find the visible forward ground interval analytically, from the same
+  // linear camera-frustum inequalities used for trajectory clipping.
+  function forwardGroundInterval(p,k){
+    const origin=Math.max(0,p.forward_offset);
+    const a=groundToCamera({x:0,z:origin},p),b=groundToCamera({x:0,z:origin+1},p);
+    let lo=0,hi=Infinity;
+    for(const plane of planes(k)){
+      const d=plane(a),slope=plane(b)-d;
+      if(Math.abs(slope)<1e-12){if(d<0)return null;continue;}
+      const edge=-d/slope;
+      if(slope>0)lo=Math.max(lo,edge);else hi=Math.min(hi,edge);
+    }
+    if(!Number.isFinite(lo)||hi<=lo+1e-9)return null;
+    return {near:origin+lo,far:origin+hi};
+  }
+  function referenceStrip(p,k){
+    const interval=forwardGroundInterval(p,k);
+    if(!interval)return null;
+    const {near,far}=interval;
+    // Compact stationary/pivot visual reference, not travel prediction.
+    // One quarter of the configured full-speed horizon, anchored at first
+    // visible ground. No fixed metre floor or pixel-size override.
+    const length=.25*p.maximum_speed*p.lookahead;
+    const end=Math.min(far,near+length);
+    const center=[{x:0,z:near,theta:0},{x:0,z:end,theta:0}];
+    const left=center.map(q=>({x:-p.corridor_width/2,z:q.z})),right=center.map(q=>({x:p.corridor_width/2,z:q.z}));
+    return {center,left,right,referenceNominalSpan:length};
+  }
+  function calibrationGeometry(p,w,h,s,t,motor,camera={}){
+    return previewGeometry(geometry(p,w,h,s,t,motor,camera),p,t);
+  }
+  // Actual-command projection consumes the already mapped logical outputs.
+  // Do not apply motor tuning twice or use electrical direction as motion.
+  function confirmedGeometry(p,w,h,t,left,right,camera={}){
+    return previewGeometry(wheelGeometry(p,w,h,t,{left,right},camera),p,t);
+  }
+  function previewGeometry(g,p,t){
+    if(!g.ok)return g;
+    if(t<0||g.state==="reverse"||g.v< -1e-6){
+      return {...g,state:"reverse",previewKind:"reverse",projected:{center:[],left:[],right:[],surface:[],surfaceParts:[]}};
+    }
+    if(g.state==="forward"||g.state==="center_only"){
+      const strip=projectStrip(g,p,g.k);
+      // Never replace a moving path outside the image with a resting strip.
+      return {...g,...strip,previewKind:strip.projected.surfaceParts.length?"trajectory":"unavailable",
+        referenceReason:strip.projected.surfaceParts.length?undefined:"Trajectory outside camera view"};
+    }
+    // Only stationary/pivot commands receive a nominal reference corridor.
+    const reference=referenceStrip(p,g.k);
+    const reason=g.state==="stationary"?"stationary":g.state==="pivot"?"pivot":"trajectory outside frame";
+    if(reference){
+      const strip=projectStrip({...reference,v:1,omega:0},p,g.k);
+      if(strip.projected.surfaceParts.length)return {...g,...reference,...strip,previewKind:"reference",referenceReason:reason};
+    }
+    return {...g,previewKind:"unavailable",referenceReason:"No visible forward ground",projected:{center:[],left:[],right:[],surface:[],surfaceParts:[]}};
+  }
   const toSVG=(p,k)=>[100*p.x/k.width,100*p.y/k.height].map(v=>clamp(v,0,100).toFixed(5)).join(" ");
   function paths(g){
     if(!g.ok)return {center:"",left:"",right:"",surface:""};
     const {k,projected}=g,out={};
     for(const key of ["center","left","right"])out[key]=projected[key].map(seg=>"M "+toSVG(seg[0],k)+" L "+toSVG(seg[1],k)).join(" ");
-    out.surface=projected.surface.length>=3?"M "+projected.surface.map(p=>toSVG(p,k)).join(" L ")+" Z":"";
+    const parts=projected.surfaceParts||[projected.surface];
+    out.surface=parts.filter(part=>part.length>=3).map(part=>"M "+part.map(p=>toSVG(p,k)).join(" L ")+" Z").join(" ");
     return out;
   }
-  root.PiSDPhysicalGeometry={limits,mapCommand,validate,intrinsics,groundToCamera,trajectory,geometry,paths};
+  // Calibration-only flat-ground reference lattice. Use the exact same
+  // projection and frustum clipping as the physical corridor. This is not
+  // inferred scene geometry, obstacle detection or a measured floor grid.
+  function perspectiveGrid(p,g){
+    const empty={depth:"",cross:"",horizon:"",vanishing:"",visible:false};
+    if(!g?.ok||!validate(p,g.k.width,g.k.height))return empty;
+    const k=g.k,spacing=.5,halfWidth=3,depth=10;
+    const encode=points=>projectedLine(points,p,k).map(seg=>"M "+toSVG(seg[0],k)+" L "+toSVG(seg[1],k)).join(" ");
+    const along=[],across=[];
+    for(let i=-6;i<=6;i++){
+      const x=i*spacing;
+      along.push(encode([{x,z:p.forward_offset},{x,z:p.forward_offset+depth}]));
+    }
+    for(let i=1;i<=20;i++){
+      const z=p.forward_offset+i*spacing;
+      across.push(encode([{x:-halfWidth,z},{x:halfWidth,z}]));
+    }
+    // The forward direction's vanishing point is (cx,horizon). It is
+    // independent of camera height, translation, steering and throttle.
+    const vx=100*k.cx/k.width,vy=100*k.horizon/k.height;
+    const visible=Number.isFinite(vy)&&vy>=0&&vy<=100;
+    return {depth:along.filter(Boolean).join(" "),cross:across.filter(Boolean).join(" "),
+      horizon:visible?"M 0 "+vy+" H 100":"",
+      vanishing:visible?"M "+(vx-1.2)+" "+vy+" H "+(vx+1.2)+" M "+vx+" "+Math.max(0,vy-1.8)+" V "+Math.min(100,vy+1.8):"",
+      visible};
+  }
+  root.PiSDPhysicalGeometry={limits,mapCommand,validate,intrinsics,groundToCamera,trajectory,geometry,calibrationGeometry,confirmedGeometry,paths,perspectiveGrid,forwardGroundInterval};
 })(typeof window!=="undefined"?window:globalThis);

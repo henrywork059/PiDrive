@@ -31,6 +31,42 @@ class AuthorityTests(unittest.TestCase):
         return self.client.post("/api/control/manual",json={"steering":0,"throttle":throttle,"safety_ack":True,"enable_motor_output":True},
                                 headers={"X-PiSD-V17":"1","X-PiSD-Authority":token,"X-PiSD-Sequence":str(seq)})
 
+    def test_manual_throttle_unfenced_and_non_emulator_refused(self):
+        self.assertEqual(self.client.post("/api/ai/manual-throttle", json={"throttle": .5}).status_code,403)
+        token=self.claim()
+        headers={"X-PiSD-V17":"1","X-PiSD-Authority":token,"X-PiSD-Sequence":"1"}
+        response=self.client.post("/api/ai/manual-throttle",json={
+            "throttle":.5,"safety_ack":True,"enable_motor_output":True},headers=headers)
+        self.assertNotEqual(response.status_code,200)
+        self.assertEqual(self.motor.last_left,0)
+        self.assertEqual(self.motor.last_right,0)
+
+    def test_manual_throttle_source_limits_and_zero_release(self):
+        self.ai.apply_settings({"output_mode":"steering_manual_throttle","max_throttle":.2,
+                                "max_steering":.6,"steering_smoothing":0,"throttle_smoothing":1})
+        self.assertEqual(self.ai.apply_safety(.9,.9),{"steering":0.0,"throttle":0.0})
+        # Unit-level state only, real hardware-free motor adapter; not a
+        # replacement for the integrated emulator/browser authority suite.
+        with self.ai._lock:
+            self.ai._running=True
+            self.ai._drive_output_enabled=True
+            self.ai._mode="drive"
+        try:
+            self.assertTrue(self.ai.set_manual_throttle(.5,self.motor)["ok"])
+            self.assertAlmostEqual(self.ai.apply_safety(.9,-1)["throttle"],.1)
+            self.assertAlmostEqual(self.ai.apply_safety(.9,-1)["steering"],.6)
+            self.assertTrue(self.ai.set_manual_throttle(0,self.motor)["ok"])
+            self.assertEqual(self.ai.apply_safety(.9,1),{"steering":0.0,"throttle":0.0})
+            self.assertEqual(self.motor.last_left,0)
+            self.assertTrue(self.ai.set_manual_throttle(-.5,self.motor)["ok"])
+            with self.ai._lock:
+                self.ai._manual_throttle_deadline=time.monotonic()-1
+            self.assertTrue(self.ai.manual_throttle_expired())
+            self.assertFalse(self.ai.set_manual_throttle(.5,self.motor)["ok"])
+            self.assertEqual(self.ai.apply_safety(.9,1),{"steering":0.0,"throttle":0.0})
+        finally:
+            self.ai.stop(self.motor)
+
     def test_fence_sequence_stop_and_legacy(self):
         self.assertEqual(self.client.post("/api/v17/authority/claim",json={"safety_ack":"true","enable_motor_output":True}).status_code,403)
         token=self.claim()

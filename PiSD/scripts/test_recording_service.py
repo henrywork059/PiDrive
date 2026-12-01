@@ -18,6 +18,8 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from pisd.core.errors import PiSDErrorCodes  # noqa: E402
 from pisd.services.recording_service import RecordingService  # noqa: E402
+from pisd.core.physical_overlay import DEFAULT_PHYSICAL_OVERLAY  # noqa: E402
+from pisd.services.recording_metadata import json_safe_overlay_settings  # noqa: E402
 
 OUTPUT_ROOT = PROJECT_ROOT / "test_outputs" / "recording_service"
 SUMMARY_PATH = OUTPUT_ROOT / "summary.json"
@@ -90,10 +92,11 @@ def main() -> int:
     OUTPUT_ROOT.mkdir(parents=True, exist_ok=True)
     provider_overlay = {"enabled": True, "curve_strength": 9.87, "sample_count": 77, "path_width_scale": 0.66, "horizon_y": 28}
     capture_overlay = {"enabled": True, "curve_strength": 12.34, "sample_count": 123, "path_width_scale": 0.99, "horizon_y": 29}
+    physical = {**DEFAULT_PHYSICAL_OVERLAY, "camera_height": .31, "lookahead": 1.5}
     service = RecordingService(
         PROJECT_ROOT,
         root_name="test_outputs/recording_service/recordings",
-        settings_provider=lambda: {"manual_drive": {"overlay": provider_overlay}},
+        settings_provider=lambda: {"manual_drive": {"overlay": provider_overlay, "physical_overlay": physical}},
     )
     camera = FakeCamera()
     motor = FakeMotor()
@@ -113,6 +116,8 @@ def main() -> int:
         and (record.get("overlay_settings") or {}).get("horizon_y") == capture_overlay["horizon_y"]
         and capture_overlay_file.exists()
         and (capture_overlay_data.get("overlay_settings") or {}).get("path_width_scale") == capture_overlay["path_width_scale"]
+        and record["overlay_settings"]["physical_overlay"] == physical
+        and capture_overlay_data["overlay_settings"]["physical_overlay"] == physical
         and capture_overlay_data.get("visual_only") is True
         and "curve_strength" not in (record.get("overlay_settings") or {})
         and "sample_count" not in (record.get("overlay_settings") or {})
@@ -164,6 +169,9 @@ def main() -> int:
         {"first": record.get("relative_file"), "second": record2.get("relative_file"), "same_folder": same_folder, "ordered": ordered},
     ))
 
+    # A new frame must capture the current saved calibration, not the last
+    # snapshot's values. Legacy snapshots retain their original values.
+    physical["lookahead"] = 2.5
     start = service.start(camera, motor, label="unit_record", fps=10)
     time.sleep(0.25)
     stop = service.stop()
@@ -189,6 +197,7 @@ def main() -> int:
             all(key in item for key in ("frame_id", "frame_index", "saved_at_utc", "relative_file", "camera_settings", "motor_state", "steering", "throttle", "motor_outputs", "motor_tuning", "training_label", "overlay_settings", "overlay_settings_file", "overlay_settings_history_file", "overlay_schema_version"))
             and (item.get("overlay_settings") or {}).get("path_width_scale") == provider_overlay["path_width_scale"]
             and (item.get("overlay_settings") or {}).get("horizon_y") == provider_overlay["horizon_y"]
+            and item["overlay_settings"]["physical_overlay"] == physical
             and item.get("overlay_schema_version") == "PiSD_0_8_8_overlay_settings_v2"
             and "curve_strength" not in (item.get("overlay_settings") or {})
             and "sample_count" not in (item.get("overlay_settings") or {})
@@ -199,7 +208,9 @@ def main() -> int:
             and (overlay_data.get("overlay_settings") or {}).get("path_width_scale") == provider_overlay["path_width_scale"]
             and overlay_data.get("overlay_schema_version") == "PiSD_0_8_8_overlay_settings_v2"
             and overlay_data.get("visual_only") is True
+            and overlay_data["overlay_settings"]["physical_overlay"] == physical
             and bool(history_lines)
+            and all(json.loads(line)["overlay_settings"]["physical_overlay"] == physical for line in history_lines)
         )
         labels_file = records_file.with_name("labels.jsonl")
         label_lines = labels_file.read_text().strip().splitlines() if labels_file.exists() else []
@@ -210,6 +221,7 @@ def main() -> int:
                 and label.get("steering") == item.get("steering")
                 and label.get("throttle") == item.get("throttle")
                 and (label.get("overlay_settings") or {}).get("path_width_scale") == provider_overlay["path_width_scale"]
+                and label["overlay_settings"]["physical_overlay"] == physical
                 and label.get("overlay_settings_file") == "overlay_settings.json"
                 and label.get("overlay_schema_version") == "PiSD_0_8_8_overlay_settings_v2"
                 and "curve_strength" not in (label.get("overlay_settings") or {})
@@ -219,6 +231,15 @@ def main() -> int:
     results.append(Result("recording.overlay_sidecar", sidecar_ok, PiSDErrorCodes.OK if sidecar_ok else PiSDErrorCodes.TEST_RECORDING_SERVICE_FAILED, "recording/snapshot folders include overlay_settings.json and overlay_settings_history.jsonl for trainer reuse" if sidecar_ok else "overlay sidecar files missing or incomplete"))
     results.append(Result("recording.training_labels_jsonl", labels_ok, PiSDErrorCodes.OK if labels_ok else PiSDErrorCodes.TEST_RECORDING_SERVICE_FAILED, "labels.jsonl stores trainer-friendly frame/steering/throttle labels plus overlay settings and sidecar path" if labels_ok else "labels.jsonl training labels missing or incomplete"))
 
+    invalid_profiles = ({}, {**physical, "schema_version": 2}, {**physical, "camera_height": float("nan")}, {**physical, "engine": "unknown"})
+    metadata_ok = (
+        record["overlay_settings"]["physical_overlay"]["lookahead"] == 1.5
+        and all("physical_overlay" not in json_safe_overlay_settings({"enabled": True, "physical_overlay": invalid}) for invalid in invalid_profiles)
+        and json_safe_overlay_settings({"enabled": True}) == {"enabled": True}
+    )
+    results.append(Result("recording.physical_overlay_compatibility", metadata_ok,
+        PiSDErrorCodes.OK if metadata_ok else PiSDErrorCodes.TEST_RECORDING_SERVICE_FAILED,
+        "Saved calibration is per-frame; malformed/future profiles and legacy metadata stay compatible"))
     listed = service.list_collections()
     collections = listed.get("collections") or {}
     recordings = collections.get("recordings") or []

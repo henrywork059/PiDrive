@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 from typing import Any
 from pisd.core.value_utils import clamp_float
+from pisd.core.physical_overlay import PARAMETERS, VERSION
 
 OVERLAY_SCHEMA_VERSION = "PiSD_0_8_8_overlay_settings_v2"
 OVERLAY_REDUCED_KEYS = {
@@ -93,5 +94,20 @@ def json_safe_overlay_settings(value: Any) -> dict[str, Any]:
                     cleaned[key] = numeric
             except Exception:
                 continue
+    # Optional versioned extension. Keep legacy flat keys exactly as before
+    # and never invent a complete calibration from partial/invalid metadata.
+    physical = source.get("physical_overlay")
+    if isinstance(physical, dict) and physical.get("schema_version") == VERSION:
+        engine = physical.get("engine")
+        if engine in ("legacy", "physical_v1") and all(
+            type(physical.get(key)) in (int, float)
+            and low <= physical[key] <= high
+            and math.isfinite(physical[key])
+            for key, (_, low, high) in PARAMETERS.items()
+        ):
+            cleaned["physical_overlay"] = {
+                "schema_version": VERSION, "engine": engine,
+                **{key: physical[key] for key in PARAMETERS},
+            }
     return cleaned
 

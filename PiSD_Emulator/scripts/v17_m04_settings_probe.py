@@ -23,34 +23,48 @@ def capture_v17_settings(browser,runtime,origin,output,revision):
         page.get_by_role("link",name="Settings",exact=True).click()
         expect(page.locator("#v17SettingsStatus")).to_contain_text("Saved settings loaded.",timeout=15000)
         neutral()
-        expect(page.locator("#v17DraftCount")).to_have_text("0 unsaved changes")
+        expect(page.locator("#v17DraftCount")).to_have_text("No changes")
         expect(page.locator("#v17Apply")).to_be_disabled()
         for name in ("AI Model","Camera","Overlays","Driving","Recording","Saved Data","Diagnostics"):
             select(name);expect(page.locator("[data-settings-category='"+name+"']")).to_be_visible()
         select("Driving");speed=page.locator('[data-field="manual_drive.speed"]')
+        # Driving mode belongs to the cockpit dock, not this Settings
+        # category. Inspect actual grouped rows and all visible labels.
         layout=page.evaluate("""() => {
-          const grid=document.querySelector('[data-settings-category="Driving"] .st-form-grid');
-          const mode=grid.querySelector('[data-field="ai_mode.output_mode"]');
-          const css=getComputedStyle(mode);
-          const canvas=document.createElement('canvas');
-          const context=canvas.getContext('2d');
-          context.font=css.font;
-          const labelWidth=context.measureText(mode.selectedOptions[0].text).width+42;
+          const section=document.querySelector('[data-settings-category="Driving"]');
+          const grids=[...section.querySelectorAll('.v17-setting-rows')].filter(el=>el.getClientRects().length);
           return {
-            columns:getComputedStyle(grid).gridTemplateColumns.trim().split(/\\s+/).length,
-            columnWidths:getComputedStyle(grid).gridTemplateColumns.trim().split(/\\s+/).map(value=>parseFloat(value)),
-            modeText:mode.selectedOptions[0].text,
-            modeTextWidth:labelWidth,
-            modeControlWidth:mode.clientWidth,
+            grids:grids.map(grid=>{
+              // auto-fit can report zero-sized empty tracks. Preserve the
+              // raw computed tracks and inspect actual occupied rows.
+              const tracks=getComputedStyle(grid).gridTemplateColumns.trim().split(/\\s+/).map(value=>parseFloat(value));
+              const g=grid.getBoundingClientRect();
+              const rows=[...grid.children].filter(el=>el.getClientRects().length).map(el=>{
+                const r=el.getBoundingClientRect();
+                return {width:r.width,height:r.height,x:r.x,y:r.y,
+                  contained:r.left>=g.left-1&&r.right<=g.right+1&&r.top>=g.top-1&&r.bottom<=g.bottom+1};
+              });
+              const columns=tracks.filter(width=>width>0);
+              return {columns:columns.length,columnWidths:columns,rawTracks:tracks,
+                emptyTracks:tracks.length-columns.length,rows};
+            }),
+            obsoleteModeControls:section.querySelectorAll('[data-field="ai_mode.output_mode"]').length,
             categoryTargets:[...document.querySelectorAll('.v17-settings-categories button')].map(b=>({
               name:b.textContent.trim(),width:b.getBoundingClientRect().width,height:b.getBoundingClientRect().height
             })),
-            clippedLabels:[...grid.querySelectorAll('label')].filter(label=>label.scrollWidth>label.clientWidth+1).map(label=>label.textContent.trim())
+            clippedLabels:grids.flatMap(grid=>[...grid.querySelectorAll('label')].filter(label=>label.scrollWidth>label.clientWidth+1).map(label=>label.textContent.trim()))
           };
         }""")
-        assert 1 <= layout["columns"] <= 4, layout
-        assert all(width>=250 for width in layout["columnWidths"]), layout
-        assert layout["modeTextWidth"]<=layout["modeControlWidth"], layout
+        assert layout["grids"] and layout["obsoleteModeControls"]==0,layout
+        for grid in layout["grids"]:
+            assert 1<=grid["columns"]<=4 and all(width>=250 for width in grid["columnWidths"]),grid
+            assert grid["rows"] and all(row["width"]>=250 and row["height"]>0 and row["contained"] for row in grid["rows"]),grid
+            # A collapsed track must not contain an actual row. Verify
+            # measured occupied x positions against the nonzero track count.
+            positions=[]
+            for row in grid["rows"]:
+                if not any(abs(row["x"]-x)<=1 for x in positions):positions.append(row["x"])
+            assert len(positions)==grid["columns"],grid
         assert all(t["height"]>=44 and t["width"]>=44 for t in layout["categoryTargets"]),layout
         assert not layout["clippedLabels"],layout
         report["checks"].append({"case":"desktop_settings_geometry","viewport":[1440,900],**layout})
@@ -63,7 +77,7 @@ def capture_v17_settings(browser,runtime,origin,output,revision):
         page.locator("body").evaluate("(body,theme)=>{if(theme===null)delete body.dataset.pisdTheme;else body.dataset.pisdTheme=theme}",original_theme)
         original=float(before["manual_drive"]["speed"]);new=.31 if original!=.31 else .32
         mark=len(requests)
-        speed.fill(str(new));expect(page.locator("#v17DraftCount")).to_have_text("1 unsaved changes")
+        speed.fill(str(new));expect(page.locator("#v17DraftCount")).to_have_text("1 unsaved")
         expect(page.locator("#v17Apply")).to_be_enabled()
         original_theme=page.locator("body").get_attribute("data-pisd-theme")
         for theme in ("dark","light","contrast"):
@@ -91,24 +105,24 @@ def capture_v17_settings(browser,runtime,origin,output,revision):
         # category is default merely because speed is default.
         if page.locator("#v17Discard").is_enabled():
             page.locator("#v17Discard").click()
-        expect(page.locator("#v17DraftCount")).to_have_text("0 unsaved changes")
+        expect(page.locator("#v17DraftCount")).to_have_text("No changes")
         expect(speed).to_have_value(str(original))
         assert not [r for r in requests[mark:] if r[0]=="POST"]
         speed.fill("2");page.locator("#v17Apply").click()
-        expect(page.locator("#v17SettingsStatus")).to_contain_text("Invalid value: manual_drive.speed")
+        expect(page.locator("#v17SettingsStatus")).to_contain_text("Invalid value: "+speed.evaluate("el=>el.labels[0].textContent.trim()"))
         assert not [r for r in requests[mark:] if r[0]=="POST"]
         speed.fill(str(new))
         with page.expect_request(lambda r:r.method=="POST" and r.url.endswith("/api/settings/apply")) as sent:
             page.locator("#v17Apply").click()
         assert sent.value.post_data_json["changes"]=={"manual_drive.speed":new},sent.value.post_data_json
-        expect(page.locator("#v17SettingsStatus")).to_contain_text("Applied and read back",timeout=15000)
+        expect(page.locator("#v17SettingsStatus")).to_have_text("Driving saved.",timeout=15000)
         writes=[r for r in requests[mark:] if r[0]=="POST"]
         assert len(writes)==1 and writes[0][1].endswith("/api/settings/apply"),writes
         expected=deepcopy(before);expected["manual_drive"]["speed"]=new
         assert api.get(origin+"/api/settings").json()["settings"]==expected
         page.reload(wait_until="domcontentloaded");expect(page.locator("#v17SettingsStatus")).to_contain_text("Saved settings loaded")
         select("Driving");expect(speed).to_have_value(str(new))
-        expect(page.locator("#v17DraftCount")).to_have_text("0 unsaved changes");neutral()
+        expect(page.locator("#v17DraftCount")).to_have_text("No changes");neutral()
         report["checks"].append({"case":"draft_discard_reset_apply_reload","posts":writes})
         for w,h in ((1440,900),(390,844)):
             page.set_viewport_size({"width":w,"height":h})
@@ -130,6 +144,11 @@ def capture_v17_settings(browser,runtime,origin,output,revision):
                 original_apply(data,restart)
                 return False,"M04 injected failure after mutation",camera.get_config()
             return original_apply(data,restart)
+        # Preserve another category's invalid raw draft even when Camera
+        # saves successfully; only the scoped Camera field may be sent.
+        select("Driving");speed.fill("")
+        select("Camera")
+        expect(page.locator("#v17DraftCount")).to_have_text("No changes · 1 in other categories")
         fps.fill(str(next_fps))
         with patch.object(camera,"apply_settings",side_effect=fail_once):
             with page.expect_response(lambda r:r.request.method=="POST" and r.url.endswith("/api/settings/apply")) as failure:
@@ -140,11 +159,18 @@ def capture_v17_settings(browser,runtime,origin,output,revision):
         assert camera.config.as_dict()==prior
         assert api.get(origin+"/api/settings").json()["settings"]==expected
         expect(fps).to_have_value(str(next_fps))
-        page.locator("#v17Apply").click()
-        expect(page.locator("#v17SettingsStatus")).to_contain_text("Applied and read back",timeout=15000)
+        with page.expect_request(lambda r:r.method=="POST" and r.url.endswith("/api/settings/apply")) as retry:
+            page.locator("#v17Apply").click()
+        assert retry.value.post_data_json["changes"]=={"camera.live_preview_fps":next_fps}
+        expect(page.locator("#v17SettingsStatus")).to_have_text("Camera saved.",timeout=15000)
+        select("Driving");expect(speed).to_have_value("")
+        expect(page.locator("#v17DraftCount")).to_have_text("1 unsaved")
+        page.locator("#v17Discard").click();expect(speed).to_have_value(str(new))
+        select("Camera")
         assert camera.config.as_dict()["live_preview_fps"]==next_fps
+        report["checks"].append({"case":"category_scoped_save_preserves_invalid_other_draft","changes":retry.value.post_data_json["changes"],"other_draft_retained":True})
         fps.fill(str(old_fps));page.locator("#v17Apply").click()
-        expect(page.locator("#v17SettingsStatus")).to_contain_text("Applied and read back",timeout=15000)
+        expect(page.locator("#v17SettingsStatus")).to_have_text("Camera saved.",timeout=15000)
         assert camera.config.as_dict()==prior and api.get(origin+"/api/settings").json()["settings"]==expected
         neutral();report["checks"].append({"case":"real_service_failure_rollback_retry","rollback_confirmed":True,"restored_original_camera_config":True})
         # Create an isolated recording; never delete preexisting library data.
@@ -200,10 +226,12 @@ def capture_v17_settings(browser,runtime,origin,output,revision):
         active_page=ctx.new_page()
         active_page.goto(origin+"/drive?mode=manual",wait_until="domcontentloaded")
         expect(active_page.locator("body")).to_have_attribute("data-pisd-v17-ready","true")
-        active_arm=active_page.locator("#mdrvArm")
-        active_arm.click()
+        # Startup may claim a neutral virtual lease; no hidden-checkbox
+        # click or motor request is synthesized by the test.
+        expect(active_page.locator("body")).to_have_attribute("data-v17-unified","true")
+        active_arm=active_page.locator("#aiEnableMotor")
         expect(active_arm).to_be_checked(timeout=10000)
-        active_page.locator("#mdrvDragPad").focus()
+        active_page.locator("#aiManualDrivePad").focus()
         with active_page.expect_response(lambda r:r.request.method=="POST" and r.url.endswith("/api/control/manual"),timeout=10000) as manual_command:
             active_page.keyboard.press("ArrowUp")
         assert manual_command.value.ok,manual_command.value.status
