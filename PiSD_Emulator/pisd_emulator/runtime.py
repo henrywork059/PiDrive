@@ -32,12 +32,21 @@ def default_workspace() -> Path:
 class PiSDRuntime:
     """Starts the production PiSD app with explicitly injected virtual devices."""
 
-    def __init__(self, repository_root: Path | str, workspace: Path | str | None = None, port: int = 5050, *, control_port: int = 8760):
+    def __init__(self, repository_root: Path | str, workspace: Path | str | None = None, port: int = 5050, *,
+                 control_port: int = 8760, qualify_unified_ai_watchdog: bool = False):
         self.repository_root = Path(repository_root).resolve()
         self.pisd_root = self.repository_root / "PiSD"
         if self.pisd_root.is_dir() and str(self.pisd_root) not in sys.path:
             sys.path.insert(0, str(self.pisd_root))
         self.workspace = Path(workspace).expanduser().resolve() if workspace else default_workspace()
+        if type(qualify_unified_ai_watchdog) is not bool:
+            raise ValueError("Explicit Boolean qualification flag required.")
+        if qualify_unified_ai_watchdog and (workspace is None
+                or self.workspace == default_workspace().resolve()
+                or self.workspace == self.pisd_root.resolve()
+                or (self.workspace.exists() and (not self.workspace.is_dir() or any(self.workspace.iterdir())))):
+            raise ValueError("Unified watchdog candidate requires a new empty explicit isolated workspace.")
+        self._qualify_unified_ai_watchdog = qualify_unified_ai_watchdog
         self.port = self._validate_port(port)
         self.control_port = self._validate_port(control_port)
         self._generation = 0
@@ -123,6 +132,8 @@ class PiSDRuntime:
                     emulator=self,
                     runtime_root=self.workspace,
                     emulator_frame_port=self.control_port,
+                    **({"qualify_actuator_recovery": True, "qualify_ai_watchdog": True,
+                        "qualify_unified_ai_watchdog": True} if self._qualify_unified_ai_watchdog else {}),
                 )
                 self._diagnostics.install(app, self._generation + 1)
                 self._service_faults.install(app)

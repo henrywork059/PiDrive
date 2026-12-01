@@ -11,6 +11,7 @@ A blocked adapter/process/OS can still delay software neutralization.
 """
 from __future__ import annotations
 
+import math
 import threading
 import time
 
@@ -20,13 +21,23 @@ class ProgressRejected(RuntimeError):
 
 
 class ProvisionalAIProgressWatchdog:
-    def __init__(self, motor, *, test_budget_ns: int, clock=time.monotonic_ns, qualification_key=None):
+    def __init__(self, motor, *, test_budget_ns: int, clock=time.monotonic_ns, qualification_key=None,
+                 manual_profile=False):
         if motor.requested_hardware or motor.hardware_enabled:
             raise ValueError("Provisional watchdog is restricted to hardware-disabled tests.")
         if type(test_budget_ns) is not int or test_budget_ns <= 0:
             raise ValueError("Explicit positive integer test budget required; D02 unapproved.")
+        if type(manual_profile) is not bool or (manual_profile and (
+                qualification_key is None or not getattr(motor, "_qualification_watchdog_required", False)
+                or getattr(motor, "_qualification_session", None) is None)):
+            raise ValueError("Manual watchdog profile requires an isolated scoped qualification session.")
         self._motor = motor
         self._qualification_key = qualification_key
+        self.manual_profile = manual_profile
+        self._manual_value = 0.0
+        self._manual_deadline = None
+        self._manual_requires_fresh = False
+        self._manual_pressed_at = None
         self._terminal_deadline = None
         self._clock = clock
         self._budget = test_budget_ns
@@ -70,9 +81,11 @@ class ProvisionalAIProgressWatchdog:
         if self._state != "armed":
             return
         self._state = reason  # revoke before requesting neutral
-        self._expired_at = self._clock() if reason == "expired" else None
-        self._terminal_deadline = self._deadline
+        self._expired_at = self._clock() if reason in {"expired", "manual_expired"} else None
+        self._terminal_deadline = self._manual_deadline if reason == "manual_expired" else self._deadline
         self._deadline = None
+        self._manual_deadline = None
+        self._manual_value = 0.0
         try:
             if self._qualification_key is not None:
                 self._neutral = self._motor._qualification_watchdog_stop(self._generation, self._qualification_key)
@@ -92,15 +105,61 @@ class ProvisionalAIProgressWatchdog:
             self._state = "superseded"
             self._terminal_deadline = self._deadline
             self._deadline = None
+            self._manual_deadline = None
+            self._manual_value = 0.0
             self._condition.notify_all()
             return False
         if self._motor.output_inhibited():
             self._finish_locked("inhibited")
             return False
-        if self._clock() >= self._deadline:
+        now = self._clock()
+        if self._manual_deadline is not None and self._manual_deadline <= self._deadline and now >= self._manual_deadline:
+            self._finish_locked("manual_expired")
+            return False
+        if now >= self._deadline:
             self._finish_locked("expired")
             return False
         return True
+
+    def set_manual_input(self, generation, *, value, timeout_ns):
+        """Isolated-only held input. Input never renews the inference deadline.
+
+        On release or a new press, confirm zero and advance the generation
+        inside the same motor boundary. Discard any pre-transition inference.
+        """
+        if (not self.manual_profile or type(value) not in (int, float)
+                or not math.isfinite(value) or not 0 <= value <= 1
+                or type(timeout_ns) is not int or timeout_ns <= 0):
+            raise ProgressRejected("Invalid isolated manual throttle input.")
+        with self._condition:
+            if not self._check_locked() or generation != self._generation:
+                raise ProgressRejected("Manual input has no current watchdog authority.")
+            now = self._clock()
+            if (value == 0) != (self._manual_value == 0):
+                try:
+                    confirmed, successor = self._motor._qualification_release_ai(
+                        self._generation, self._qualification_key)
+                except Exception:
+                    self._finish_locked("manual_release_failed")
+                    raise
+                if confirmed is not True or type(successor) is not int:
+                    self._finish_locked("manual_release_failed")
+                    raise ProgressRejected("Isolated manual throttle neutral not confirmed.")
+                self._generation = successor
+                self._manual_requires_fresh = True
+                self._manual_pressed_at = now if value > 0 else None
+            self._manual_value = float(value)
+            self._manual_deadline = now + timeout_ns if value > 0 else None
+            # Check the unchanged AI deadline and new input deadline even if
+            # the adapter neutral call consumed time.
+            if not self._check_locked():
+                raise ProgressRejected("Watchdog expired during manual input transition.")
+            self._condition.notify_all()
+            return self._generation, self._manual_deadline
+
+    def manual_waiting_for_fresh(self):
+        with self._condition:
+            return self.manual_profile and self._manual_requires_fresh
 
     def poll(self):
         """Deterministic test hook; worker performs the same check independently."""
@@ -111,7 +170,10 @@ class ProvisionalAIProgressWatchdog:
         with self._condition:
             try:
                 while self._check_locked():
-                    remaining = self._deadline - self._clock()
+                    deadline = self._deadline
+                    if self._manual_deadline is not None:
+                        deadline = min(deadline, self._manual_deadline)
+                    remaining = deadline - self._clock()
                     self._condition.wait(timeout=max(0., remaining / 1_000_000_000))
             except Exception:
                 self._finish_locked("worker_failed")
@@ -146,6 +208,18 @@ class ProvisionalAIProgressWatchdog:
                 self._finish_locked("expired")
                 raise ProgressRejected("Inference completion is too old to authorize motion.")
             old_deadline = self._deadline
+            old_manual_deadline = self._manual_deadline
+            if self.manual_profile:
+                if (type(throttle) not in (int, float) or not math.isfinite(throttle)
+                        or not 0 <= throttle <= self._manual_value
+                        or (throttle == 0 and steering != 0)):
+                    self._finish_locked("manual_command_invalid")
+                    raise ProgressRejected("Output exceeds held forward input or requests a zero-throttle pivot.")
+                if throttle > 0 and self._manual_requires_fresh and (
+                        reused or self._manual_pressed_at is None
+                        or inference_started_ns < self._manual_pressed_at):
+                    self._finish_locked("manual_freshness_invalid")
+                    raise ProgressRejected("Fresh post-press inference required.")
             # A failed or superseded commit must not extend authorization.
             try:
                 kwargs = {"watchdog_key": self._qualification_key} if self._qualification_key is not None else {}
@@ -160,6 +234,9 @@ class ProvisionalAIProgressWatchdog:
             # If an adapter call itself blocked across the deadline, neutralize
             # immediately on return; this cannot bound a blocked adapter call.
             now = self._clock()
+            if old_manual_deadline is not None and now >= old_manual_deadline:
+                self._finish_locked("manual_expired")
+                raise ProgressRejected("Commit completed after held-input deadline.")
             if now >= old_deadline or (not reused and now >= inference_finished_ns + self._budget):
                 self._finish_locked("expired")
                 raise ProgressRejected("Commit completed after authorization deadline.")
@@ -167,6 +244,9 @@ class ProvisionalAIProgressWatchdog:
                 self._last_frame = frame_seq
                 self._last_fresh_ns = inference_finished_ns
                 self._deadline = inference_finished_ns + self._budget
+                if (self.manual_profile and self._manual_pressed_at is not None
+                        and inference_started_ns >= self._manual_pressed_at):
+                    self._manual_requires_fresh = False
             self._condition.notify_all()
             return result
 
@@ -179,6 +259,9 @@ class ProvisionalAIProgressWatchdog:
                     "last_fresh_ns": self._last_fresh_ns, "neutral_confirmed": self._neutral,
                     "expired_at_ns": self._expired_at, "stop_finished_at_ns": self._stop_finished_at,
                     "worker_alive": bool(self._thread and self._thread.is_alive()),
+                    **({"manual_profile": True, "held_input_deadline_ns": self._manual_deadline,
+                        "manual_waiting_for_fresh": self._manual_requires_fresh}
+                       if self.manual_profile else {}),
                     "prototype_only": True, "production_deadline_approved": False}
 
     def close(self):

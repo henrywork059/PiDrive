@@ -458,6 +458,32 @@ class MotorService:
             self._qualification_claim = None
             return self._stop_locked()
 
+    def _qualification_release_ai(self, generation, key):
+        """Isolated D02 successor: preserve the current session only at confirmed zero.
+
+        No new claim, deadline renewal or physical authority is issued.
+        The caller's watchdog retains the original AI progress deadline.
+        """
+        with self._lock:
+            if (self.requested_hardware or self.hardware_enabled
+                    or self._qualification_session is None
+                    or not self._qualification_watchdog_required
+                    or self._qualification_claim is None
+                    or self._qualification_ai_generation != generation
+                    or self._output_generation != generation
+                    or key is None or key is not self._qualification_ai_watchdog_key
+                    or self.output_inhibited()):
+                return None, None
+            claim = self._qualification_claim
+            if self._stop_locked() is not True:
+                self._qualification_claim = None
+                return False, None
+            if self._qualification_claim != claim or self.output_inhibited():
+                return None, None
+            self._qualification_ai_generation = self._output_generation
+            self._qualification_ai_watchdog_key = key
+            return True, self._output_generation
+
     def commit_ai_generation(self, generation: int, *, steering: float, throttle: float, watchdog_key=None):
         """Check ownership and commit under the same motor lock."""
         with self._lock:

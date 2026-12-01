@@ -69,6 +69,7 @@ def create_app(
     emulator_frame_port: int | None = None,
     qualify_actuator_recovery: bool = False,
     qualify_ai_watchdog: bool = False,
+    qualify_unified_ai_watchdog: bool = False,
     experimental_physical_overlay: bool = False,
 ):
     if type(experimental_physical_overlay) is not bool or (experimental_physical_overlay and (hardware_enabled is not True or emulator is not None)):
@@ -77,6 +78,10 @@ def create_app(
         raise ValueError("Actuator recovery qualification requires an explicit isolated hardware-disabled workspace.")
     if type(qualify_ai_watchdog) is not bool or (qualify_ai_watchdog and not qualify_actuator_recovery):
         raise ValueError("D02 qualification requires explicit isolated D01 simulation mode.")
+    if type(qualify_unified_ai_watchdog) is not bool or (qualify_unified_ai_watchdog and (
+            not qualify_ai_watchdog or not qualify_actuator_recovery or hardware_enabled is not False
+            or emulator is None or runtime_root is None)):
+        raise ValueError("Unified AI watchdog candidate requires explicit isolated virtual D01/D02 mode.")
     if emulator is not None and hardware_enabled:
         raise ValueError("PiSD Emulator cannot be started with hardware enabled.")
     if emulator_frame_port is not None and (emulator is None or type(emulator_frame_port) is not int or not 1024 <= emulator_frame_port <= 65535):
@@ -132,7 +137,8 @@ def create_app(
     recording_service = RecordingService(data_root, settings_provider=settings_manager.get, source_metadata=source_metadata)
     recording_transition = AIRecordingTransition(recording_service)
     ai_drive_service = AIDriveService(data_root, runtime_settings.get("ai_mode") or {},
-                                      **({"qualify_ai_watchdog":True} if qualify_ai_watchdog else {}))
+                                      **({"qualify_ai_watchdog":True} if qualify_ai_watchdog else {}),
+                                      **({"qualify_unified_ai_watchdog":True} if qualify_unified_ai_watchdog else {}))
 
     app = Flask(
         __name__,
