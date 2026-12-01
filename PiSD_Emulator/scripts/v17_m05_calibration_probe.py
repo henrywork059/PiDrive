@@ -306,7 +306,7 @@ def capture_v17_calibration(browser,runtime,origin,output,revision):
         # Remove any failed fixture before restoring actual runtime state.
         report["stage_before_cleanup"]=report.get("last_stage")
         checkpoint("cleanup started")
-        page.unroute_all(behavior="ignoreErrors")
+        page.unroute_all()  # Do not suppress errors from outstanding route callbacks.
         if api.get(origin+"/api/recording/status").json()["recording"].get("active_session"):
             api.post(origin+"/api/recording/stop",data={})
         api.post(origin+"/api/control/stop",data={})
