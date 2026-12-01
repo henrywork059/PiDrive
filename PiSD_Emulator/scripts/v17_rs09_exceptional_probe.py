@@ -188,7 +188,7 @@ def capture_rs09_exceptional(chromium, browser, runtime, origin, repo_root, outp
                     assert abs(result-factor)<.001,result
                     page.wait_for_function("""([dpr,width,factor])=>
                         Math.abs(devicePixelRatio/dpr-factor)<.05&&Math.abs(innerWidth*factor-width)<=3
-                    """,[baseline["dpr"],baseline["viewport"][0],factor],timeout=15000)
+                    """,arg=[baseline["dpr"],baseline["viewport"][0],factor],timeout=15000)
                     row=layout(page,f"zoom-{int(factor*100)}-after",flow=factor==2.5)
                     stop(page)
                     report["checks"].append({"case":"native_tab_zoom","factor":factor,
