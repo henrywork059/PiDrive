@@ -286,7 +286,34 @@ class PackageTests(unittest.TestCase):
                 patched = self.commit("v1 patch")
                 self.assertEqual(package_base(self.root, patched, c), promoted)
                 p.expected(self.root, c, promoted, patched)
+                # A 1.0.1 -> 1.1.0 jump is not the authorized migration.
                 self.write(c + "/" + marker, self.marker(c, (1, 1, 0)))
+                self.write(p.note_path(c, (1, 1, 0)),
+                           f"Package baseline: {patched}\nRelease transition: 1.0.1 -> 1.1.0\n")
+                invalid = self.commit("unauthorized source version")
+                with self.assertRaisesRegex(ValueError, "Unauthorized"):
+                    p.expected(self.root, c, patched, invalid)
+                self.git("checkout", "--detach", promoted)
+                self.write(c + "/" + marker, self.marker(c, (1, 1, 0)))
+                self.write(p.note_path(c, (1, 1, 0)), f"Package baseline: {promoted}\n")
+                bad = self.commit("missing 1.1 transition declaration")
+                with self.assertRaisesRegex(ValueError, "Unauthorized"):
+                    p.expected(self.root, c, promoted, bad)
+                self.write(p.note_path(c, (1, 1, 0)),
+                           f"Package baseline: {promoted}\nRelease transition: 1.0.0 -> 1.1.0\n")
+                v11 = self.commit("owner-authorized 1.1 candidate")
+                self.assertEqual(package_base(self.root, v11, c), promoted)
+                archive = self.root / (c + "-v11.zip")
+                p.build(self.root, c, promoted, v11, archive)
+                self.git("checkout", "--detach", promoted)
+                self.assertEqual(p.validate(self.root, c, promoted, v11, archive)["target_version"], "1.1.0")
+                self.git("checkout", "--detach", v11)
+                self.write(c + "/" + marker, self.marker(c, (1, 1, 1)))
+                self.write(p.note_path(c, (1, 1, 1)), "forward 1.1 patch")
+                patched11 = self.commit("v11 patch")
+                self.assertEqual(package_base(self.root, patched11, c), v11)
+                p.expected(self.root, c, v11, patched11)
+                self.write(c + "/" + marker, self.marker(c, (1, 2, 0)))
                 invalid = self.commit("unauthorized family")
                 with self.assertRaisesRegex(ValueError, "Wrong version family"):
                     p.version(self.root, invalid, c)
