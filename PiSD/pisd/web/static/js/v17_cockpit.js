@@ -742,27 +742,103 @@
     });
   }
 
-  // The existing cockpit aspect observer continues to own decoded ratio.
-  // Only the header measurement is new, so large text and narrow widths
-  // do not push a nominally full-height camera underneath the sticky STOP.
+  // RS01–RS10: one presentation owner, measured inside the iframe.
+  // Classify the available viewport, not a device name or the host screen.
   const modeDock=byId("v17DrivingModeDock");
-  const measure = () => {
-    document.body.style.setProperty("--v17-header-height", `${Math.ceil(header.getBoundingClientRect().height)}px`);
-    if(modeDock)stage.style.setProperty("--v17-mode-dock-height",Math.ceil(modeDock.getBoundingClientRect().height)+"px");
-    if(unified){
-      // Measure real control boxes rather than infer them from viewport width.
-      // No motor or camera operations occur here.
-      const w=stage.clientWidth,h=stage.clientHeight;
-      const iconSize=Math.max(44,Math.round(Math.min(w,h)*.07));
-      const gap=Math.max(5,Math.round(iconSize*.18));
-      stage.style.setProperty("--v17-icon-size",iconSize+"px");
-      stage.style.setProperty("--v17-icon-gap",gap+"px");
-      const compact=w<660;
-      stage.dataset.v17ControlLayout=compact?"stacked":"aligned";
-      const size=Math.max(88,Math.min(208,Math.floor(h*(compact ? .34 : .39)),Math.floor(w*(compact ? .38 : .24))));
-      stage.style.setProperty("--v17-joystick-size",size+"px");
-      stage.style.setProperty("--v17-joystick-height",size+"px");
+  const px=(el,name,value)=>{
+    const next=Math.round(value)+"px";
+    if(el.style.getPropertyValue(name)!==next)el.style.setProperty(name,next);
+  };
+  const unit=(value,min,max)=>Math.max(min,Math.min(max,value));
+  const profile=(width,height)=>{
+    // 1024px tablets and narrow embedded windows are compact; 1366x768
+    // laptops are large. A short landscape window is independently compact.
+    const compact=Math.max(unit((1280-width)/256,0,1),unit((650-height)/170,0,1));
+    return .14+.04*compact;
+  };
+  // A resize during a captured pointer gesture invalidates its geometry.
+  // Reuse the real controller's pointercancel/neutral path; never synthesize
+  // pointerdown, motion, AI start, enable or a replacement authority claim.
+  const gestures=new Map();
+  const rectFor=el=>{const r=el.getBoundingClientRect();return [r.left,r.top,r.width,r.height];};
+  const changed=(a,b)=>a.some((v,i)=>Math.abs(v-b[i])>1);
+  function cancelChangedGesture(el){
+    const active=gestures.get(el);
+    if(!active)return false;
+    if(!el.hasPointerCapture(active.id)){gestures.delete(el);return false;}
+    if(!el.hidden&&!changed(active.rect,rectFor(el)))return false;
+    gestures.delete(el);
+    el.dispatchEvent(new PointerEvent("pointercancel",{pointerId:active.id,bubbles:true}));
+    if(el.hasPointerCapture(active.id))el.releasePointerCapture(active.id);
+    return true;
+  }
+  if(unified)for(const el of [pad,byId("v17ManualThrottlePad")].filter(Boolean)){
+    el.addEventListener("pointerdown",event=>{
+      if(event.isTrusted&&!gestures.has(el))gestures.set(el,{id:event.pointerId,rect:rectFor(el)});
+    },true);
+    el.addEventListener("pointermove",event=>{
+      if(gestures.get(el)?.id===event.pointerId&&cancelChangedGesture(el)){
+        event.preventDefault();event.stopImmediatePropagation();
+      }
+    },true);
+    for(const type of ["pointerup","pointercancel","lostpointercapture"]){
+      el.addEventListener(type,event=>{if(gestures.get(el)?.id===event.pointerId)gestures.delete(el);},true);
     }
+  }
+  const measure = () => {
+    if(unified){
+      const vw=document.documentElement.clientWidth;
+      const vh=document.documentElement.clientHeight;
+      const ratio=profile(vw,vh);
+      // The header uses an independent viewport reference to avoid a
+      // feedback loop: header height changes stage height, not vice versa.
+      px(document.body,"--v17-header-control",Math.max(44,Math.round(Math.min(vw,vh)*ratio*.62)));
+      const w=stage.clientWidth,h=stage.clientHeight;
+      if(w>0&&h>0){
+        const preferred=Math.max(44,Math.round(Math.min(w,h)*ratio));
+        const preferredJoy=Math.max(88,Math.round(h*.45));
+        function geometry(b){
+          const gap=Math.max(6,Math.round(b*.18));
+          const edge=Math.max(8,Math.round(b*.22));
+          const modeWidth=3*b+2*gap;
+          const side=Math.floor((w-modeWidth)/2-2*edge-gap);
+          const stacked=w<660||side<Math.max(88,b+2*gap);
+          const horizontal=stacked||h<4.5*b+4*gap+2*edge;
+          const captureWidth=(horizontal?2*b+gap:b)+2*gap;
+          const captureHeight=(horizontal?b:2*b+gap)+Math.max(44,Math.round(b*.7))+2*gap;
+          const bottomReserve=stacked?b+2*gap:0;
+          const availableHeight=h-bottomReserve-2*edge;
+          const joySpace=stacked?w-captureWidth-3*edge-gap:side;
+          const joy=Math.floor(Math.min(preferredJoy,joySpace,availableHeight));
+          const captureFits=stacked?captureWidth+88+3*edge+gap<=w:captureWidth<=side;
+          const fits=modeWidth+2*edge<=w&&captureFits&&joy>=88&&
+            availableHeight>=b+gap+captureHeight;
+          return {b,gap,edge,stacked,horizontal,joy,side,captureWidth,bottomReserve,availableHeight,fits};
+        }
+        let layout=geometry(preferred);
+        // Only reduce the preferred size when the rearranged controls
+        // cannot fit. The floor remains a real 44 CSS px target.
+        while(!layout.fits&&layout.b>44)layout=geometry(layout.b-1);
+        const {b,gap,edge,stacked,horizontal,side,bottomReserve,availableHeight}=layout;
+        const size=Math.max(88,layout.joy);
+        const captureLimit=stacked?w-size-3*edge-gap:side;
+        stage.dataset.v17ControlLayout=stacked?"stacked":"aligned";
+        stage.dataset.v17CaptureLayout=horizontal?"horizontal":"vertical";
+        stage.dataset.v17AuthorityPlacement=availableHeight-size>=b+2*gap?"side":"top";
+        stage.dataset.v17SizingProfile=ratio>=.1799?"compact":ratio<=.1401?"large":"transition";
+        px(stage,"--v17-icon-size",b);
+        px(stage,"--v17-icon-gap",gap);
+        px(stage,"--v17-edge",edge);
+        px(stage,"--v17-joystick-size",size);
+        px(stage,"--v17-joystick-height",size);
+        px(stage,"--v17-capture-limit",Math.max(44,captureLimit));
+        px(stage,"--v17-capture-height-limit",Math.max(b+44,availableHeight-b-gap));
+        px(stage,"--v17-bottom-reserve",bottomReserve);
+      }
+    }
+    px(document.body,"--v17-header-height",Math.ceil(header.getBoundingClientRect().height));
+    if(modeDock)px(stage,"--v17-mode-dock-height",Math.ceil(modeDock.getBoundingClientRect().height));
+    for(const el of gestures.keys())cancelChangedGesture(el);
   };
   measure();
   const observer = new ResizeObserver(measure);
