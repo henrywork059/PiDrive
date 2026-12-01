@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import atexit
+from functools import wraps
 import secrets
 import threading
 import time
@@ -130,6 +131,7 @@ class _MotorDriver:
         self.pwm_reverse = None
         self.side = side
         self.reporter = reporter
+        self.setup_failed = False
         self.hardware_enabled = bool(hardware_enabled and GPIO_AVAILABLE)
         if self.hardware_enabled:
             try:
@@ -140,9 +142,11 @@ class _MotorDriver:
                 self.pwm_forward.start(0.0)
                 self.pwm_reverse.start(0.0)
             except Exception as exc:
+                # Keep partial PWM handles so cleanup can attempt both pins.
+                # Never advertise a failed physical setup as successful simulated output.
+                self.setup_failed = True
                 self.hardware_enabled = False
-                self.pwm_forward = None
-                self.pwm_reverse = None
+                self.close()
                 self.reporter.report(
                     PiSDErrorCodes.MOTOR_GPIO_SETUP_FAILED,
                     f"Failed to set up {side} motor GPIO/PWM; output disabled: {exc}",
@@ -152,6 +156,8 @@ class _MotorDriver:
 
     def set_speed(self, speed: float) -> bool:
         speed = clamp_float(speed, -1.0, 1.0, 0.0)
+        if self.setup_failed:
+            return False
         if not self.hardware_enabled:
             return True
         try:
@@ -175,21 +181,59 @@ class _MotorDriver:
             return False
 
     def stop(self) -> bool:
-        return self.set_speed(0.0)
+        if not self.hardware_enabled and not self.setup_failed:
+            return True
+        # A failed forward-pin write must not suppress the reverse-pin STOP.
+        confirmed = not self.setup_failed
+        for pwm in (self.pwm_forward, self.pwm_reverse):
+            if pwm is None:
+                confirmed = False
+                continue
+            try:
+                pwm.ChangeDutyCycle(0.0)
+            except Exception as exc:
+                confirmed = False
+                self.reporter.report(
+                    PiSDErrorCodes.MOTOR_STOP_FAILED,
+                    f"Failed to neutralize {self.side} motor PWM: {exc}",
+                    context={"side": self.side}, exc=exc,
+                )
+        return confirmed
 
-    def close(self) -> None:
-        self.stop()
+    def close(self) -> bool:
+        confirmed = self.stop()
         for pwm in (self.pwm_forward, self.pwm_reverse):
             try:
                 if pwm is not None:
                     pwm.stop()
             except Exception as exc:
+                confirmed = False
                 self.reporter.report(
                     PiSDErrorCodes.MOTOR_CLOSE_FAILED,
                     f"Failed to stop PWM on {self.side} motor: {exc}",
                     context={"side": self.side},
                     exc=exc,
                 )
+        return confirmed
+
+
+class StaleOutputGeneration(RuntimeError):
+    """A superseded operation may not touch motor output."""
+
+
+def _track_qualification_timed_operation(method):
+    @wraps(method)
+    def tracked(self, *args, **kwargs):
+        if self._qualification_session is None:
+            return method(self, *args, **kwargs)
+        with self._lock:
+            self._qualification_timed_operations += 1
+        try:
+            return method(self, *args, **kwargs)
+        finally:
+            with self._lock:
+                self._qualification_timed_operations -= 1
+    return tracked
 
 
 class MotorService:
@@ -204,7 +248,13 @@ class MotorService:
         config: dict[str, Any] | None = None,
         hardware_enabled: bool = False,
         output_sink: Callable[[dict[str, Any]], None] | None = None,
+        *, qualify_actuator_recovery: bool = False, qualify_ai_watchdog: bool = False,
     ):
+        if type(qualify_actuator_recovery) is not bool or (qualify_actuator_recovery and hardware_enabled):
+            raise ValueError("Actuator recovery qualification is hardware-disabled only.")
+        if type(qualify_ai_watchdog) is not bool or (qualify_ai_watchdog and not qualify_actuator_recovery):
+            raise ValueError("AI watchdog qualification requires isolated D01 authority.")
+        self._qualification_watchdog_required = qualify_ai_watchdog
         self.config = MotorConfig()
         self.config.apply(config or {})
         self.requested_hardware = bool(hardware_enabled)
@@ -231,6 +281,20 @@ class MotorService:
         self._manual_command_timed_out = False
         self._lease_thread = None
         self._lease_closed = False
+        # D01 qualification remains simulation-only; lifecycle faults are never
+        # cleared by a successful STOP or the scoped motion-fault recovery.
+        self._actuator_fault_latched = False
+        self._actuator_lifecycle_fault = False
+        self._neutral_unconfirmed = False
+        self._output_confirmed = True
+        self._fault_generation = 0
+        self._output_generation = 0
+        self._qualification_session = secrets.token_hex(16) if qualify_actuator_recovery else None
+        self._qualification_claim = None
+        self._qualification_ai_generation = None
+        self._qualification_ai_watchdog_key = None
+        self._qualification_request = threading.local()
+        self._qualification_timed_operations = 0
         self._last_sim_log_at = 0.0
         if hardware_enabled and not GPIO_AVAILABLE:
             self._record(
@@ -252,10 +316,22 @@ class MotorService:
         self.left = _MotorDriver(*self.config.left_pins, self.config.pwm_frequency_hz, self.hardware_enabled, self.errors, "left")
         self.right = _MotorDriver(*self.config.right_pins, self.config.pwm_frequency_hz, self.hardware_enabled, self.errors, "right")
         if self.hardware_enabled and not (self.left.hardware_enabled and self.right.hardware_enabled):
+            # A partial physical initialization is not the no-GPIO simulation
+            # fallback: the other channel may still have active PWM handles.
+            with self._lock:
+                self._actuator_fault_latched = True
+                self._actuator_lifecycle_fault = True
+                self._fault_generation += 1
+                self._stop_locked()
+                for driver in (self.left, self.right):
+                    self._close_driver_locked(driver)
+                self._output_confirmed = False
+                self._neutral_unconfirmed = True
+                self.last_command["adapter_output_confirmed"] = False
             self.hardware_enabled = False
             self._record(
                 PiSDErrorCodes.MOTOR_GPIO_SETUP_FAILED,
-                "One or more motor drivers failed to initialise; motor service is in simulation mode.",
+                "One or more motor drivers failed to initialise; physical output inhibited.",
             )
         atexit.register(self.close)
 
@@ -292,16 +368,154 @@ class MotorService:
                     "manual_command_timeout_s": self.manual_command_timeout_s,
                     "manual_command_timed_out": self._manual_command_timed_out,
                     "manual_lease_active": self._manual_lease_deadline is not None,
+                    "actuator_fault_latched": self._actuator_fault_latched,
+                    "actuator_lifecycle_fault": self._actuator_lifecycle_fault,
+                    "neutral_unconfirmed": self._neutral_unconfirmed,
+                    "actuator_fault_generation": self._fault_generation,
+                    "output_generation": self._output_generation,
+                    "adapter_output_confirmed": self._output_confirmed,
+                    "adapter_accepted_output": {"left": self.last_left, "right": self.last_right} if self._output_confirmed else None,
+                    "physical_readback": None,
                     "last_error": str(self.last_error),
                     "last_error_code": str(self.last_error_code),
                 }
             )
+            if self._qualification_session is not None:
+                data["actuator_recovery_session"] = self._qualification_session
+                data["qualification_timed_operations"] = self._qualification_timed_operations
             data.update(self.errors.status_fields(limit=5))
             return data
 
     def status(self) -> dict[str, Any]:
         return self.get_config()
 
+    def output_generation(self) -> int:
+        with self._lock:
+            return self._output_generation
+
+    def stop_if_generation(self, generation: int) -> bool | None:
+        """None means another command/STOP owns output; never stop its output."""
+        with self._lock:
+            if generation != self._output_generation:
+                return None
+            return self._stop_locked()
+
+    def neutralize_ai_generation(self, generation):
+        """Ordinary V17 held-throttle release: neutralize only the owned generation.
+
+        Return the successor generation atomically; never grant isolated D01/D02
+        authority or neutralize a newer owner. None means superseded, not STOP failure.
+        """
+        with self._lock:
+            if self._qualification_session is not None or type(generation) is not int or generation != self._output_generation:
+                return None, None
+            confirmed = self._stop_locked()
+            return confirmed, self._output_generation if confirmed else None
+
+    def _qualification_grant(self, token):
+        with self._lock:
+            if (self._qualification_session is None or self.output_inhibited()
+                    or self._qualification_timed_operations or not self._output_confirmed
+                    or self._manual_lease_deadline is not None
+                    or any(v != 0.0 for v in (self.last_left, self.last_right,
+                                              self.last_intended_left, self.last_intended_right))):
+                return False
+            self._qualification_claim = token
+            self._qualification_ai_generation = None
+            self._qualification_ai_watchdog_key = None
+            return True
+
+    def _qualification_revoke(self):
+        with self._lock:
+            self._qualification_claim = None
+            self._qualification_ai_generation = None
+            self._qualification_ai_watchdog_key = None
+            self._clear_manual_lease_locked()
+
+    def _qualification_enter(self, token):
+        self._qualification_request.token = token
+
+    def _qualification_leave(self):
+        self._qualification_request.token = None
+
+    def _qualification_begin_ai(self, *, watchdog_key=None):
+        with self._lock:
+            if (self._qualification_claim is None
+                    or getattr(self._qualification_request, "token", None) != self._qualification_claim
+                    or self.output_inhibited()):
+                raise StaleOutputGeneration("Fresh scoped AI start authority required.")
+            if self._qualification_watchdog_required and watchdog_key is None:
+                raise StaleOutputGeneration("D02 AI start requires a watchdog session.")
+            self._qualification_ai_watchdog_key = watchdog_key
+            self._qualification_ai_generation = self._output_generation
+            return self._output_generation
+
+    def _qualification_watchdog_stop(self, generation, key):
+        with self._lock:
+            if (generation != self._output_generation or key is None
+                    or key is not self._qualification_ai_watchdog_key):
+                return None
+            self._qualification_claim = None
+            return self._stop_locked()
+
+    def commit_ai_generation(self, generation: int, *, steering: float, throttle: float, watchdog_key=None):
+        """Check ownership and commit under the same motor lock."""
+        with self._lock:
+            if generation != self._output_generation:
+                raise StaleOutputGeneration("AI output generation superseded.")
+            qualified = self._qualification_session is not None
+            if qualified and (self._qualification_claim is None or self._qualification_ai_generation != generation):
+                raise StaleOutputGeneration("AI generation has no scoped driving authority.")
+            if self._qualification_watchdog_required and (watchdog_key is None or watchdog_key is not self._qualification_ai_watchdog_key):
+                raise StaleOutputGeneration("D02 AI commit requires its registered watchdog session.")
+            if qualified:
+                self._qualification_request.ai_commit = True
+            try:
+                left, right = self.update(steering=steering, throttle=throttle, control_source="ai")
+                if qualified:
+                    self._qualification_ai_generation = self._output_generation
+                return left, right, self._output_generation, self.status()
+            finally:
+                if qualified:
+                    self._qualification_request.ai_commit = False
+
+    def output_inhibited(self) -> bool:
+        with self._lock:
+            return self._actuator_fault_latched or self._neutral_unconfirmed or self._lease_closed
+
+    def _recover_simulated_motion_fault(self, *, fault_generation, output_generation, recovery_session=None):
+        """Internal D01 qualification entry; caller holds authority and AI guards.
+
+        Never enable hardware, repair a lifecycle failure, or authorize motion.
+        A checked prior neutral and a new successful STOP are both mandatory.
+        """
+        with self._lock:
+            if (self.requested_hardware or self.hardware_enabled or self._lease_closed
+                    or self._qualification_session is None):
+                return False, "Recovery qualification requires an open hardware-disabled opt-in adapter."
+            if recovery_session != self._qualification_session:
+                return False, "Recovery request belongs to a different qualification session."
+            if self._qualification_claim is not None or self._qualification_timed_operations:
+                return False, "Release authority and finish timed operations before recovery."
+            if self._actuator_lifecycle_fault:
+                return False, "Driver lifecycle fault requires separate resolution."
+            if not self._actuator_fault_latched:
+                return False, "No motion fault is latched."
+            if (type(fault_generation) is not int or fault_generation != self._fault_generation
+                    or type(output_generation) is not int or output_generation != self._output_generation):
+                return False, "Recovery request is stale; inspect current fault and output generations."
+            if (self._manual_lease_deadline is not None or self._neutral_unconfirmed
+                    or self._output_confirmed is not True
+                    or any(value != 0.0 for value in (self.last_left, self.last_right,
+                                                       self.last_intended_left, self.last_intended_right))):
+                return False, "Explicit STOP and confirmed idle neutral are required."
+            if not self._stop_locked():
+                return False, "Neutral could not be reconfirmed; actuator remains inhibited."
+            self._actuator_fault_latched = False
+            self._fault_generation += 1
+            return True, "Actuator fault cleared at neutral; fresh driving authority required."
+
+    @_track_qualification_timed_operation
     def run_timed_drive(
         self,
         *,
@@ -325,9 +539,11 @@ class MotorService:
         left = right = 0.0
         left_intended = right_intended = 0.0
         started_at = time.time()
+        generation = None
         try:
-            left, right = self.update(steering=requested_steering, throttle=requested_throttle)
             with self._lock:
+                left, right = self.update(steering=requested_steering, throttle=requested_throttle)
+                generation = self._output_generation
                 left_intended = self.last_intended_left
                 right_intended = self.last_intended_right
                 self.last_command.update({
@@ -345,13 +561,16 @@ class MotorService:
             time.sleep(duration_s)
             ok = True
         finally:
-            self.stop()
+            stopped = self.stop_if_generation(generation) if generation is not None else False
+        ok = ok and stopped is True
 
         status = self.status()
         return {
             "ok": bool(ok),
-            "code": PiSDErrorCodes.OK,
-            "message": "Timed tuning drive completed and motors were stopped.",
+            "code": PiSDErrorCodes.OK if ok else PiSDErrorCodes.MOTOR_STOP_FAILED,
+            "message": ("Timed tuning drive completed and motors were stopped." if ok else
+                        "Timed tuning drive superseded by newer output or STOP." if stopped is None else
+                        "Timed tuning drive STOP not confirmed."),
             "label": label_text,
             "steering": requested_steering,
             "throttle": requested_throttle,
@@ -366,6 +585,7 @@ class MotorService:
             "motor": status,
         }
 
+    @_track_qualification_timed_operation
     def test_motor_channel(
         self,
         side: str,
@@ -408,11 +628,15 @@ class MotorService:
         effective_speed = clamp_float(requested_speed * effective_direction, -1.0, 1.0, 0.0)
 
         with self._lock:
-            self._stop_locked()
+            self._require_output_permission_locked(effective_speed, 0.0)
+            if not self._stop_locked():
+                raise RuntimeError("Motor channel test refused: neutral not confirmed.")
+            self._output_generation += 1
+            generation = self._output_generation
             driver = self.left if side_name == "left" else self.right
-            other = self.right if side_name == "left" else self.left
-            other.stop()
-            ok = driver.set_speed(effective_speed)
+            if not self._adapter_call_locked(driver, "set_speed", effective_speed):
+                self._motion_fault_locked("Motor channel test output not confirmed.", {"side": side_name, "speed": effective_speed})
+            ok = True
             if side_name == "left":
                 self.last_left = effective_speed
                 self.last_right = 0.0
@@ -439,13 +663,10 @@ class MotorService:
                 "right_hardware": self.last_right,
                 "timestamp": time.time(),
             }
-            if not ok:
-                self._record(
-                    PiSDErrorCodes.MOTOR_TEST_OUTPUT_FAILED,
-                    "Motor channel test output command failed.",
-                    context=dict(self.last_command),
-                )
-            self._emit_virtual_output_locked()
+            if not self._emit_virtual_output_locked():
+                self.last_left = self.last_right = 0.0  # preceding STOP was confirmed
+                self._motion_fault_locked("Motor channel virtual output not confirmed.", {"side": side_name})
+            self._output_confirmed = True
 
         if not self.hardware_enabled:
             print(
@@ -456,14 +677,16 @@ class MotorService:
         try:
             time.sleep(duration_s)
         finally:
-            with self._lock:
-                self._stop_locked()
+            stopped = self.stop_if_generation(generation)
+            ok = stopped is True and ok
 
         status = self.status()
         return {
             "ok": bool(ok),
             "code": PiSDErrorCodes.OK if ok else PiSDErrorCodes.MOTOR_TEST_OUTPUT_FAILED,
-            "message": "Motor channel test completed and stopped." if ok else "Motor channel test failed and stop was requested.",
+            "message": ("Motor channel test completed and stopped." if ok else
+                        "Motor channel test superseded by newer output or STOP." if stopped is None else
+                        "Motor channel test STOP not confirmed."),
             "side": side_name,
             "direction": direction_value,
             "direction_label": "direction_1" if direction_value > 0 else "direction_2",
@@ -489,9 +712,18 @@ class MotorService:
                 )
             else:
                 self._record(PiSDErrorCodes.MOTOR_CONFIG_INVALID, "Motor settings payload was not an object.")
-            self._stop_locked()
+            if not self._stop_locked():
+                if isinstance(data, dict):
+                    self.config.apply(old)
+                raise RuntimeError("Motor settings refused: neutral not confirmed.")
             if pin_or_pwm_changed:
-                self._rebuild_drivers_locked()
+                try:
+                    if self._actuator_fault_latched or self._lease_closed:
+                        raise RuntimeError("Driver rebuild inhibited pending actuator recovery.")
+                    self._rebuild_drivers_locked()
+                except Exception:
+                    self.config.apply(old)
+                    raise
             return self.get_config()
 
     def _clear_manual_lease_locked(self):
@@ -547,8 +779,9 @@ class MotorService:
         with self._lock:
             if self._lease_closed:
                 raise RuntimeError("Motor service is closed.")
-            self._clear_manual_lease_locked()
-            self._manual_command_timed_out = False
+            if self._qualification_session is None:
+                self._clear_manual_lease_locked()
+                self._manual_command_timed_out = False
             steering = clamp_float(steering, -1.0, 1.0, 0.0)
             throttle = clamp_float(throttle, -1.0, 1.0, 0.0)
             mix = self.config.steer_mix if steer_mix is None else clamp_float(steer_mix, 0.0, 1.0, self.config.steer_mix)
@@ -556,17 +789,25 @@ class MotorService:
             output_left = left
             output_right = right
 
-            left_ok = self.left.set_speed(output_left)
-            right_ok = self.right.set_speed(output_right)
-            if not left_ok or not right_ok:
-                self._record(
-                    PiSDErrorCodes.MOTOR_OUTPUT_FAILED,
-                    "Motor output command failed; last command retained for diagnosis.",
-                    context={"left_ok": left_ok, "right_ok": right_ok, "left": output_left, "right": output_right, "target_left": left, "target_right": right},
-                )
-            if control_source in {"manual", "manual_assist"} and (not left_ok or not right_ok):
-                self._stop_locked()
-                raise RuntimeError("Manual motor output not confirmed; stop requested.")
+            if (self._qualification_watchdog_required and control_source == "ai"
+                    and (output_left != 0.0 or output_right != 0.0)
+                    and not getattr(self._qualification_request, "ai_commit", False)):
+                raise StaleOutputGeneration("D02 autonomous output requires a watchdog-mediated commit.")
+            self._require_output_permission_locked(output_left, output_right)
+            if self._qualification_session is not None:
+                self._clear_manual_lease_locked()
+                self._manual_command_timed_out = False
+            self._output_generation += 1
+            if self._neutral_unconfirmed and output_left == 0.0 and output_right == 0.0:
+                if not self._stop_locked():
+                    raise RuntimeError("Neutral output not confirmed.")
+                return 0.0, 0.0
+            previous_output = (self.last_left, self.last_right)
+            # Do not energize the second channel after a known first-channel failure.
+            if not self._adapter_call_locked(self.left, "set_speed", output_left):
+                self._motion_fault_locked("Left motor output not confirmed.", {"left": output_left, "right": output_right})
+            if not self._adapter_call_locked(self.right, "set_speed", output_right):
+                self._motion_fault_locked("Right motor output not confirmed.", {"left": output_left, "right": output_right})
             self.last_left = output_left
             self.last_right = output_right
             self.last_intended_left = left_intended
@@ -587,6 +828,11 @@ class MotorService:
                 "right_hardware_target": right,
                 "timestamp": time.time(),
             }
+            if not self._emit_virtual_output_locked():
+                self.last_left, self.last_right = previous_output
+                self._motion_fault_locked("Virtual output not confirmed.", {"left": output_left, "right": output_right})
+            self._output_confirmed = True
+            self._neutral_unconfirmed = False
             if control_source in {"manual", "manual_assist"} and (abs(left) > 1e-6 or abs(right) > 1e-6):
                 self._manual_lease_id = secrets.token_hex(16)
                 self._manual_lease_deadline = time.monotonic() + self.manual_command_timeout_s
@@ -596,7 +842,6 @@ class MotorService:
                     self._stop_locked()
                     raise
                 self._lease_condition.notify_all()
-            self._emit_virtual_output_locked()
         if not self.hardware_enabled:
             self._log_sim_command(steering, throttle, mix, output_left, output_right)
         return left, right
@@ -604,6 +849,8 @@ class MotorService:
     def stop(self) -> bool:
         """Return the current adapter stop result, independent of error history."""
         with self._lock:
+            if self._qualification_session is not None:
+                self._qualification_claim = None
             return self._stop_locked()
 
     def close(self) -> None:
@@ -614,14 +861,24 @@ class MotorService:
             self._lease_condition.notify_all()
             try:
                 self._stop_locked()
-                self.left.close()
-                self.right.close()
             except Exception as exc:
-                self._record(PiSDErrorCodes.MOTOR_CLOSE_FAILED, f"Motor close failed: {exc}", exc=exc)
-            if self.hardware_enabled and GPIO_AVAILABLE:
+                self._record(PiSDErrorCodes.MOTOR_CLOSE_FAILED, f"Motor stop during close failed: {exc}", exc=exc)
+            closed = [self._close_driver_locked(driver) for driver in (self.left, self.right)]
+            if not all(closed):
+                self._output_confirmed = False
+                self._neutral_unconfirmed = True
+                self._actuator_fault_latched = True
+                self._fault_generation += 1
+                self.last_command["adapter_output_confirmed"] = False
+            if self.requested_hardware and GPIO_AVAILABLE:
                 try:
                     GPIO.cleanup()
                 except Exception as exc:
+                    self._output_confirmed = False
+                    self._neutral_unconfirmed = True
+                    self._actuator_fault_latched = True
+                    self._fault_generation += 1
+                    self.last_command["adapter_output_confirmed"] = False
                     self._record(PiSDErrorCodes.MOTOR_CLOSE_FAILED, f"GPIO cleanup failed: {exc}", exc=exc)
 
     def _map_drive_locked(self, steering: float, throttle: float, steer_mix: float) -> tuple[float, float, float, float]:
@@ -687,8 +944,44 @@ class MotorService:
         value *= -1.0 if direction < 0 else 1.0
         return clamp_float(value, -1.0, 1.0, 0.0)
 
-    def _stop_locked(self) -> bool:
+    def _require_output_permission_locked(self, left, right):
+        if left == 0.0 and right == 0.0:
+            return
+        if self._actuator_fault_latched or self._neutral_unconfirmed or self._lease_closed:
+            raise RuntimeError("Actuator output inhibited; explicit qualified recovery required.")
+        if self._qualification_session is not None:
+            scoped = (self._qualification_claim is not None and
+                      getattr(self._qualification_request, "token", None) == self._qualification_claim)
+            ai_scoped = (self._qualification_claim is not None and
+                         getattr(self._qualification_request, "ai_commit", False) and
+                         self._qualification_ai_generation == self._output_generation)
+            if not (scoped or ai_scoped):
+                raise StaleOutputGeneration("Nonzero output requires fresh scoped qualification authority.")
+
+    def _adapter_call_locked(self, driver, method, *args):
+        try:
+            return getattr(driver, method)(*args) is True
+        except Exception as exc:
+            self._record(PiSDErrorCodes.MOTOR_OUTPUT_FAILED, f"Motor adapter {method} raised: {exc}", exc=exc)
+            return False
+
+    def _motion_fault_locked(self, message, context):
+        self._actuator_fault_latched = True
+        self._qualification_claim = None
+        self._output_confirmed = False
+        self._fault_generation += 1
         self._clear_manual_lease_locked()
+        stopped = self._stop_locked()
+        self._record(PiSDErrorCodes.MOTOR_OUTPUT_FAILED, message,
+                     context={**context, "neutral_confirmed": stopped, "fault_generation": self._fault_generation})
+        raise RuntimeError(message + " Both channel STOPs attempted; actuator inhibited.")
+
+    def _stop_locked(self) -> bool:
+        self._qualification_ai_generation = None
+        self._qualification_ai_watchdog_key = None
+        self._output_generation += 1
+        self._clear_manual_lease_locked()
+        previous_left, previous_right = self.last_left, self.last_right
         self.last_left = 0.0
         self.last_right = 0.0
         self.last_intended_left = 0.0
@@ -707,20 +1000,30 @@ class MotorService:
             "right_hardware": 0.0,
             "timestamp": time.time(),
         }
-        left_ok = self.left.stop()
-        right_ok = self.right.stop()
-        if not left_ok or not right_ok:
+        left_ok = self._adapter_call_locked(self.left, "stop")
+        right_ok = self._adapter_call_locked(self.right, "stop")
+        sink_ok = self._emit_virtual_output_locked()
+        confirmed = left_ok and right_ok and sink_ok
+        self._output_confirmed = confirmed
+        self._neutral_unconfirmed = not confirmed
+        if not confirmed:
+            self._fault_generation += 1
+            # Legacy numeric fields are last known values, not readback. The
+            # explicit accepted-output field is null while outcome is unknown.
+            self.last_left, self.last_right = previous_left, previous_right
+            self.last_command["adapter_output_confirmed"] = False
+            self.last_command["left_hardware"] = previous_left
+            self.last_command["right_hardware"] = previous_right
             self._record(
                 PiSDErrorCodes.MOTOR_STOP_FAILED,
                 "Motor stop command failed on one or more channels.",
-                context={"left_ok": left_ok, "right_ok": right_ok},
+                context={"left_ok": left_ok, "right_ok": right_ok, "sink_ok": sink_ok},
             )
-        self._emit_virtual_output_locked()
-        return bool(left_ok and right_ok)
+        return confirmed
 
-    def _emit_virtual_output_locked(self) -> None:
+    def _emit_virtual_output_locked(self) -> bool:
         if self.output_sink is None:
-            return
+            return True
         payload = {
             "left_hardware": float(self.last_left),
             "right_hardware": float(self.last_right),
@@ -730,7 +1033,9 @@ class MotorService:
             "command": dict(self.last_command),
         }
         try:
-            self.output_sink(payload)
+            if self.output_sink(payload) is False:
+                raise RuntimeError("Virtual output adapter refused command.")
+            return True
         except Exception as exc:
             self._record(
                 PiSDErrorCodes.MOTOR_OUTPUT_FAILED,
@@ -738,12 +1043,44 @@ class MotorService:
                 context=payload,
                 exc=exc,
             )
+            return False
 
     def _rebuild_drivers_locked(self) -> None:
-        self.left.close()
-        self.right.close()
-        self.left = _MotorDriver(*self.config.left_pins, self.config.pwm_frequency_hz, self.hardware_enabled, self.errors, "left")
-        self.right = _MotorDriver(*self.config.right_pins, self.config.pwm_frequency_hz, self.hardware_enabled, self.errors, "right")
+        # Always retire both old adapters before creating replacements.
+        closed = [self._close_driver_locked(driver) for driver in (self.left, self.right)]
+        if not all(closed):
+            self._lifecycle_fault_locked("Old motor driver close not confirmed; rebuild refused.")
+        try:
+            self.left = _MotorDriver(*self.config.left_pins, self.config.pwm_frequency_hz, self.hardware_enabled, self.errors, "left")
+            self.right = _MotorDriver(*self.config.right_pins, self.config.pwm_frequency_hz, self.hardware_enabled, self.errors, "right")
+            if self.hardware_enabled and not (self.left.hardware_enabled and self.right.hardware_enabled):
+                raise RuntimeError("Replacement motor driver initialization failed.")
+            if not self._stop_locked():
+                raise RuntimeError("Replacement neutral output not confirmed.")
+        except Exception as exc:
+            self._lifecycle_fault_locked(f"Motor driver rebuild failed: {exc}")
+
+    def _close_driver_locked(self, driver):
+        try:
+            # Legacy virtual adapter close methods return None.
+            return driver.close() is not False
+        except Exception as exc:
+            self._record(PiSDErrorCodes.MOTOR_CLOSE_FAILED, f"Motor close failed: {exc}", exc=exc)
+            return False
+
+    def _lifecycle_fault_locked(self, message):
+        self._actuator_fault_latched = True
+        self._actuator_lifecycle_fault = True
+        self._qualification_claim = None
+        self._fault_generation += 1
+        self._stop_locked()
+        # A successful subsequent STOP does not prove failed setup/close
+        # completed. Keep the lifecycle failure explicit.
+        self._output_confirmed = False
+        self._neutral_unconfirmed = True
+        self.last_command["adapter_output_confirmed"] = False
+        self._record(PiSDErrorCodes.MOTOR_CLOSE_FAILED, message)
+        raise RuntimeError(message)
 
     def _log_sim_command(self, steering: float, throttle: float, steer_mix: float, left: float, right: float) -> None:
         now = time.time()

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import time
 from io import BytesIO
@@ -65,7 +66,13 @@ def create_app(
     runtime_root: Path | str | None = None,
     defaults_path: Path | str | None = None,
     emulator_frame_port: int | None = None,
+    qualify_actuator_recovery: bool = False,
+    qualify_ai_watchdog: bool = False,
 ):
+    if type(qualify_actuator_recovery) is not bool or (qualify_actuator_recovery and (hardware_enabled or runtime_root is None)):
+        raise ValueError("Actuator recovery qualification requires an explicit isolated hardware-disabled workspace.")
+    if type(qualify_ai_watchdog) is not bool or (qualify_ai_watchdog and not qualify_actuator_recovery):
+        raise ValueError("D02 qualification requires explicit isolated D01 simulation mode.")
     if emulator is not None and hardware_enabled:
         raise ValueError("PiSD Emulator cannot be started with hardware enabled.")
     if emulator_frame_port is not None and (emulator is None or type(emulator_frame_port) is not int or not 1024 <= emulator_frame_port <= 65535):
@@ -86,6 +93,20 @@ def create_app(
     # Reject invalid access configuration before constructing hardware services.
     access_token = configured_access_token()
     data_root = Path(runtime_root).resolve() if runtime_root is not None else PROJECT_ROOT
+    # Qualification roots are deliberately single-use. A restarted process
+    # cannot silently forget an unresolved fault, even with opt-in disabled.
+    # This is a conservative development guard, not a production crash journal.
+    recovery_marker = data_root / ".ci1b-recovery-session"
+    if os.path.lexists(recovery_marker):
+        raise RuntimeError("Qualification workspace already used; restart recovery is not qualified.")
+    if qualify_actuator_recovery:
+        if data_root == PROJECT_ROOT.resolve():
+            raise ValueError("Qualification cannot use the normal PiSD workspace.")
+        data_root.mkdir(parents=True, exist_ok=True)
+        with recovery_marker.open("x", encoding="utf-8") as marker:
+            marker.write("CI1-B isolated single-use qualification workspace\n")
+            marker.flush()
+            os.fsync(marker.fileno())
     isolated_defaults = Path(defaults_path) if defaults_path is not None else data_root / "config" / "defaults.json"
     if runtime_root is not None and not isolated_defaults.exists():
         isolated_defaults.parent.mkdir(parents=True, exist_ok=True)
@@ -99,10 +120,13 @@ def create_app(
     camera_provider = emulator.render_frame if emulator is not None else None
     motor_output_sink = emulator.set_motor_outputs if emulator is not None else None
     camera_service = CameraService(runtime_settings.get("camera") or defaults.get("camera"), hardware_enabled=hardware_enabled, frame_provider=camera_provider)
-    motor_service = MotorService(runtime_settings.get("motor") or defaults.get("motor"), hardware_enabled=hardware_enabled, output_sink=motor_output_sink)
+    motor_service = MotorService(runtime_settings.get("motor") or defaults.get("motor"), hardware_enabled=hardware_enabled, output_sink=motor_output_sink,
+                                 **({"qualify_actuator_recovery":True} if qualify_actuator_recovery else {}),
+                                 **({"qualify_ai_watchdog":True} if qualify_ai_watchdog else {}))
     source_metadata = {"kind": "synthetic_simulation", "generated_by": "PiSD_Emulator", "physical_camera": False} if emulator is not None else None
     recording_service = RecordingService(data_root, settings_provider=settings_manager.get, source_metadata=source_metadata)
-    ai_drive_service = AIDriveService(data_root, runtime_settings.get("ai_mode") or {})
+    ai_drive_service = AIDriveService(data_root, runtime_settings.get("ai_mode") or {},
+                                      **({"qualify_ai_watchdog":True} if qualify_ai_watchdog else {}))
 
     app = Flask(
         __name__,
@@ -117,7 +141,8 @@ def create_app(
     app.config["pisd_errors"] = APP_ERRORS
     install_mutation_trace(app)
     install_access_control(app, access_token, emulator_frame_port=emulator_frame_port)
-    authority_fence = install_authority_fence(app, motor_service, ai_drive_service)
+    authority_fence = install_authority_fence(app, motor_service, ai_drive_service,
+                                              qualify_actuator_recovery=qualify_actuator_recovery)
     recent_events = RecentEvents()
 
     @app.after_request
@@ -1081,7 +1106,7 @@ def create_app(
         try:
             if ai_drive_service.safety_status()["latched"]:
                 return jsonify({"ok": False, "message": "Camera fault latched; rearm before motor testing.", "safety": ai_drive_service.safety_status()}), 423
-            if motor_service.hardware_enabled and not bool(data.get("enable_motor_output", False)):
+            if motor_service.hardware_enabled and data.get("enable_motor_output") is not True:
                 report = motor_service.errors.report(
                     PiSDErrorCodes.MOTOR_TEST_UNARMED,
                     "Motor channel test refused because enable_motor_output was not true.",
@@ -1099,7 +1124,7 @@ def create_app(
             return jsonify(result), status_code
         except Exception as exc:
             report = APP_ERRORS.report(PiSDErrorCodes.API_SERVICE_EXCEPTION, f"Motor channel test API failed: {exc}", exc=exc)
-            return jsonify(report_payload(False, report)), 500
+            return jsonify(report_payload(False, report, motor=motor_service.status())), 500
 
     @app.post("/api/motor/tune-run")
     def api_motor_tune_run():
@@ -1113,7 +1138,7 @@ def create_app(
             if ai_drive_service.safety_status()["latched"]:
                 return jsonify({"ok": False, "message": "Camera fault latched; rearm before motor tuning.", "safety": ai_drive_service.safety_status()}), 423
             if motor_service.hardware_enabled and (abs(requested_steering) > 1e-6 or abs(requested_throttle) > 1e-6):
-                if not bool(data.get("safety_ack", False)) or not bool(data.get("enable_motor_output", False)):
+                if data.get("safety_ack") is not True or data.get("enable_motor_output") is not True:
                     report = motor_service.errors.report(
                         PiSDErrorCodes.MOTOR_TEST_UNARMED,
                         "Motor tuning run refused because safety_ack and enable_motor_output are required when hardware motor output is enabled.",
@@ -1129,7 +1154,8 @@ def create_app(
                 label=data.get("label", "motor_tuning_drive"),
             )
             report = motor_service.errors.latest() if motor_service.last_error else None
-            return jsonify(report_payload(True, report, result.get("message", "Timed tuning drive completed."), tuning=result, motor=motor_service.status()))
+            succeeded = result.get("ok") is True
+            return jsonify(report_payload(succeeded, report, result.get("message", "Timed tuning drive completed."), tuning=result, motor=motor_service.status())), 200 if succeeded else 503
         except Exception as exc:
             motor_service.stop()
             report = APP_ERRORS.report(PiSDErrorCodes.API_SERVICE_EXCEPTION, f"Motor tuning run API failed: {exc}", exc=exc)
@@ -1146,7 +1172,7 @@ def create_app(
             if ai_drive_service.safety_status()["latched"] and (abs(requested_steering) > 1e-6 or abs(requested_throttle) > 1e-6):
                 return jsonify({"ok": False, "message": "Camera fault latched; rearm before manual movement.", "safety": ai_drive_service.safety_status()}), 423
             if motor_service.hardware_enabled and (abs(requested_steering) > 1e-6 or abs(requested_throttle) > 1e-6):
-                if not bool(data.get("safety_ack", False)) or not bool(data.get("enable_motor_output", False)):
+                if data.get("safety_ack") is not True or data.get("enable_motor_output") is not True:
                     report = motor_service.errors.report(
                         PiSDErrorCodes.MOTOR_TEST_UNARMED,
                         "Manual drive refused because safety_ack and enable_motor_output are required when hardware motor output is enabled.",
@@ -1193,7 +1219,7 @@ def create_app(
             ))
         except Exception as exc:
             report = APP_ERRORS.report(PiSDErrorCodes.API_SERVICE_EXCEPTION, f"Manual control API failed: {exc}", exc=exc)
-            return jsonify(report_payload(False, report)), 500
+            return jsonify(report_payload(False, report, motor=motor_service.status())), 500
 
     @app.post("/api/control/heartbeat")
     def api_control_heartbeat():

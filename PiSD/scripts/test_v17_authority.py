@@ -51,6 +51,7 @@ class AuthorityTests(unittest.TestCase):
             self.ai._running=True
             self.ai._drive_output_enabled=True
             self.ai._mode="drive"
+            self.ai._drive_motor_generation=self.motor.output_generation()
         try:
             self.assertTrue(self.ai.set_manual_throttle(.5,self.motor)["ok"])
             self.assertAlmostEqual(self.ai.apply_safety(.9,-1)["throttle"],.1)

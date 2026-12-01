@@ -9,6 +9,7 @@ on:
       - '.github/workflows/release-qualification.yml'
       - 'PiSD_Emulator/web/**'
       - 'PiSD/PATCH_NOTES/V17_M07_QUALIFICATION_CHECKPOINT.md'
+      - 'PiSD/PATCH_NOTES/CORE_IMPROVEMENT_1_CHECKPOINT.md'
   workflow_dispatch:
 
 permissions:

@@ -19,6 +19,8 @@ from typing import Any
 
 from pisd.core.errors import ErrorReport, ErrorReporter, PiSDErrorCodes, ok_payload, report_payload
 from pisd.core.value_utils import clamp_float
+from pisd.services.motor_service import StaleOutputGeneration
+from pisd.core.ai_progress_watchdog import ProvisionalAIProgressWatchdog, ProgressRejected
 
 
 MODEL_EXTENSIONS = {".tflite", ".keras", ".h5", ".onnx", ".pt"}
@@ -38,7 +40,12 @@ class AIDriveService:
     and motor output.
     """
 
-    def __init__(self, project_root: Path | str, settings: dict[str, Any] | None = None, models_dir_name: str = "models"):
+    def __init__(self, project_root: Path | str, settings: dict[str, Any] | None = None, models_dir_name: str = "models", *, qualify_ai_watchdog: bool = False):
+        if type(qualify_ai_watchdog) is not bool:
+            raise ValueError("Explicit boolean watchdog qualification flag required.")
+        self._qualify_ai_watchdog = qualify_ai_watchdog
+        self._qualification_watchdog = None
+        self._qualification_watchdog_sequence = 0
         self.project_root = Path(project_root)
         self.models_dir = self.project_root / models_dir_name
         self.errors = ErrorReporter("ai_mode")
@@ -67,6 +74,8 @@ class AIDriveService:
         self._running = False
         self._mode = "idle"  # idle | preview | drive
         self._drive_output_enabled = False
+        self._drive_motor_generation = None
+        self._last_actuator_fault = None
         self._last_frame_seq = 0
         self._last_fresh_frame_seq = 0
         self._last_fresh_frame_monotonic: float | None = None
@@ -109,6 +118,9 @@ class AIDriveService:
     def apply_settings(self, settings: dict[str, Any] | None) -> dict[str, Any]:
         data = dict(settings or {})
         with self._lock:
+            if (self._qualify_ai_watchdog and self._drive_output_enabled
+                    and clamp_float(data.get("update_hz", self._settings.get("update_hz",20.0)),1.,60.,20.) != 20.):
+                raise ValueError("STOP before changing the D02 qualification profile.")
             prior_mode = self._settings.get("output_mode")
             next_mode = data.get("output_mode", prior_mode)
             if self._drive_output_enabled and prior_mode != next_mode and "steering_manual_throttle" in (prior_mode, next_mode):
@@ -165,12 +177,14 @@ class AIDriveService:
             latched = bool(self._camera_frame_fault_latched)
             worker_alive = bool(self._thread and self._thread.is_alive())
             running = bool(self._running and worker_alive)
+            revoked = bool(self._qualification_watchdog and self._qualification_watchdog.status()["state"] != "armed")
             return {
+                **({"watchdog_motion_revoked": revoked} if self._qualify_ai_watchdog else {}),
                 "schema_version": 1,
                 "component": "PiSD",
                 "state": "latched" if latched else ("running" if running else "ready"),
                 "latched": latched,
-                "motion_allowed": not latched,
+                "motion_allowed": not latched and not (revoked and running),
                 "rearm_required": latched,
                 "rearm_available": bool(latched and not worker_alive),
                 "reason": "AI camera-frame timeout; wait for new frames and confirm rearm." if latched else "",
@@ -217,11 +231,13 @@ class AIDriveService:
                 else max(0.0, time.monotonic() - self._last_fresh_frame_monotonic)
             )
             frame_timeout_s = float(self._settings.get("command_timeout_s", 0.75))
+            wd_status = self._qualification_watchdog.status() if self._qualification_watchdog else None
             data = {
+                **({"qualification_watchdog": wd_status, "qualification_watchdog_sequence": self._qualification_watchdog_sequence} if self._qualify_ai_watchdog else {}),
                 "models_dir": str(self.models_dir),
                 "running": bool(self._running and self._thread and self._thread.is_alive()),
                 "mode": self._mode,
-                "drive_output_enabled": bool(self._drive_output_enabled),
+                "drive_output_enabled": bool(self._drive_output_enabled and (wd_status is None or wd_status["state"] == "armed")),
                 "last_frame_seq": int(self._last_frame_seq),
                 # Public diagnostic epoch only, not an authority credential.
                 "manual_visual_epoch": self._visual_prediction_epoch,
@@ -258,6 +274,7 @@ class AIDriveService:
                 "manual_throttle": {"value": self._manual_throttle_value_locked(),
                                     "expired": self.manual_throttle_expired()},
                 "last_motor_output": dict(self._last_motor),
+                "last_actuator_fault": dict(self._last_actuator_fault) if self._last_actuator_fault else None,
                 "last_prediction_at_utc": self._last_prediction_at,
                 "last_inference_ms": float(self._last_inference_ms),
                 "loop_hz": float(self._last_loop_hz),
@@ -278,6 +295,8 @@ class AIDriveService:
                     "reverse_steering_note": "Option A: negative throttle keeps the same steering sign before motor mixing.",
                 },
             }
+            if wd_status and wd_status["state"] != "armed" and self._mode == "drive":
+                data["last_motor_output"] = {"left": 0., "right": 0., "adapter_output_confirmed": True, "adapter_accepted_output": {"left":0., "right":0.}} if wd_status["neutral_confirmed"] is True else {"adapter_output_confirmed": False, "adapter_accepted_output": None}
         data.update(self.errors.status_fields(limit=5))
         return data
 
@@ -546,7 +565,10 @@ class AIDriveService:
             if (not self._running or not self._drive_output_enabled or self._mode != "drive"
                     or self._stop_event.is_set() or self._camera_frame_fault_latched
                     or self._settings.get("output_mode") != "steering_manual_throttle"
-                    or self.manual_throttle_expired()):
+                    or self.manual_throttle_expired()
+                    or self._qualify_ai_watchdog or getattr(motor_service, "_qualification_session", None) is not None
+                    or self._drive_motor_generation is None
+                    or self._drive_motor_generation != self._motor_generation(motor_service)):
                 return {"ok": False, "message": "Fresh AI drive session required."}
             self._manual_throttle = float(value) * self._settings["max_throttle"]
             # Bound by both existing watchdog configuration values.
@@ -554,10 +576,15 @@ class AIDriveService:
                 float(self._settings["command_timeout_s"]), float(motor_service.manual_command_timeout_s))
             if self._manual_throttle == 0:
                 self._manual_throttle_deadline = 0.0
-                if motor_service.stop() is not True:
+                confirmed, next_generation = motor_service.neutralize_ai_generation(self._drive_motor_generation)
+                if confirmed is not True:
                     self._drive_output_enabled = False
                     self._stop_event.set()
+                    if confirmed is None:
+                        return {"ok": False, "message": "AI output ownership superseded; fresh session required."}
+                    self._remember_actuator_fault(motor_service)
                     return {"ok": False, "message": "Neutral output unconfirmed; STOP required.", "neutral_unconfirmed": True}
+                self._drive_motor_generation = next_generation
                 self._last_motor = {"left": 0.0, "right": 0.0}
                 self._last_safe = {"steering": 0.0, "throttle": 0.0}
             return {"ok": True, "manual_throttle": self._manual_throttle}
@@ -621,12 +648,28 @@ class AIDriveService:
             if self._camera_frame_fault_latched:
                 report = self._record_error(PiSDErrorCodes.AI_UNARMED, "AI camera fault is latched; stop and explicitly rearm before starting.", severity="warning")
                 return report_payload(False, report, ai=self.status())
-        load_result = self._ensure_model_ready_for_run()
-        if load_result is not None:
-            return load_result
         requested_mode = str(mode or "preview").strip().lower()
         if requested_mode not in {"preview", "drive"}:
             requested_mode = "preview"
+        if requested_mode == "drive":
+            if safety_ack is not True:
+                report = self._record_error(PiSDErrorCodes.AI_UNARMED, "AI drive refused because the safety acknowledgement was not checked.", severity="warning")
+                return report_payload(False, report, ai=self.status())
+            if motor_service.hardware_enabled and enable_motor_output is not True:
+                report = self._record_error(PiSDErrorCodes.AI_UNARMED, "AI drive refused because motor output was not enabled.", severity="warning")
+                return report_payload(False, report, ai=self.status())
+        if requested_mode == "drive" and getattr(motor_service, "output_inhibited", lambda: False)() is True:
+            return {"ok": False, "message": "Actuator output inhibited; recovery pending.", "ai": self.status()}
+        if requested_mode == "drive" and self._qualify_ai_watchdog:
+            if (enable_motor_output is not True or self._settings.get("update_hz") != 20.
+                    or not getattr(motor_service,"_qualification_watchdog_required",False)
+                    or motor_service.requested_hardware or motor_service.hardware_enabled):
+                return {"ok":False,"message":"D02 requires acknowledged isolated 20 Hz simulation.","ai":self.status()}
+        # Reject invalid acknowledgement before model preparation; repeat the
+        # hardware-dependent check at the guarded commit in case mode changed.
+        load_result = self._ensure_model_ready_for_run()
+        if load_result is not None:
+            return load_result
         with (commit_guard() if commit_guard else nullcontext(True)) as permitted:
             if not permitted:
                 return {"ok": False, "message": "AI start authority revoked; fresh start required.", "ai": self.status()}
@@ -642,22 +685,50 @@ class AIDriveService:
                     report = self._record_error(PiSDErrorCodes.AI_RUNTIME_FAILED, "AI mode is already running.", severity="warning")
                     return report_payload(False, report, ai=self.status())
                 if requested_mode == "drive":
-                    if self._settings.get("output_mode") == "steering_manual_throttle" and not allow_manual_throttle:
-                        return {"ok": False, "message": "Manual throttle drive is restricted to the V17 emulator candidate.", "ai": self.status()}
-                    if not bool(safety_ack):
+                    if self._settings.get("output_mode") == "steering_manual_throttle":
+                        if not allow_manual_throttle:
+                            return {"ok": False, "message": "Manual throttle drive is restricted to the V17 emulator candidate.", "ai": self.status()}
+                        if self._qualify_ai_watchdog or getattr(motor_service, "_qualification_session", None) is not None:
+                            return {"ok": False, "message": "Manual throttle is outside the isolated D01/D02 qualification profile.", "ai": self.status()}
+                    if safety_ack is not True:
                         report = self._record_error(PiSDErrorCodes.AI_UNARMED, "AI drive refused because the safety acknowledgement was not checked.", severity="warning")
                         return report_payload(False, report, ai=self.status())
-                    if motor_service.hardware_enabled and not bool(enable_motor_output):
+                    if motor_service.hardware_enabled and enable_motor_output is not True:
                         report = self._record_error(PiSDErrorCodes.AI_UNARMED, "AI drive refused because motor output was not enabled.", severity="warning")
                         return report_payload(False, report, ai=self.status())
+                if requested_mode == "drive" and getattr(motor_service, "output_inhibited", lambda: False)() is True:
+                    return {"ok": False, "message": "Actuator output inhibited; recovery pending.", "ai": self.status()}
                 try:
                     camera_service.start()
                 except Exception:
                     pass
+                drive_generation = self._motor_generation(motor_service) if requested_mode == "drive" else None
+                watchdog = None
+                if requested_mode == "drive" and self._qualify_ai_watchdog:
+                    if self._settings.get("update_hz") != 20. or enable_motor_output is not True:
+                        return {"ok":False,"message":"D02 qualification profile changed; fresh start required.","ai":self.status()}
+                    key = object()
+                    try:
+                        with motor_service._lock:
+                            drive_generation = motor_service._qualification_begin_ai(watchdog_key=key)
+                            watchdog = ProvisionalAIProgressWatchdog(motor_service,test_budget_ns=200_000_000,qualification_key=key)
+                            watchdog.begin_test_session(worker=True)
+                    except Exception as exc:
+                        if drive_generation is not None:
+                            motor_service._qualification_watchdog_stop(drive_generation,key)
+                        return {"ok":False,"message":f"D02 arm refused: {exc}","ai":self.status()}
+                    self._qualification_watchdog = watchdog
+                    self._qualification_watchdog_sequence += 1
+                elif requested_mode == "drive" and getattr(motor_service, "_qualification_session", None) is not None:
+                    try:
+                        drive_generation = motor_service._qualification_begin_ai()
+                    except Exception as exc:
+                        return {"ok": False, "message": f"Scoped AI start refused: {exc}", "ai": self.status()}
                 self._stop_event.clear()
                 self._manual_throttle = self._manual_throttle_deadline = 0.0
                 self._mode = requested_mode
                 self._drive_output_enabled = bool(requested_mode == "drive")
+                self._drive_motor_generation = drive_generation
                 self._loop_consecutive_failures = 0
                 self._last_fresh_frame_seq = 0
                 self._last_fresh_frame_monotonic = None
@@ -671,7 +742,15 @@ class AIDriveService:
                     name="PiSDAIDriveThread",
                     daemon=True,
                 )
-                self._thread.start()
+                try:
+                    self._thread.start()
+                except Exception:
+                    if watchdog is not None:
+                        watchdog.close()
+                        self._running = self._drive_output_enabled = False
+                        self._mode = "idle"
+                        self._thread = None
+                    raise
         return ok_payload("AI mode started.", ai=self.status())
 
     def keep_preview_for_manual_override(self, motor_service: Any | None = None, *, stop_motors: bool = False, reason: Any = "manual_override") -> dict[str, Any]:
@@ -691,12 +770,16 @@ class AIDriveService:
             # AI-drive takeover does invalidate it.
             if was_drive or clean_reason in {"control_stop", "v17_authority_revoke"}:
                 self._visual_prediction_epoch += 1
+            watchdog = self._qualification_watchdog if was_drive or self._drive_output_enabled else None
             if was_drive or self._drive_output_enabled:
                 self._manual_throttle = self._manual_throttle_deadline = 0.0
                 self._mode = "preview"
                 self._drive_output_enabled = False
             if clean_reason == "v17_authority_revoke":
                 self.clear_manual_correction()
+        if watchdog is not None:
+            watchdog.close()
+            self._stop_event.set()
         if stop_motors and motor_service is not None and was_drive:
             try:
                 if motor_service.stop() is False:
@@ -713,8 +796,11 @@ class AIDriveService:
         with self._lock:
             self._visual_prediction_epoch += 1
             thread = self._thread
+            watchdog = self._qualification_watchdog
             self._manual_throttle = self._manual_throttle_deadline = 0.0
             self._stop_event.set()
+        if watchdog is not None:
+            watchdog.close()
         if thread is not None and thread is not threading.current_thread():
             thread.join(timeout=2.0)
             if thread.is_alive():
@@ -754,6 +840,9 @@ class AIDriveService:
                 with self._lock:
                     self._last_motor = {"left": 0.0, "right": 0.0}
             except Exception as exc:
+                self._remember_actuator_fault(motor_service)
+                with self._lock:
+                    self._last_motor.update(adapter_output_confirmed=False, adapter_accepted_output=None)
                 report = self._record_error(PiSDErrorCodes.AI_RUNTIME_FAILED, f"AI stop could not stop motors: {exc}", exc=exc)
                 return report_payload(False, report, ai=self.status())
         return ok_payload("AI mode stopped.", ai=self.status())
@@ -821,9 +910,62 @@ class AIDriveService:
                 self._visual_prediction_active = False
             self._inference_lock.release()
 
+    @staticmethod
+    def _motor_generation(motor_service):
+        value = getattr(motor_service, "output_generation", lambda: None)()
+        return value if type(value) is int else None
+
+    @staticmethod
+    def _stop_owned_output(motor_service, generation):
+        if generation is not None:
+            return motor_service.stop_if_generation(generation)
+        if AIDriveService._motor_generation(motor_service) is not None:
+            return None  # no acquired generation, no authority to stop a newer owner
+        return motor_service.stop()  # compatible isolated legacy test doubles
+
+    def _remember_actuator_fault(self, motor_service):
+        # Diagnostics are optional on legacy adapters and must never mask
+        # the original STOP/prediction failure, even if status itself raises.
+        try:
+            status = motor_service.status()
+            if not isinstance(status, dict):
+                raise TypeError("Motor status is not an object.")
+        except Exception:
+            status = {"adapter_output_confirmed": False,
+                      "adapter_accepted_output": None, "physical_readback": None,
+                      "diagnostics_unavailable": True}
+        if (status.get("actuator_fault_latched") is True or status.get("neutral_unconfirmed") is True
+                or status.get("diagnostics_unavailable") is True):
+            with self._lock:
+                self._last_actuator_fault = {
+                    key: status.get(key) for key in (
+                        "actuator_fault_latched", "neutral_unconfirmed",
+                        "adapter_output_confirmed", "adapter_accepted_output",
+                        "physical_readback", "actuator_fault_generation",
+                        "output_generation", "last_error", "last_error_code", "diagnostics_unavailable")
+                }
+        return status
+
     def predict_once(self, camera_service: Any, motor_service: Any | None = None, *, drive: bool = False) -> dict[str, Any]:
+        expected_generation = None
+        committed_generation = None
+        watchdog = None
+        inference_started_ns = inference_finished_ns = None
+        if not drive and self._qualify_ai_watchdog:
+            with self._lock:
+                if self._drive_output_enabled:
+                    return {"ok":False,"message":"Independent preview cannot alter active D02 inference history.","ai":self.status()}
+        if drive and motor_service is not None:
+            with self._lock:
+                watchdog = self._qualification_watchdog
+                expected_generation = self._drive_motor_generation
+                if expected_generation is None:
+                    expected_generation = self._motor_generation(motor_service)
         load_result = self._ensure_model_ready_for_run()
         if load_result is not None:
+            if watchdog is not None:
+                watchdog.close()
+                self._stop_event.set()
             return load_result
         try:
             frame, frame_seq, _frame_at, _byte_count = self._get_frame_info(camera_service)
@@ -840,7 +982,11 @@ class AIDriveService:
                 inference_ms = 0.0
             else:
                 started = time.perf_counter()
+                if watchdog is not None:
+                    inference_started_ns = time.monotonic_ns()
                 raw_steering, raw_throttle = self._predict_from_jpeg(frame)
+                if watchdog is not None:
+                    inference_finished_ns = time.monotonic_ns()
                 inference_ms = (time.perf_counter() - started) * 1000.0
                 self.performance.observe_ms("inference", inference_ms)
 
@@ -862,13 +1008,19 @@ class AIDriveService:
                         self._running and self._mode == "drive" and self._drive_output_enabled
                         and not self._stop_event.is_set() and not self._camera_frame_fault_latched
                     )
+                    if self._qualify_ai_watchdog and (not drive_allowed or watchdog is None or watchdog is not self._qualification_watchdog):
+                        raise ProgressRejected("D02 drive session no longer authorizes inference.")
                     if drive_allowed and self._settings.get("output_mode") == "steering_manual_throttle":
+                        # A release advances the owned generation. Discard any
+                        # held inference from before release, even after a fresh press.
+                        if expected_generation != self._drive_motor_generation:
+                            return ok_payload("AI prediction superseded by neutral release.", prediction_discarded=True, ai=self.status())
                         # Re-evaluate after inference, inside the actuator commit
                         # lock: a release or timeout cannot be replayed by a late sample.
                         if self.manual_throttle_expired():
                             self._drive_output_enabled = False
                             self._stop_event.set()
-                            if motor_service.stop() is not True:
+                            if self._stop_owned_output(motor_service, expected_generation) is False:
                                 raise RuntimeError("Manual throttle expiry neutral unconfirmed.")
                             drive_allowed = False
                         mixed = self._mix_manual_correction(raw_steering, raw_throttle)
@@ -877,9 +1029,22 @@ class AIDriveService:
                             drive_allowed = False  # no zero-throttle pivot
                     if drive_allowed:
                         motor_started = self.performance.start()
-                        left, right = motor_service.update(steering=safe["steering"], throttle=safe["throttle"], control_source="ai")
+                        if watchdog is not None:
+                            left, right, committed_generation, motor_status = watchdog.commit(
+                                generation=expected_generation, frame_seq=int(frame_seq or 0),
+                                steering=safe["steering"], throttle=safe["throttle"], reused=prediction_reused,
+                                inference_started_ns=inference_started_ns, inference_finished_ns=inference_finished_ns)
+                            self._drive_motor_generation = committed_generation
+                            expected_generation = committed_generation
+                        elif expected_generation is not None:
+                            left, right, committed_generation, motor_status = motor_service.commit_ai_generation(
+                                expected_generation, steering=safe["steering"], throttle=safe["throttle"])
+                            self._drive_motor_generation = committed_generation
+                            expected_generation = committed_generation
+                        else:
+                            left, right = motor_service.update(steering=safe["steering"], throttle=safe["throttle"], control_source="ai")
+                            motor_status = motor_service.status()
                         self.performance.observe_elapsed("motor_apply", motor_started)
-                        motor_status = motor_service.status()
                         left_intended = float(motor_status.get("last_intended_left", left) or 0.0)
                         right_intended = float(motor_status.get("last_intended_right", right) or 0.0)
             with self._lock:
@@ -906,17 +1071,29 @@ class AIDriveService:
                 self._last_error = ""
                 self._last_error_code = PiSDErrorCodes.OK
             message = "AI prediction reused latest result." if prediction_reused else "AI prediction completed."
-            return ok_payload(message, raw_prediction=self._last_raw, corrected_command=self._last_mixed, mixed_command=self._last_mixed, safe_command=self._last_safe, motor_output=self._last_motor, prediction_reused=prediction_reused, ai=self.status())
+            return ok_payload(message, raw_prediction=self._last_raw, corrected_command=self._last_mixed, mixed_command=self._last_mixed, safe_command=self._last_safe, motor_output=self._last_motor, prediction_reused=prediction_reused, motor_generation=committed_generation, ai=self.status())
         except Exception as exc:
+            actuator_status = None
             self.performance.count("inference_failures")
             if self._camera_frame_fault_latched:
                 self.performance.count("stale_frames")
             report = self._record_error(PiSDErrorCodes.AI_INFERENCE_FAILED, f"AI prediction failed: {exc}", exc=exc)
             if drive and motor_service is not None:
-                try:
-                    motor_service.stop()
-                except Exception:
-                    pass
+                if watchdog is not None:
+                    watchdog.close()
+                    with self._lock:
+                        self._drive_output_enabled = False
+                        self._stop_event.set()
+                elif not isinstance(exc, StaleOutputGeneration):
+                    try:
+                        self._stop_owned_output(motor_service, expected_generation)
+                    except Exception:
+                        pass
+                actuator_status = self._remember_actuator_fault(motor_service)
+                if isinstance(exc, StaleOutputGeneration) or getattr(motor_service, "output_inhibited", lambda: False)() is True:
+                    with self._lock:
+                        self._drive_output_enabled = False
+                        self._stop_event.set()
             # A failed or stale camera sample must never remain available as
             # the "latest" AI command to manual-assist or recording consumers.
             with self._lock:
@@ -924,6 +1101,8 @@ class AIDriveService:
                 self._last_mixed = {"steering": 0.0, "throttle": 0.0}
                 self._last_safe = {"steering": 0.0, "throttle": 0.0}
                 self._last_motor = {"left": 0.0, "right": 0.0}
+                if actuator_status and actuator_status.get("adapter_output_confirmed") is False:
+                    self._last_motor.update(adapter_output_confirmed=False, adapter_accepted_output=None)
                 self._last_prediction_at = ""
                 self._last_inference_frame_seq = 0
                 self._last_prediction_reused = False
@@ -1369,6 +1548,9 @@ class AIDriveService:
         last_tick = time.perf_counter()
         max_failures = 5
         drove_motors = False
+        owned_generation = None
+        with self._lock:
+            watchdog = self._qualification_watchdog if self._drive_output_enabled else None
         try:
             while not self._stop_event.is_set():
                 started = time.perf_counter()
@@ -1376,7 +1558,12 @@ class AIDriveService:
                     drive_now = bool(self._running and self._mode == "drive" and self._drive_output_enabled)
                 if drive_now:
                     drove_motors = True
+                    with self._lock:
+                        if owned_generation is None:
+                            owned_generation = self._drive_motor_generation
                 result = self.predict_once(camera_service, motor_service, drive=drive_now)
+                if type(result.get("motor_generation")) is int:
+                    owned_generation = result["motor_generation"]
                 elapsed = time.perf_counter() - started
                 self.performance.observe_ms("controller_loop", elapsed * 1000.0)
                 interval = 1.0 / max(1.0, float(self._settings.get("update_hz", 20.0)))
@@ -1396,9 +1583,13 @@ class AIDriveService:
         except Exception as exc:
             self._record_error(PiSDErrorCodes.AI_RUNTIME_FAILED, f"AI runtime loop failed: {exc}", exc=exc)
         finally:
+            if watchdog is not None:
+                watchdog.close()
+            actuator_status = None
             if drove_motors:
                 try:
-                    motor_service.stop()
+                    self._stop_owned_output(motor_service, owned_generation)
+                    actuator_status = self._remember_actuator_fault(motor_service)
                 except Exception:
                     pass
             with self._lock:
@@ -1409,3 +1600,5 @@ class AIDriveService:
                 self._thread = None
                 if drove_motors:
                     self._last_motor = {"left": 0.0, "right": 0.0}
+                    if actuator_status and actuator_status.get("adapter_output_confirmed") is False:
+                        self._last_motor.update(adapter_output_confirmed=False, adapter_accepted_output=None)
