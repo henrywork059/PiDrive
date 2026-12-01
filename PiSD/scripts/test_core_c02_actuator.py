@@ -248,6 +248,62 @@ class CoreActuatorTests(unittest.TestCase):
                 ai.close()
                 motor.close()
 
+    def test_v17_manual_throttle_release_fences_held_result_and_preserves_fresh_press(self):
+        with tempfile.TemporaryDirectory() as root:
+            ai = AIDriveService(root, {"output_mode":"steering_manual_throttle",
+                                      "max_throttle":.2,"steering_smoothing":0})
+            motor = MotorService(hardware_enabled=False)
+            events = inject(motor)
+            entered, release = threading.Event(), threading.Event()
+            results = []
+            frame = [1]
+            ai._ensure_model_ready_for_run = lambda: None
+            ai._get_frame_info = lambda _: (b"fixture", frame[0], "", 7)
+            def prediction(_):
+                entered.set()
+                if not release.wait(3):
+                    raise RuntimeError("test barrier timeout")
+                return 0., .4
+            ai._predict_from_jpeg = prediction
+            ai._running, ai._mode, ai._drive_output_enabled = True, "drive", True
+            ai._drive_motor_generation = motor.output_generation()
+            thread = threading.Thread(target=lambda: results.append(ai.predict_once(object(), motor, drive=True)))
+            try:
+                self.assertTrue(ai.set_manual_throttle(.5,motor)["ok"])
+                thread.start()
+                self.assertTrue(entered.wait(2))
+                generation = motor.output_generation()
+                self.assertTrue(ai.set_manual_throttle(0,motor)["ok"])
+                self.assertEqual((motor.left.speed,motor.right.speed),(0.,0.))
+                self.assertGreater(motor.output_generation(),generation)
+                self.assertEqual(ai._drive_motor_generation,motor.output_generation())
+                self.assertTrue(ai.set_manual_throttle(.5,motor)["ok"])
+                snapshot = list(events)
+                release.set()
+                thread.join(4)
+                self.assertFalse(thread.is_alive())
+                self.assertTrue(results[0]["ok"],results)
+                self.assertTrue(results[0]["prediction_discarded"])
+                self.assertEqual(events,snapshot)
+                frame[0] = 2
+                fresh = ai.predict_once(object(),motor,drive=True)
+                self.assertTrue(fresh["ok"],fresh)
+                self.assertAlmostEqual(motor.left.speed,.1)
+                self.assertAlmostEqual(motor.right.speed,.1)
+                old = ai._drive_motor_generation
+                self.assertTrue(motor.stop())
+                motor.update(0.,.3,control_source="other")
+                snapshot = list(events)
+                self.assertEqual(motor.neutralize_ai_generation(old),(None,None))
+                self.assertEqual(events,snapshot)
+                self.assertEqual((motor.left.speed,motor.right.speed),(.3,.3))
+            finally:
+                release.set()
+                if thread.ident is not None:
+                    thread.join(4)
+                ai.close()
+                motor.close()
+
     def test_ai_unknown_output_report_retains_fault(self):
         with tempfile.TemporaryDirectory() as root:
             ai = AIDriveService(root)

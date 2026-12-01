@@ -400,6 +400,18 @@ class MotorService:
                 return None
             return self._stop_locked()
 
+    def neutralize_ai_generation(self, generation):
+        """Ordinary V17 held-throttle release: neutralize only the owned generation.
+
+        Return the successor generation atomically; never grant isolated D01/D02
+        authority or neutralize a newer owner. None means superseded, not STOP failure.
+        """
+        with self._lock:
+            if self._qualification_session is not None or type(generation) is not int or generation != self._output_generation:
+                return None, None
+            confirmed = self._stop_locked()
+            return confirmed, self._output_generation if confirmed else None
+
     def _qualification_grant(self, token):
         with self._lock:
             if (self._qualification_session is None or self.output_inhibited()

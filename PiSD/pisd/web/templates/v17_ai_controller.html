@@ -6,8 +6,8 @@
           <h2>Model-based driving</h2>
         </div>
         <div class="ai-intro-actions">
-          <div class="ai-shared-drive-controls ai-checks ai-intro-drive-confirm ai-intro-drive-confirm-inline" aria-label="AI drive safety control">
-            <label><input id="aiEnableMotor" type="checkbox"> Confirm safe test + enable motors</label>
+          <div class="ai-shared-drive-controls ai-checks ai-intro-drive-confirm ai-intro-drive-confirm-inline" hidden>
+            <input id="aiEnableMotor" type="checkbox" tabindex="-1" aria-hidden="true">
           </div>
           <button id="aiWorkflowSettingsOpen" class="mdrv-button ai-button ai-button-secondary" type="button">Settings</button>
           <span class="mdrv-code" data-code-for="ai">PISD-OK-000</span>
@@ -142,7 +142,7 @@
         </label>
         <div class="ai-button-row">
           <button id="aiLoadModel" class="mdrv-button mdrv-primary ai-button ai-button-primary">Load model</button>
-          <button id="aiPredictOnce" class="mdrv-button ai-button ai-button-secondary">Predict once</button>
+          
           <button id="aiDeleteModel" class="mdrv-button mdrv-danger ai-button ai-button-danger" type="button">Delete selected</button>
         </div>
         <label class="ai-field ai-upload-field">
@@ -193,10 +193,10 @@ python3 scripts/check_ai_runtime.py</pre>
           <div id="aiManualDrivePad" class="mdrv-drag-pad ai-manual-drive-pad" role="application" aria-label="AI Mode full manual driving pad" tabindex="0">
             <div class="mdrv-drag-cross"></div>
             <div id="aiManualDriveKnob" class="mdrv-drag-knob"></div>
-            <div class="mdrv-drag-label top">Forward</div>
-            <div class="mdrv-drag-label bottom">Reverse</div>
-            <div class="mdrv-drag-label left">Left</div>
-            <div class="mdrv-drag-label right">Right</div>
+            <div class="mdrv-drag-label top" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M12 20V4M5 11l7-7 7 7"/></svg></div>
+            <div class="mdrv-drag-label bottom" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M12 4v16M5 13l7 7 7-7"/></svg></div>
+            <div class="mdrv-drag-label left" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M20 12H4M11 5l-7 7 7 7"/></svg></div>
+            <div class="mdrv-drag-label right" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M4 12h16M13 5l7 7-7 7"/></svg></div>
           </div>
           <div class="mdrv-pad-readout ai-manual-drive-readout">
             <span>Manual S <strong id="aiManualDriveSteeringOut">+0.00</strong></span>
@@ -221,10 +221,10 @@ python3 scripts/check_ai_runtime.py</pre>
           <div id="aiAssistPad" class="mdrv-drag-pad ai-assist-pad" role="application" aria-label="AI steering assist manual drive pad" tabindex="0">
             <div class="mdrv-drag-cross"></div>
             <div id="aiAssistKnob" class="mdrv-drag-knob"></div>
-            <div class="mdrv-drag-label top">Forward</div>
-            <div class="mdrv-drag-label bottom">Reverse</div>
-            <div class="mdrv-drag-label left">Left</div>
-            <div class="mdrv-drag-label right">Right</div>
+            <div class="mdrv-drag-label top" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M12 20V4M5 11l7-7 7 7"/></svg></div>
+            <div class="mdrv-drag-label bottom" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M12 4v16M5 13l7 7 7-7"/></svg></div>
+            <div class="mdrv-drag-label left" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M20 12H4M11 5l-7 7 7 7"/></svg></div>
+            <div class="mdrv-drag-label right" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M4 12h16M13 5l7 7-7 7"/></svg></div>
           </div>
           <div class="mdrv-pad-readout ai-assist-readout">
             <span>Manual S <strong id="aiAssistManualSteeringOut">+0.00</strong></span>
@@ -251,10 +251,10 @@ python3 scripts/check_ai_runtime.py</pre>
           <div id="aiCorrectionPad" class="mdrv-drag-pad ai-correction-pad" role="application" aria-label="AI manual correction pad" tabindex="0">
             <div class="mdrv-drag-cross"></div>
             <div id="aiCorrectionKnob" class="mdrv-drag-knob"></div>
-            <div class="mdrv-drag-label top">Forward</div>
-            <div class="mdrv-drag-label bottom">Reverse</div>
-            <div class="mdrv-drag-label left">Left</div>
-            <div class="mdrv-drag-label right">Right</div>
+            <div class="mdrv-drag-label top" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M12 20V4M5 11l7-7 7 7"/></svg></div>
+            <div class="mdrv-drag-label bottom" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M12 4v16M5 13l7 7 7-7"/></svg></div>
+            <div class="mdrv-drag-label left" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M20 12H4M11 5l-7 7 7 7"/></svg></div>
+            <div class="mdrv-drag-label right" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M4 12h16M13 5l7 7-7 7"/></svg></div>
           </div>
           <div class="mdrv-pad-readout ai-correction-readout">
             <span>Manual S <strong id="aiManualSteeringOut">+0.00</strong></span>
@@ -272,7 +272,7 @@ python3 scripts/check_ai_runtime.py</pre>
         </div>
         <div id="aiLimiterPane" class="ai-output-pane" role="tabpanel" aria-labelledby="aiLimiterTab" hidden>
           <div class="ai-form-grid">
-            <label class="ai-field"><span>Output mode</span><select id="aiOutputMode"><option value="steering_and_throttle">AI steering + AI throttle</option><option value="steering_only">AI steering + fixed throttle</option></select></label>
+            <label class="ai-field"><span>Output mode</span><select id="aiOutputMode"><option value="steering_and_throttle">AI steering + AI throttle</option><option value="steering_manual_throttle">AI steering + manual throttle (V17 emulator only)</option><option value="steering_only">AI steering + fixed throttle</option></select></label>
             <label class="ai-field"><span>Max throttle</span><input id="aiMaxThrottle" type="range" min="0" max="1.0" step="0.01"><output id="aiMaxThrottleOut">0.22</output></label>
             <label class="ai-field"><span>Max steering</span><input id="aiMaxSteering" type="range" min="0" max="1" step="0.01"><output id="aiMaxSteeringOut">0.70</output></label>
             <label class="ai-field"><span>Fixed throttle</span><input id="aiFixedThrottle" type="range" min="0" max="1.0" step="0.01"><output id="aiFixedThrottleOut">0.16</output></label>

@@ -104,3 +104,320 @@ body.v17-settings-page .v17-calibration-controls .st-form-grid {grid-template-co
 .v17-settings-page #v17PhysicalDiagram [data-role=corridor] {fill:#57ffed;fill-opacity:.14;stroke:#57ffed}
 
 .v17-settings-page #v17PhysicalProjectionNotice {margin:0;font-size:.88rem;line-height:1.35;overflow-wrap:anywhere}
+
+/* Icon-only rail: expanded menu floats over content, never resizes calibration. */
+body.v17-settings-page .v17-settings-main {grid-template-columns:56px minmax(0,1fr);gap:10px}
+body.v17-settings-page .v17-settings-rail {position:sticky;top:calc(var(--v17-settings-header-height,100px) + 8px);align-self:start;height:0;min-width:0;z-index:22}
+body.v17-settings-page .v17-settings-categories {
+  display:flex;flex-direction:column;gap:5px;box-sizing:border-box;
+  width:56px;padding:5px;overflow:hidden;border:1px solid var(--st-border);
+  border-radius:12px;background:var(--st-surface);box-shadow:0 4px 18px #0002;
+  max-height:calc(100dvh - var(--v17-settings-header-height,100px) - 20px);
+  overflow-y:auto;overflow-x:hidden;transition:width 230ms cubic-bezier(.2,.7,.2,1);
+}
+body.v17-settings-page .v17-settings-categories[data-expanded="true"] {width:min(220px,calc(100vw - 24px))}
+body.v17-settings-page #v17SidebarItems {display:flex;flex-direction:column;gap:5px;min-width:0}
+body.v17-settings-page .v17-settings-categories button {
+  display:flex;align-items:center;justify-content:flex-start;gap:12px;
+  width:100%;min-width:44px;min-height:44px;padding:8px 10px;
+  box-sizing:border-box;white-space:nowrap;overflow:hidden;
+}
+body.v17-settings-page .v17-settings-categories svg {width:22px;height:22px;flex:0 0 22px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+body.v17-settings-page .v17-sidebar-label {opacity:0;transition:opacity 150ms ease;pointer-events:none;white-space:nowrap}
+body.v17-settings-page .v17-settings-categories[data-expanded="true"] .v17-sidebar-label {opacity:1}
+body.v17-settings-page .v17-settings-categories button:focus-visible {outline-offset:-3px}
+@media(max-width:700px){body.v17-settings-page .v17-settings-main {grid-template-columns:56px minmax(0,1fr);gap:6px;padding:6px}}
+@media(prefers-reduced-motion:reduce){body.v17-settings-page .v17-settings-categories,body.v17-settings-page .v17-sidebar-label{transition:none}}
+.v17-settings-page .v17-overlay-save {display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:8px 0}
+.v17-settings-page .v17-overlay-save #v17Apply {border:1px solid var(--st-border);background:var(--st-surface-2);color:var(--st-text);border-radius:8px;padding:8px 14px}
+.v17-settings-page .v17-overlay-save #v17Apply:not(:disabled) {border-color:var(--st-accent);background:var(--st-accent);color:var(--st-bg);font-weight:800}
+.v17-settings-page .v17-overlay-save #v17Apply:disabled {opacity:.48;cursor:not-allowed}
+.v17-settings-page #v17OverlaySaveStatus {font-size:.82rem;overflow-wrap:anywhere;min-width:0;flex:1 1 120px}
+
+/* Calibration reference lattice, separate from the teal driving corridor. */
+body.v17-settings-page :is(#v17PerspectiveGrid path,#v17PhysicalDiagram .v17-perspective-diagram-line) {
+  fill:none;stroke:#edf1f7;stroke-opacity:.38;stroke-width:1;
+  vector-effect:non-scaling-stroke;pointer-events:none;
+}
+body.v17-settings-page :is(#v17PerspectiveGrid path,#v17PhysicalDiagram .v17-perspective-diagram-line)[data-grid="cross"] {stroke-opacity:.26}
+body.v17-settings-page :is(#v17PerspectiveGrid path,#v17PhysicalDiagram .v17-perspective-diagram-line)[data-grid="horizon"] {
+  stroke:#ffbd57;stroke-opacity:.86;stroke-dasharray:5 4;stroke-width:1.3;
+}
+body.v17-settings-page :is(#v17PerspectiveGrid path,#v17PhysicalDiagram .v17-perspective-diagram-line)[data-grid="vanishing"] {
+  stroke:#ffbd57;stroke-opacity:1;stroke-width:2;
+}
+body.v17-settings-page .v17-perspective-grid-toggle input {accent-color:#57ffed}
+
+/* Graphite V17 settings workspace: preserve theme choice and Classic routes. */
+body.v17-settings-page[data-pisd-theme="dark"],body.v17-settings-page:not([data-pisd-theme]) {
+  --vd-bg:#17191d;--vd-surface:#20252b;--vd-soft:#292f39;--vd-line:#414b55;
+  --vd-outline:#59626d;--vd-text:#edf1f7;--vd-muted:#aab3bf;--vd-accent:#57ffed;--vd-on:#17191d;
+  --st-bg:#17191d;--st-surface:#20252b;--st-surface-2:#292f39;--st-border:#414b55;--st-text:#edf1f7;--st-muted:#aab3bf;--st-accent:#57ffed;
+  --v17-settings-active:#203a38;--v17-settings-warning:#ffbd57;--v17-settings-error:#ff8c93;--v17-settings-on:#17191d;
+}
+body.v17-settings-page[data-pisd-theme="light"] {
+  --vd-accent:#006c62;--vd-on:#fff;--st-accent:#006c62;
+  --v17-settings-active:#d8f5ef;--v17-settings-warning:#825000;--v17-settings-error:#a82439;--v17-settings-on:#fff;
+}
+body.v17-settings-page {background:var(--st-bg)!important;color:var(--st-text);font-family:"PiDrive Plex Sans","IBM Plex Sans",system-ui,sans-serif}
+body.v17-settings-page .st-topbar {padding:8px 14px!important;background:var(--st-bg)!important;border-bottom:1px solid var(--st-border)!important;gap:8px}
+body.v17-settings-page .v17-settings-heading {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+body.v17-settings-page .st-topbar h1 {font-size:1.15rem!important;letter-spacing:0}
+body.v17-settings-page .v17-paused-note {font-size:.76rem;color:var(--st-muted)}
+body.v17-settings-page .st-topbar #v17SettingsStop {background:#b82d39!important;color:#fff!important;border:1px solid #e26c75!important;border-radius:8px!important;transition:none!important}
+body.v17-settings-page .v17-settings-main {max-width:1800px;width:100%;padding:10px 12px;gap:12px}
+body.v17-settings-page .v17-settings-content {gap:10px}
+body.v17-settings-page .st-card {background:var(--st-surface)!important;border:1px solid var(--st-border)!important;border-radius:12px!important;box-shadow:none!important;padding:14px!important}
+body.v17-settings-page .st-card h2 {font-size:1.1rem!important;margin:0 0 12px}
+body.v17-settings-page .v17-settings-toolbar {display:flex;gap:6px;align-items:center;padding:8px;border-radius:10px;border:1px solid var(--st-border);background:var(--st-surface)}
+body.v17-settings-page #v17SaveHome:empty {display:none}
+body.v17-settings-page #v17DraftCount {flex:1 1 100px;color:var(--st-muted);font-size:.78rem;overflow-wrap:anywhere}
+body.v17-settings-page #v17SettingsStatus {flex:1 0 100%;margin:0;color:var(--st-muted);font-size:.78rem;overflow-wrap:anywhere}
+body.v17-settings-page [data-tone="good"] {color:var(--st-accent)!important}
+body.v17-settings-page [data-tone="warning"] {color:var(--v17-settings-warning)!important}
+body.v17-settings-page [data-tone="error"] {color:var(--v17-settings-error)!important}
+body.v17-settings-page :is(.v17-settings-toolbar,.v17-calibration-actions,.v17-simulation-panel,#v17PhysicalTabs,.v17-service-actions,.v17-settings-categories) button {
+  background:var(--st-surface-2)!important;color:var(--st-text)!important;border:1px solid var(--st-border)!important;
+  border-radius:8px!important;min-height:44px!important;box-shadow:none!important;
+  transition:background-color 230ms ease,border-color 180ms ease,box-shadow 230ms ease,color 180ms ease;transform:none!important
+}
+body.v17-settings-page :is(.v17-settings-categories,#v17PhysicalTabs) button[aria-pressed="true"] {background:var(--v17-settings-active)!important;color:var(--st-accent)!important;border-color:var(--st-accent)!important}
+/* Save text and fill must switch together; interpolating independently
+   crosses unreadable foreground/background combinations on enable/theme change.
+   Preserve border/hover feedback and the separate saved glyph animation. */
+body.v17-settings-page #v17Apply {display:inline-flex;align-items:center;justify-content:center;gap:7px;margin-left:auto;transition:border-color 180ms ease,box-shadow 230ms ease!important}
+body.v17-settings-page #v17Apply:not(:disabled),body.v17-settings-page #v17Apply[data-saved="true"] {background:var(--st-accent)!important;color:var(--v17-settings-on,var(--st-bg))!important;border-color:var(--st-accent)!important;font-weight:750}
+body.v17-settings-page #v17Apply svg {width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+body.v17-settings-page #v17Apply .v17-check-glyph,body.v17-settings-page #v17Apply[data-saved="true"] .v17-save-glyph {display:none}
+body.v17-settings-page #v17Apply[data-saved="true"] .v17-check-glyph {display:block}
+body.v17-settings-page #v17Apply[data-saved="true"] svg {animation:v17-settings-saved .5s cubic-bezier(.2,.7,.2,1.4) both}
+@keyframes v17-settings-saved {0%{transform:scale(.65)}38%{transform:scale(1.35)}68%{transform:scale(.92)}100%{transform:scale(1)}}
+@media(hover:hover) and (pointer:fine) {
+  body.v17-settings-page :is(.v17-settings-toolbar,.v17-calibration-actions,.v17-simulation-panel,#v17PhysicalTabs,.v17-service-actions,.v17-settings-categories) button:enabled:hover {border-color:var(--st-accent)!important;box-shadow:0 0 12px color-mix(in srgb,var(--st-accent) 20%,transparent)!important}
+}
+body.v17-settings-page :is(.v17-settings-toolbar,.v17-calibration-actions,.v17-simulation-panel,#v17PhysicalTabs,.v17-service-actions,.v17-settings-categories) button:enabled:active {box-shadow:inset 0 0 0 2px var(--st-accent)!important}
+body.v17-settings-page button:disabled:not([data-saved="true"]) {opacity:.55!important;cursor:not-allowed}
+body.v17-settings-page :focus-visible {outline:2px solid var(--st-accent)!important;outline-offset:2px}
+body.v17-settings-page [data-settings-category="Overlays"] {padding:0!important;border:0!important;background:transparent!important}
+body.v17-settings-page .v17-overlay-heading {display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 10px}
+body.v17-settings-page .v17-overlay-heading h2 {margin:0!important}
+body.v17-settings-page .v17-calibration-note {color:var(--v17-settings-warning);font-size:.77rem}
+body.v17-settings-page .v17-calibration-layout {grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:12px}
+body.v17-settings-page .v17-calibration-preview,body.v17-settings-page .v17-calibration-side {display:grid;gap:10px;min-width:0;align-content:start}
+body.v17-settings-page .v17-calibration-preview {position:sticky;top:calc(var(--v17-settings-header-height,58px) + 10px)}
+body.v17-settings-page :is(.v17-preview-panel,.v17-simulation-panel,.v17-calibration-diagram,.v17-calibration-controls) {
+  background:var(--st-surface);border:1px solid var(--st-border);border-radius:12px;padding:12px;min-width:0
+}
+body.v17-settings-page .v17-panel-heading {display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+body.v17-settings-page .v17-panel-heading h3 {font-size:.9rem;font-weight:700;margin:0}
+body.v17-settings-page #v17CalCameraStatus {font-size:.75rem;color:var(--st-muted);overflow-wrap:anywhere}
+body.v17-settings-page .v17-calibration-actions {gap:6px;margin-bottom:8px}
+body.v17-settings-page .v17-toggle {display:inline-flex;align-items:center;gap:6px;font-size:.78rem;min-height:44px;cursor:pointer}
+body.v17-settings-page input[type="checkbox"],body.v17-settings-page input[type="range"] {accent-color:var(--st-accent)}
+body.v17-settings-page .v17-calibration-frame {position:relative;top:auto;border-radius:8px}
+body.v17-settings-page .v17-preview-meta {display:flex;flex-wrap:wrap;gap:5px 10px;justify-content:space-between;margin-top:6px;color:var(--st-muted);font-size:.74rem}
+body.v17-settings-page #v17PhysicalProjectionNotice {font-size:inherit;margin:0;flex:1 1 160px}
+body.v17-settings-page .v17-calibration-tests {display:grid;gap:4px}
+body.v17-settings-page .v17-calibration-tests label {display:grid;grid-template-columns:70px minmax(0,1fr) 48px;gap:8px;align-items:center;font-size:.8rem}
+body.v17-settings-page :is(.v17-calibration-tests output,.v17-parameter-row input[type="number"]) {font-family:"PiDrive Plex Mono","IBM Plex Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums}
+body.v17-settings-page .v17-calibration-tests output {text-align:right}
+body.v17-settings-page #v17PhysicalTabs {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin-bottom:8px}
+body.v17-settings-page #v17PhysicalDiagram {border-radius:8px}
+body.v17-settings-page #v17PhysicalDiagram text {font-size:4.4px}
+body.v17-settings-page .v17-parameter-help {font-size:.75rem;color:var(--st-muted);margin:6px 0 0;min-height:1.3em;overflow-wrap:anywhere}
+body.v17-settings-page .v17-calibration-controls {max-height:none;overflow:visible;scroll-margin-top:calc(var(--v17-settings-header-height,58px) + 10px)}
+body.v17-settings-page .v17-parameter-group {border-top:1px solid var(--st-border);padding:4px 0}
+body.v17-settings-page .v17-parameter-group summary {padding:8px 2px;cursor:pointer;font-weight:700;font-size:.84rem;min-height:36px}
+body.v17-settings-page .v17-parameter-rows {display:grid;gap:3px}
+body.v17-settings-page .v17-parameter-row {display:grid;grid-template-columns:minmax(94px,1fr) minmax(50px,1fr) 78px;align-items:center;gap:8px;padding:3px;border-radius:6px;min-width:0}
+body.v17-settings-page .v17-parameter-row label {font-size:.78rem;color:var(--st-muted);overflow-wrap:anywhere}
+body.v17-settings-page .v17-parameter-row[data-focused="true"] {background:var(--v17-settings-active)}
+body.v17-settings-page .v17-parameter-row input[type="number"] {background:var(--st-bg)!important;color:var(--st-text)!important;border:1px solid var(--st-border)!important;border-radius:6px!important;padding:6px!important;text-align:right;font-size:.8rem}
+body.v17-settings-page :is(.v17-parameter-row,.v17-calibration-tests) input[type="range"] {min-width:0;width:100%;padding:0!important;background:transparent!important;border:none!important;box-shadow:none!important}
+body.v17-settings-page .v17-overlay-save {position:sticky;bottom:0;z-index:14;padding:5px 0;background:var(--st-bg);display:block}
+body.v17-settings-page .v17-settings-categories {overflow-y:auto;scrollbar-width:none}
+body.v17-settings-page .v17-settings-categories button {padding:8px 10px!important}
+body.v17-settings-page .v17-settings-categories[data-expanded="false"] button {justify-content:center;gap:0;padding:8px!important}
+body.v17-settings-page .v17-settings-categories[data-expanded="false"] .v17-sidebar-label {width:0;overflow:hidden}
+@media(max-width:1000px){
+  body.v17-settings-page .v17-calibration-layout {grid-template-columns:1fr}
+  body.v17-settings-page .v17-calibration-preview {position:static}
+  body.v17-settings-page .v17-calibration-controls {scroll-margin-top:calc(var(--v17-settings-header-height,58px) + 8px)}
+}
+@media(max-width:520px){
+  body.v17-settings-page .v17-settings-main {padding:6px;gap:6px}
+  body.v17-settings-page :is(.v17-preview-panel,.v17-simulation-panel,.v17-calibration-diagram,.v17-calibration-controls) {padding:8px}
+  body.v17-settings-page .v17-parameter-row {grid-template-columns:minmax(0,1fr) 70px;gap:2px 6px}
+  body.v17-settings-page .v17-parameter-row label {grid-column:1/-1}
+  body.v17-settings-page .v17-calibration-tests label {grid-template-columns:60px minmax(0,1fr) 40px}
+}
+@media(prefers-reduced-motion:reduce){body.v17-settings-page *,body.v17-settings-page *::before,body.v17-settings-page *::after{transition:none!important;animation:none!important}}
+@media(forced-colors:active){body.v17-settings-page :is(.v17-settings-toolbar,.v17-calibration-actions,.v17-simulation-panel,#v17PhysicalTabs,.v17-service-actions,.v17-settings-categories) button{forced-color-adjust:auto}body.v17-settings-page :is(.v17-settings-categories,#v17PhysicalTabs) button[aria-pressed="true"]{outline:2px solid Highlight!important}}
+
+/* De-duplicate visible labels without removing accessible diagram context. */
+body.v17-settings-page .v17-settings-sr-only {
+  position:absolute!important;width:1px!important;height:1px!important;
+  margin:-1px!important;padding:0!important;overflow:hidden!important;
+  clip-path:inset(50%)!important;white-space:nowrap!important;border:0!important;
+}
+body.v17-settings-page .v17-calibration-idle svg {width:36px;height:36px;opacity:.36}
+body.v17-settings-page .v17-parameter-group[data-advanced="true"] summary {color:var(--st-muted)}
+body.v17-settings-page .v17-parameter-group[data-advanced="true"][open] summary {color:var(--st-accent)}
+
+/* Compact technical view: the whole right workspace stays visible while
+   calibration controls scroll; no fixed square drawing or oversized blank canvas. */
+body.v17-settings-page .v17-calibration-diagram {
+  padding:8px;min-width:0;align-self:start;
+}
+body.v17-settings-page #v17PhysicalTabs {margin-bottom:5px}
+body.v17-settings-page #v17PhysicalTabs button {padding:6px 8px!important}
+body.v17-settings-page #v17PhysicalDiagram {
+  --v17-diagram-height:clamp(132px,24dvh,220px);
+  width:min(100%,calc(var(--v17-diagram-height) * var(--v17-diagram-ratio,2.222222)))!important;
+  height:auto!important;max-height:var(--v17-diagram-height)!important;
+  margin-inline:auto;overflow:hidden;display:block;
+}
+body.v17-settings-page #v17PhysicalDiagram text {font-size:12px;fill:#edf1f7}
+body.v17-settings-page #v17PhysicalDiagram[data-diagram-view="image"] text {font-size:4.4px}
+body.v17-settings-page #v17PhysicalDiagram :is(path,line)[data-role] {
+  vector-effect:non-scaling-stroke;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.5;stroke:#9db5c7;
+}
+body.v17-settings-page #v17PhysicalDiagram [data-role="ground"] {stroke:#aab3bf;stroke-width:1.8}
+body.v17-settings-page #v17PhysicalDiagram [data-role="reference"],
+body.v17-settings-page #v17PhysicalDiagram [data-role="optical_reference"] {stroke:#89939f;stroke-dasharray:4 4;stroke-width:1}
+body.v17-settings-page #v17PhysicalDiagram [data-role="fov"] {fill:#57ffed;fill-opacity:.11;stroke:#57ffed;stroke-opacity:.4}
+body.v17-settings-page #v17PhysicalDiagram [data-role="fov_edge"] {stroke:#57ffed;stroke-opacity:.75}
+body.v17-settings-page #v17PhysicalDiagram [data-role="optical_axis"] {stroke:#edf1f7;stroke-dasharray:5 3}
+body.v17-settings-page #v17PhysicalDiagram [data-role="camera"] {fill:#203a38;stroke:#57ffed;stroke-width:1.5}
+body.v17-settings-page #v17PhysicalDiagram [data-role="camera_origin"] {fill:#57ffed;stroke:#17191d;stroke-width:1}
+body.v17-settings-page #v17PhysicalDiagram :is([data-role="axle"],[data-role="base"],[data-role="wheel"]) {fill:#89939f;stroke:#17191d;stroke-width:1}
+body.v17-settings-page #v17PhysicalDiagram [data-role="corridor"] {fill:#57ffed;fill-opacity:.15;stroke:#57ffed;stroke-opacity:.7}
+body.v17-settings-page #v17PhysicalDiagram :is([data-role="boundary"],[data-role="left"],[data-role="right"]) {stroke:#57ffed;stroke-width:1.9}
+body.v17-settings-page #v17PhysicalDiagram [data-role="center"] {stroke:#57ffed;stroke-dasharray:5 4;stroke-width:1.5}
+body.v17-settings-page #v17PhysicalDiagram :is(path,line)[data-highlight="true"] {stroke:#57ffed;stroke-opacity:1;stroke-width:2.5}
+body.v17-settings-page .v17-diagram-metrics {display:flex;flex-wrap:wrap;gap:3px 12px;padding:6px 2px 0;font-size:.74rem;color:var(--st-muted)}
+body.v17-settings-page .v17-diagram-metric {display:inline-flex;gap:4px;align-items:baseline;white-space:normal}
+body.v17-settings-page .v17-diagram-metric strong {color:var(--st-text);font-variant-numeric:tabular-nums;font-weight:650}
+body.v17-settings-page #v17CalFocus {margin:4px 2px 0;min-height:0}
+@media(min-height:560px) {
+  body.v17-settings-page .v17-calibration-side {
+    position:sticky;top:calc(var(--v17-settings-header-height,58px) + 8px);
+    align-self:start;grid-template-rows:auto minmax(0,1fr) auto;
+    max-height:calc(100dvh - var(--v17-settings-header-height,58px) - 20px);
+    min-height:0;gap:6px;
+  }
+  body.v17-settings-page .v17-calibration-controls {
+    overflow:auto;min-height:0;max-height:none;overscroll-behavior:contain;
+    scrollbar-gutter:stable;scroll-padding:8px;
+  }
+  body.v17-settings-page .v17-overlay-save {position:static;padding:0}
+}
+@media(max-height:559px) {
+  body.v17-settings-page .v17-calibration-side {position:static;max-height:none}
+  body.v17-settings-page .v17-calibration-controls {overflow:visible;max-height:none}
+  body.v17-settings-page #v17PhysicalDiagram {--v17-diagram-height:clamp(92px,22dvh,132px)}
+  body.v17-settings-page .v17-overlay-save {position:static}
+}
+
+/* Integrated calibration refinement: actual viewport budget, clear state,
+   consistent guide visibility and a less crowded technical workspace. */
+body.v17-settings-page .v17-overlay-heading {margin-bottom:6px;gap:5px 12px}
+body.v17-settings-page .v17-calibration-runtime-note {color:var(--st-muted);font-size:.73rem}
+body.v17-settings-page .v17-grid-legend {display:flex;flex-wrap:wrap;gap:4px 12px;font-size:.72rem;color:var(--st-muted);padding-top:5px}
+body.v17-settings-page .v17-grid-legend span {display:inline-flex;align-items:center;gap:5px}
+body.v17-settings-page .v17-grid-legend i {display:inline-block;width:14px;border-top:2px solid #89939f}
+body.v17-settings-page .v17-grid-legend [data-swatch="horizon"] {border-color:#ffbd57;border-top-style:dashed}
+body.v17-settings-page .v17-grid-legend [data-swatch="corridor"] {border-color:#57ffed}
+body.v17-settings-page .v17-parameter-row[data-changed="true"] {box-shadow:inset 2px 0 0 var(--st-accent)}
+body.v17-settings-page .v17-parameter-row[data-invalid="true"] input[type="number"] {border-color:var(--v17-settings-error)!important}
+body.v17-settings-page .v17-calibration-side {position:static;max-height:none;grid-template-rows:auto auto auto;min-height:0;gap:6px}
+body.v17-settings-page .v17-calibration-controls {min-height:0;max-height:none;overflow:visible}
+body.v17-settings-page .v17-calibration-side[data-bounded="true"] {
+  position:sticky;top:calc(var(--v17-settings-header-height,58px) + 8px);
+  grid-template-rows:auto minmax(136px,1fr) auto;
+  max-height:var(--v17-calibration-available);
+}
+body.v17-settings-page .v17-calibration-side[data-bounded="true"] .v17-calibration-controls {
+  overflow:auto;overscroll-behavior:auto;scrollbar-gutter:stable;scroll-padding:8px;
+}
+body.v17-settings-page .v17-overlay-save {position:static;padding:0}
+body.v17-settings-page .v17-calibration-side:not([data-bounded="true"]) .v17-overlay-save {position:sticky;bottom:0}
+body.v17-settings-page #v17PhysicalDiagram {--v17-diagram-height:clamp(112px,22dvh,200px)}
+body.v17-settings-page .v17-calibration-side .v17-diagram-metrics {gap:3px 9px;font-size:.72rem}
+body.v17-settings-page .v17-calibration-side .v17-parameter-help {font-size:.72rem}
+body.v17-settings-page #v17PhysicalTabs button {min-width:0;min-height:44px!important}
+body.v17-settings-page #v17PhysicalTabs button:focus-visible {outline-offset:-3px!important}
+body.v17-settings-page .v17-calibration-preview {align-self:start}
+@media(max-height:559px){body.v17-settings-page #v17PhysicalDiagram{--v17-diagram-height:clamp(88px,20dvh,120px)}}
+@media(max-width:520px){body.v17-settings-page .v17-grid-legend{gap:4px 8px}body.v17-settings-page .v17-calibration-actions{gap:4px}}
+
+/* V17 shared category workspace: compact groups, explicit service state,
+   and one visual language without changing backend field ownership. */
+body.v17-settings-page .v17-settings-content > [data-settings-category]:not([data-settings-category="Overlays"]) {
+  display:grid;gap:10px;padding:0!important;background:transparent!important;border:0!important;
+}
+body.v17-settings-page .v17-setting-group,body.v17-settings-page .v17-service-panel {
+  min-width:0;padding:12px;border:1px solid var(--st-border);background:var(--st-surface);border-radius:12px;
+}
+body.v17-settings-page .v17-setting-group summary,body.v17-settings-page #v17ResponseDetails summary {
+  cursor:pointer;min-height:36px;font-weight:700;font-size:.88rem;padding:6px 2px;
+}
+body.v17-settings-page .v17-group-dirty {float:right;font-size:.73rem;color:var(--st-accent);font-weight:500}
+body.v17-settings-page .v17-setting-rows {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:4px 16px}
+body.v17-settings-page .v17-setting-row {display:grid;grid-template-columns:minmax(0,1fr) minmax(105px,42%);gap:8px;align-items:center;padding:4px 8px;min-width:0;border-radius:6px}
+body.v17-settings-page .v17-setting-row label {font-size:.82rem;color:var(--st-text);overflow-wrap:anywhere}
+body.v17-settings-page .v17-setting-row :is(input:not([type="checkbox"]),select) {
+  background:var(--st-bg)!important;color:var(--st-text)!important;border:1px solid var(--st-border)!important;
+  border-radius:7px!important;width:100%;min-width:0;padding:6px 8px!important;font-size:.82rem;
+}
+body.v17-settings-page .v17-setting-row input[type="number"] {font-variant-numeric:tabular-nums;text-align:right}
+body.v17-settings-page .v17-setting-row[data-setting-kind="bool"] input {justify-self:end}
+body.v17-settings-page .v17-setting-row[data-changed="true"] {box-shadow:inset 2px 0 0 var(--st-accent)}
+body.v17-settings-page .v17-setting-row[data-invalid="true"] :is(input,select) {border-color:var(--v17-settings-error)!important}
+body.v17-settings-page .v17-service-panel h3 {font-size:.92rem;margin:0 0 8px}
+body.v17-settings-page .v17-service-note {color:var(--st-muted);font-size:.8rem;line-height:1.45;margin:8px 0}
+body.v17-settings-page .v17-service-actions label {display:grid;gap:4px;flex:1 1 180px;min-width:0;font-size:.8rem;color:var(--st-muted)}
+body.v17-settings-page .v17-service-actions .v17-wide-field {flex:1 0 100%}
+body.v17-settings-page .v17-service-actions :is(select,input) {max-width:100%;min-width:0;width:100%}
+body.v17-settings-page .v17-service-actions a {display:inline-flex;align-items:center;padding:8px 12px;min-height:44px;border:1px solid var(--st-border);border-radius:8px;color:var(--st-text)}
+body.v17-settings-page .v17-service-actions .v17-destructive {color:var(--v17-settings-error)!important;border-color:var(--v17-settings-error)!important}
+body.v17-settings-page .v17-service-summary {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));gap:6px;margin:10px 0 0}
+body.v17-settings-page .v17-service-summary div {background:var(--st-surface-2);border-radius:7px;padding:8px;min-width:0}
+body.v17-settings-page .v17-service-summary dt {font-size:.71rem;color:var(--st-muted)}
+body.v17-settings-page .v17-service-summary dd {margin:4px 0 0;font-size:.82rem;font-weight:650;overflow-wrap:anywhere}
+body.v17-settings-page #v17FilesPanel {background:var(--st-surface)!important;box-shadow:none!important;border-radius:12px!important}
+body.v17-settings-page #v17ResponseSource {font-size:.72rem;color:var(--st-muted);font-weight:400;overflow-wrap:anywhere}
+body.v17-settings-page .v17-settings-categories button {position:relative}
+body.v17-settings-page .v17-category-dirty {position:absolute;right:2px;top:2px;min-width:13px;padding:1px 3px;border-radius:7px;background:var(--st-accent);color:var(--v17-settings-on);font-size:9px;line-height:1.1;font-weight:750}
+body.v17-settings-page .v17-settings-categories[data-expanded="true"] .v17-category-dirty {position:static;margin-left:auto}
+body.v17-settings-page .v17-settings-categories[data-expanded="true"] button {padding-right:8px!important}
+body.v17-settings-page #v17SaveHome {position:sticky;top:calc(var(--v17-settings-header-height,58px) + 4px);z-index:15}
+@media(max-width:520px){
+  body.v17-settings-page .v17-setting-group,body.v17-settings-page .v17-service-panel {padding:8px}
+  body.v17-settings-page .v17-setting-row {grid-template-columns:minmax(0,1fr) minmax(75px,42%);padding:3px 4px;gap:5px}
+  body.v17-settings-page #v17SaveHome {position:static}
+}
+
+body.v17-settings-page #v17CalFocus:empty {display:none}
+body.v17-settings-page #v17PhysicalDiagram [data-role="ground_hit"] {fill:#ffbd57;stroke:#17191d;stroke-width:1}
+body.v17-settings-page #v17PhysicalDiagram [data-role="ground_ray"] {stroke:#ffbd57;stroke-dasharray:3 3}
+
+/* Narrow single-column calibration: keep the camera panel in the same
+   scrolling containing block as the controls. The desktop two-column
+   layout is unchanged. The measured budget prevents stacked sticky
+   regions from covering controls when the viewport is too short. */
+@media(max-width:1000px) {
+  body.v17-settings-page #v17Calibration .v17-calibration-preview {display:contents}
+  body.v17-settings-page #v17Calibration[data-preview-sticky="true"] .v17-preview-panel {
+    position:sticky;top:calc(var(--v17-settings-header-height,58px) + 8px);z-index:12;
+  }
+  body.v17-settings-page #v17Calibration[data-preview-sticky="true"] .v17-calibration-side[data-bounded="true"] {
+    top:calc(var(--v17-settings-header-height,58px) + var(--v17-preview-panel-height,0px) + 16px);
+  }
+  body.v17-settings-page #v17Calibration[data-preview-sticky="true"] :is(.v17-simulation-panel,.v17-calibration-side,.v17-calibration-controls) {
+    scroll-margin-top:calc(var(--v17-settings-header-height,58px) + var(--v17-preview-panel-height,0px) + 16px);
+  }
+  body.v17-settings-page #v17Calibration[data-preview-sticky="true"] .v17-calibration-side:not([data-bounded="true"]) .v17-parameter-row :is(input,button) {
+    scroll-margin-top:calc(var(--v17-settings-header-height,58px) + var(--v17-preview-panel-height,0px) + 24px);
+  }
+}

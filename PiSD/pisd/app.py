@@ -159,13 +159,23 @@ def create_app(
     @app.context_processor
     def inject_pisd_asset_helpers():
         def static_asset(filename: str) -> str:
+            # V17 candidates can change without a component version bump.
+            # Bind asset URLs to local file revision on these pages only.
+            if request.endpoint == "v17_drive" or (request.endpoint == "settings_tab" and request.args.get("layout") == "v17"):
+                try:
+                    revision = (WEB_STATIC_DIR / filename).stat()
+                    return url_for("static", filename=filename, v=__version__,
+                                   rev=f"{revision.st_mtime_ns:x}-{revision.st_size:x}")
+                except OSError:
+                    pass
             return url_for("static", filename=filename, v=__version__)
 
         return {"static_asset": static_asset, "pisd_version": __version__}
 
     @app.after_request
     def add_static_cache_headers(response):
-        if request.path.startswith("/testing/static/"):
+        if (request.path.startswith("/testing/static/") or request.endpoint == "v17_drive"
+                or (request.endpoint == "settings_tab" and request.args.get("layout") == "v17")):
             response.headers["Cache-Control"] = "no-store, max-age=0"
         return response
 
@@ -331,14 +341,14 @@ def create_app(
         mode = request.args.get("mode", "manual")
         if mode not in ("manual", "ai"):
             return "Unknown driving mode.", 400
-        # Isolated single-engine software candidate; never enabled on a physical
-        # or basic simulation runtime. Existing production behavior is unchanged.
+        # Preserve the explicit isolated Physical V1 candidate route guard.
         physical_candidate = request.args.get("overlay") == "physical_v1"
         if physical_candidate and (hardware_enabled or emulator is None):
             return "Physical overlay candidate is available only in the isolated emulator.", 403
         return render_template(
             "v17_cockpit.html",
-            v17_mode=mode,
+            v17_mode="ai",  # Unified cockpit; both historical query values remain valid.
+            v17_unified=True,
             v17_physical_candidate=physical_candidate,
             initial_status=build_status(),
         )
@@ -953,6 +963,12 @@ def create_app(
             # separately and checks it before drive mode starts.
             persisted_ai = dict(data)
             persisted_ai.pop("motor_output_enabled", None)
+            current_ai = ai_drive_service.status()
+            if current_ai.get("running") and (
+                current_ai["settings"].get("output_mode") == "steering_manual_throttle"
+                or persisted_ai.get("output_mode") == "steering_manual_throttle"
+            ):
+                return jsonify(ok=False, message="Stop AI before changing manual-throttle settings."), 409
             ok, settings, report = settings_manager.save({"ai_mode": persisted_ai})
             if not ok:
                 return jsonify(report_payload(False, report, "AI settings were not saved.", settings=settings)), 400
@@ -961,6 +977,21 @@ def create_app(
         except Exception as exc:
             report = APP_ERRORS.report(PiSDErrorCodes.API_SERVICE_EXCEPTION, f"AI config API failed: {exc}", exc=exc)
             return jsonify(report_payload(False, report)), 500
+
+    @app.post("/api/ai/manual-throttle")
+    def api_ai_manual_throttle():
+        data, json_error = get_json_payload()
+        if json_error is not None:
+            return jsonify(report_payload(False, json_error)), 400
+        state = motor_service.status()
+        if (app.config.get("pisd_runtime_mode") != "emulator" or app.config.get("pisd_emulator") is None
+                or state.get("adapter") != "emulator" or state.get("hardware_enabled") is not False
+                or state.get("hardware_requested") is not False):
+            return jsonify(ok=False, message="Manual throttle driving is emulator-only until qualified."), 403
+        result = ai_drive_service.set_manual_throttle(data.get("throttle"), motor_service)
+        if not result.get("ok") and result.get("neutral_unconfirmed"):
+            authority_fence.revoke()
+        return jsonify(result), 200 if result.get("ok") else 409
 
     @app.post("/api/ai/manual-correction")
     def api_ai_manual_correction():
@@ -1014,6 +1045,16 @@ def create_app(
         if json_error is not None:
             return jsonify(report_payload(False, json_error)), 400
         try:
+            # Manual throttle is a new isolated-emulator candidate. Do not
+            # activate physical output or an unfenced Classic drive.
+            manual_throttle_allowed = (
+                app.config.get("pisd_runtime_mode") == "emulator"
+                and app.config.get("pisd_emulator") is not None
+                and motor_service.status().get("adapter") == "emulator"
+                and motor_service.status().get("hardware_enabled") is False
+                and motor_service.status().get("hardware_requested") is False
+                and g.pisd_start_ticket[2] is not None
+            )
             result = ai_drive_service.start(
                 camera_service,
                 motor_service,
@@ -1021,6 +1062,7 @@ def create_app(
                 safety_ack=data.get("safety_ack", False),
                 enable_motor_output=data.get("enable_motor_output", False),
                 commit_guard=lambda: authority_fence.start_guard(g.pisd_start_ticket),
+                allow_manual_throttle=manual_throttle_allowed,
             )
             return jsonify(result), 200 if result.get("ok") else 409
         except Exception as exc:

@@ -64,7 +64,7 @@ FIELDS = {
     'Driving': [
         n('manual_drive.speed','Manual speed',0,1), n('manual_drive.max_speed_limit','Manual speed limit',.1,1),
         i('manual_drive.drag_send_interval_ms','Drag send interval (ms)',40,500),
-        c('ai_mode.output_mode','AI output mode','steering_and_throttle','steering_only'),
+        c('ai_mode.output_mode','AI output mode','steering_and_throttle','steering_manual_throttle','steering_only'),
         n('ai_mode.max_throttle','AI throttle limit',0,1), n('ai_mode.max_steering','AI steering limit',0,1),
         n('ai_mode.fixed_throttle','Fixed throttle',0,1),
         n('ai_mode.steering_smoothing','Steering smoothing',0,1),

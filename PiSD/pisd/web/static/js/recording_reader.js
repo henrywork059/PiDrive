@@ -103,7 +103,7 @@
           const n = Math.floor(elapsed);
           clock = String(Math.floor(n / 60)).padStart(2,'0') + ':' + String(n % 60).padStart(2,'0');
         }
-        return {phase: pending ? 'pending' : p, confirmed: p,
+        return {phase: pending ? 'pending' : p, confirmed: p, pendingAction: pending,
           text: pending ? ({start:'Starting recording…',stop:'Finalising recording…',snapshot:'Capturing frame…'}[pending] || 'Capture pending…') :
             p === 'active' ? 'REC ' + clock : p === 'finalising' ? 'Finalisation pending — retry stop' :
               p === 'off' ? 'REC off' : 'REC unknown — check connection',
@@ -116,31 +116,91 @@
     const state = createCaptureState();
     if (record) { record.classList.add('v17-capture-button','v17-record-button'); record.type = 'button'; }
     if (snapshot) { snapshot.classList.add('v17-capture-button','v17-snapshot-button'); snapshot.type = 'button'; }
+    // Backend monotonic elapsed_seconds is authoritative. Between existing
+    // status reads, interpolate briefly with the browser monotonic clock.
+    // A hung/offline read must not leave a red recording timer advancing.
+    let sample = null, clockTimer = null, snapshotTimer = null;
+    function clearSnapshotSuccess() {
+      if (snapshotTimer !== null) clearTimeout(snapshotTimer);
+      snapshotTimer = null;
+      if (snapshot) {
+        delete snapshot.dataset.v17SnapshotSuccess;
+        if (snapshot.getAttribute('aria-label') === 'Snapshot saved') snapshot.setAttribute('aria-label','Capture snapshot');
+      }
+    }
+    const freshnessMs = 4200;
+    function clearClock() {
+      if (clockTimer !== null) clearTimeout(clockTimer);
+      clockTimer = null;
+    }
     function render() {
+      clearClock();
+      if (sample && performance.now() - sample.at > freshnessMs) {
+        sample = null;
+        state.unverified();
+      }
       const v = state.view();
       if (indicator) {
         indicator.dataset.recording = v.phase === 'active' ? 'on' : v.phase === 'off' ? 'off' : 'unknown';
         indicator.dataset.v17CaptureState = v.phase;
-        if (indicator.textContent !== v.text) indicator.textContent = v.text;
+        indicator.hidden = v.phase === 'off';
+        let text = v.text;
+        if (v.phase === 'active') {
+          const elapsed = sample && Number.isFinite(sample.elapsed)
+            ? Math.floor(sample.elapsed + Math.max(0, performance.now() - sample.at) / 1000) : null;
+          text = elapsed === null ? 'REC elapsed unknown' :
+            'REC ' + String(Math.floor(elapsed / 60)).padStart(2,'0') + ':' + String(elapsed % 60).padStart(2,'0');
+        }
+        if (indicator.textContent !== text) indicator.textContent = text;
+        // The visible red dot is decorative; announce state changes rather
+        // than every second. Preserve an accessible recording label.
+        indicator.setAttribute('aria-live', v.phase === 'active' ? 'off' : 'polite');
+        if (v.phase === 'active' && !document.hidden) clockTimer = setTimeout(render, 250);
       }
       if (record) {
         record.disabled = !v.canRecord;
         record.setAttribute('aria-label', v.recordLabel);
         record.title = v.recordLabel;
         record.dataset.v17RecordAction = state.needsStop() ? 'stop' : 'start';
-        record.setAttribute('aria-busy', String(v.phase === 'pending'));
+        record.dataset.v17CaptureConfirmed = v.confirmed;
+        record.setAttribute('aria-busy', String(v.pendingAction === 'start' || v.pendingAction === 'stop'));
       }
       if (snapshot) {
         snapshot.disabled = !v.canSnapshot;
-        snapshot.setAttribute('aria-label','Capture snapshot');
+        snapshot.setAttribute('aria-busy', String(v.pendingAction === 'snapshot'));
+        snapshot.setAttribute('aria-label', snapshot.dataset.v17SnapshotSuccess === 'true' ? 'Snapshot saved' : 'Capture snapshot');
         snapshot.title = 'Capture snapshot';
       }
     }
+    window.addEventListener('pagehide', () => { clearSnapshotSuccess(); clearClock(); sample = null; state.unverified(); render(); });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) { clearSnapshotSuccess(); clearClock(); sample = null; state.unverified(); render(); }
+    });
     render();
     return {...state,
-      observe(data) { state.observe(data); render(); },
-      unverified() { state.unverified(); render(); },
-      begin(action) { const ok = state.begin(action); render(); return ok; },
+      observe(data) {
+        state.observe(data);
+        sample = state.phase() === 'active' ? {
+          at: performance.now(),
+          elapsed: typeof data.elapsed_seconds === 'number' && Number.isFinite(data.elapsed_seconds) && data.elapsed_seconds >= 0
+            ? data.elapsed_seconds : null
+        } : null;
+        render();
+      },
+      unverified() { sample = null; state.unverified(); render(); },
+      begin(action) {
+        const ok = state.begin(action);
+        if (ok && action === 'snapshot') clearSnapshotSuccess();
+        render();
+        return ok;
+      },
+      snapshotSaved() {
+        if (!snapshot || document.hidden || state.view().pendingAction !== 'snapshot') return;
+        clearSnapshotSuccess();
+        snapshot.dataset.v17SnapshotSuccess = 'true';
+        snapshot.setAttribute('aria-label','Snapshot saved');
+        snapshotTimer = setTimeout(clearSnapshotSuccess, 500);
+      },
       finish() { state.finish(); render(); }};
   }
   root.PiSDRecordingReader = {createReader, describeRecording, retainConfirmedRecording, createRecordingGate, createCaptureState, createV17CaptureHUD};

@@ -35,11 +35,11 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
         p=output/name;page.screenshot(path=str(p))
         return {'file':p.name,'sha256':hashlib.sha256(p.read_bytes()).hexdigest()}
     def placement(mode):
-        frame='#mdrvPreviewFrame' if mode=='manual' else '#aiPreviewFrame'
-        indicator='#mdrvRecordingIndicator' if mode=='manual' else '#aiRecordingState'
-        record='#mdrvRecordToggle' if mode=='manual' else '#aiRecordToggle'
-        snapshot='#mdrvCaptureFrame' if mode=='manual' else '#aiSaveSnapshot'
-        for w,h,expected in ((1440,900,'overlay'),(390,844,'rail'),(1440,900,'overlay')):
+        frame='#aiPreviewFrame'
+        indicator='#aiRecordingState'
+        record='#aiRecordToggle'
+        snapshot='#aiSaveSnapshot'
+        for w,h,expected in ((1440,900,'rail'),(390,844,'rail'),(1440,900,'rail')):
             page.set_viewport_size({'width':w,'height':h})
             page.evaluate('window.scrollTo(0,0)')
             expect(page.locator(frame)).to_have_attribute('data-v17-capture-placement',expected)
@@ -47,40 +47,53 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
             for selector in ('.mdrv-overlay-hud','.mdrv-overlay-meter','.mdrv-overlay-wheel-row'):
                 for element in page.locator(frame+' '+selector).all():
                     expect(element).to_be_hidden()
-            command_toggle='#mdrvOverlayToggle' if mode=='manual' else '#aiOverlayToggle'
-            command=page.locator(command_toggle)
+            command=page.locator('#aiOverlayToggle')
             expect(command).to_have_attribute('aria-label', 'Show or hide the confirmed-command corridor; this is not measured motion.')
-            raw=page.locator('.v17-ai-guide-toggle')
-            assert re.search('raw AI prediction corridor',raw.get_attribute('aria-label') or '',re.I)
-            expect(raw).to_have_attribute('aria-pressed','true')
-            raw.click()
-            expect(raw).to_have_attribute('aria-pressed','false')
-            raw.click()
-            expect(raw).to_have_attribute('aria-pressed','true')
+            initial=command.get_attribute('aria-pressed')
+            command.click()
+            expect(command).to_have_attribute('aria-pressed','false' if initial=='true' else 'true')
+            command.click()
+            expect(command).to_have_attribute('aria-pressed',initial)
+            prediction=page.get_by_role('button',name='AI prediction only — no motor control')
+            assert not runtime._app.config['pisd_services']['ai_drive'].status()['model_ready']
+            prediction.click()
+            expect(prediction).to_have_attribute('aria-pressed','false')
+            expect(prediction).to_have_class(re.compile(r'\bv17-refused-glow\b'))
+            expect(page.locator('.v17-manual-prediction-guide')).to_be_hidden()
             page.wait_for_function("""s=>{const f=document.querySelector(s),i=f.querySelector('img'),o=f.querySelector('.mdrv-drive-overlay');
                 const a=i.getBoundingClientRect(),b=o.getBoundingClientRect();return a.height>0&&['x','y','width','height'].every(k=>Math.abs(a[k]-b[k])<=2)}""",arg=frame)
             info=page.evaluate("""({frame,indicator,record,snapshot,mode})=>{
                 const f=document.querySelector(frame),d=document.querySelector('.v17-capture-dock'),r=document.querySelector(record),s=document.querySelector(snapshot),i=document.querySelector(indicator);
                 const rect=e=>{const a=e.getBoundingClientRect();return [a.x,a.y,a.width,a.height]};
                 const hit=e=>{const a=e.getBoundingClientRect(),t=document.elementFromPoint(a.x+a.width/2,a.y+a.height/2);return !!t&&e.contains(t)};
-                return {frame:rect(f),dock:rect(d),record:rect(r),snapshot:rect(s),indicator:rect(i),hits:[hit(r),hit(s)],
+                return {frame:rect(f),stage:rect(document.querySelector('#v17CameraStage')),modeDock:rect(document.querySelector('#v17DrivingModeDock')),joystick:rect(document.querySelector('#v17JoystickDock')),dock:rect(d),record:rect(r),snapshot:rect(s),indicator:rect(i),hits:[hit(r),hit(s)],
                     names:[r.getAttribute('aria-label'),s.getAttribute('aria-label')],unique:[document.querySelectorAll(record).length,document.querySelectorAll(snapshot).length],
                     dot:getComputedStyle(i,'::before').content,overflow:document.documentElement.scrollWidth>innerWidth+1,
-                    predict:mode==='ai'?rect(document.querySelector('#aiPredictOnce')):null, readout:d.querySelector('.v17-capture-readout').textContent};
+                    predict:rect(document.querySelector('.v17-predict-button')), readout:d.querySelector('.v17-capture-readout').textContent};
             }""",{'frame':frame,'indicator':indicator,'record':record,'snapshot':snapshot,'mode':mode})
             assert all(x>=44 for key in ('record','snapshot') for x in info[key][2:]),info
             assert info['names']==['Stop recording','Capture snapshot'] and info['unique']==[1,1],info
             assert not info['overflow'] and info['dot'] not in ('none','normal'),info
-            if expected=='overlay':
-                f=info['frame'];r=info['record'];s=info['snapshot'];i=info['indicator'];d=info['dock']
-                assert abs(r[0]-s[0])<=1 and s[1]>=r[1]+r[3],info
-                assert d[0]>=f[0] and d[0]+d[2]<f[0]+f[2]/2 and d[1]+d[3]<=f[1]+f[3],info
-                assert i[0]>f[0]+f[2]/2 and i[1]<f[1]+50,info
-                assert all(info['hits']),info
+            # Owner-approved unified dock is stage-relative rather than
+            # image/adjacent-rail-relative. Preserve actual containment,
+            # hit testing, non-overlap, order and keyboard accessibility.
+            f=info['frame'];r=info['record'];s=info['snapshot'];i=info['indicator'];d=info['dock'];stage=info['stage']
+            def overlaps(a,b):
+                return min(a[0]+a[2],b[0]+b[2])>max(a[0],b[0])+1 and min(a[1]+a[3],b[1]+b[3])>max(a[1],b[1])+1
+            # Match the approved responsive dock: horizontal in the
+            # narrow stage, vertical in the wide stage. Both retain order,
+            # non-overlap, full hit targets and the same keyboard sequence.
+            if stage[2]<660 or stage[3]<=330:
+                assert abs(r[1]-s[1])<=1 and s[0]>=r[0]+r[2],info
             else:
-                assert info['dock'][1]>=info['frame'][1]+info['frame'][3]-1,info
-                page.locator(record).scroll_into_view_if_needed()
-                assert page.locator(record).evaluate('e=>{const r=e.getBoundingClientRect();return e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}')
+                assert abs(r[0]-s[0])<=1 and s[1]>=r[1]+r[3],info
+            assert not overlaps(r,s),info
+            for button in (r,s):
+                assert button[0]>=d[0]-1 and button[1]>=d[1]-1 and button[0]+button[2]<=d[0]+d[2]+1 and button[1]+button[3]<=d[1]+d[3]+1,info
+            assert d[0]>=stage[0]-1 and d[1]>=stage[1]-1 and d[0]+d[2]<=stage[0]+stage[2]+1 and d[1]+d[3]<=stage[1]+stage[3]+1,info
+            assert not overlaps(d,info['modeDock']) and not overlaps(d,info['joystick']),info
+            assert i[0]>f[0]+f[2]/2 and i[1]<f[1]+50,info
+            assert all(info['hits']),info
             page.locator(record).focus()
             page.keyboard.press('Tab')
             expect(page.locator(snapshot)).to_be_focused()
@@ -91,48 +104,62 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
     try:
         assert not status()['running']
         page.goto(origin+'/drive?mode=manual',wait_until='domcontentloaded')
-        expect(page.locator('#mdrvLiveCamera')).to_have_count(0)
-        expect(page.locator('#mdrvPreviewFrame')).to_have_attribute('data-preview-mode','live',timeout=15000)
-        expect(page.locator('#mdrvRecordingIndicator')).to_have_attribute('data-v17-capture-state','off')
+        expect(page.locator('#aiLive')).to_have_count(0)
+        expect(page.locator('#aiPreviewFrame')).to_have_attribute('data-preview-mode','live',timeout=15000)
+        expect(page.locator('#aiRecordingState')).to_have_attribute('data-v17-capture-state','off')
         held=[]
         page.route('**/api/recording/start',lambda route:held.append(route))
-        page.locator('#mdrvRecordToggle').click()
-        expect(page.locator('#mdrvRecordingIndicator')).to_have_attribute('data-v17-capture-state','pending')
+        page.locator('#aiRecordToggle').click()
+        expect(page.locator('#aiRecordingState')).to_have_attribute('data-v17-capture-state','pending')
         wait_for_route_callbacks(page,held)
         assert len(held)==1
         held.pop().fulfill(status=503,content_type='application/json',body=json.dumps({'ok':False,'code':'PISD-REC-002','message':'Synthetic capture failure.'}))
         page.unroute('**/api/recording/start')
-        expect(page.locator('#mdrvCaptureNotice')).to_contain_text('not confirmed',timeout=15000)
-        expect(page.locator('#mdrvCaptureNotice')).to_have_attribute('data-state','error')
-        expect(page.locator('#mdrvRecordingIndicator')).to_have_attribute('data-v17-capture-state','off',timeout=15000)
+        expect(page.locator('#aiRecordingNotice')).to_contain_text('not confirmed',timeout=15000)
+        expect(page.locator('#aiRecordingNotice')).to_have_attribute('data-state','error')
+        expect(page.locator('#aiRecordingState')).to_have_attribute('data-v17-capture-state','off',timeout=15000)
         report['checks'].append({'case':'capture_pending_error_recovery'})
-        page.locator('#mdrvRecordToggle').click()
-        expect(page.locator('#mdrvRecordingIndicator')).to_have_attribute('data-v17-capture-state','active',timeout=15000)
-        expect(page.locator('#mdrvCaptureNotice')).to_be_visible()
-        expect(page.locator('#mdrvCaptureNotice')).to_contain_text('Recording start acknowledged.')
+        page.locator('#aiRecordToggle').click()
+        expect(page.locator('#aiRecordingState')).to_have_attribute('data-v17-capture-state','active',timeout=15000)
+        expect(page.locator('#aiRecordingNotice')).to_be_visible()
+        expect(page.locator('#aiRecordingNotice')).to_contain_text('Recording start acknowledged.')
         state=status();sid=state['active_session']['session_id']
-        page.wait_for_function("/REC [0-9]+:[0-9]{2}/.test(document.querySelector('#mdrvRecordingIndicator').textContent) && document.querySelector('#mdrvRecordingIndicator').textContent !== 'REC 00:00'",timeout=15000)
+        page.wait_for_function("/REC [0-9]+:[0-9]{2}/.test(document.querySelector('#aiRecordingState').textContent) && document.querySelector('#aiRecordingState').textContent !== 'REC 00:00'",timeout=15000)
         placement('manual')
         report['checks'].append({'case':'manual_start','session_id':sid,**screenshot('v17-m03-manual.png')})
         # A lost read cannot retain a confirmed active indicator; no new mutation.
         def lost(route): route.abort()
-        page.route('**/api/status',lost)
-        expect(page.locator('#mdrvRecordingIndicator')).to_have_attribute('data-v17-capture-state','unknown',timeout=15000)
-        expect(page.locator('#mdrvRecordToggle')).to_be_disabled()
+        page.route('**/api/ai/status',lost)
+        expect(page.locator('#aiRecordingState')).to_have_attribute('data-v17-capture-state','unknown',timeout=15000)
+        expect(page.locator('#aiRecordToggle')).to_be_disabled()
         assert status()['running']
-        page.unroute('**/api/status',lost)
-        expect(page.locator('#mdrvRecordingIndicator')).to_have_attribute('data-v17-capture-state','active',timeout=15000)
+        page.unroute('**/api/ai/status',lost)
+        expect(page.locator('#aiRecordingState')).to_have_attribute('data-v17-capture-state','active',timeout=15000)
         report['checks'].append({'case':'unverified_then_recovered'})
-        page.locator('#mdrvStopTop').click()
+        page.locator('#aiStopAll').click()
         assert status()['running']; neutral()
-        page.get_by_role('navigation',name='Driving cockpit mode').get_by_role('link',name='AI',exact=True).click()
+        expect(page.locator('body')).to_have_attribute('data-pisd-v17-transition','confirmed')
+        page.goto(origin+'/drive?mode=ai',wait_until='domcontentloaded')
         expect(page.locator('body')).to_have_attribute('data-pisd-v17','ai',timeout=20000)
+        expect(page.locator('body')).to_have_attribute('data-v17-unified','true')
+        expect(page.locator("#v17DrivingModeDock [aria-pressed='true']")).to_have_count(0)
         expect(page.locator('#aiRecordingState')).to_have_attribute('data-v17-capture-state','active',timeout=15000)
         assert status()['active_session']['session_id']==sid
         page.locator('#aiSaveSnapshot').click()
         expect(page.locator('#aiRecordingNotice')).to_contain_text('Snapshot saved:',timeout=15000)
         expect(page.locator('#aiRecordingNotice')).to_be_visible()
+        # Snapshot success intentionally replaces the accessible action
+        # label for 500ms. Verify acknowledgement and restoration before
+        # the ordinary capture placement cohort, not an arbitrary sleep.
+        snapshot=page.locator('#aiSaveSnapshot')
+        expect(snapshot).to_have_attribute('aria-label','Snapshot saved',timeout=500)
+        expect(snapshot).to_have_attribute('data-v17-snapshot-success','true')
+        expect(snapshot).to_have_attribute('aria-label','Capture snapshot',timeout=2000)
+        expect(snapshot).not_to_have_attribute('data-v17-snapshot-success','true')
+        expect(snapshot).to_be_enabled()
         expect(page.locator('#aiRecordingState')).to_have_attribute('data-v17-capture-state','active',timeout=15000)
+        assert status()['active_session']['session_id']==sid
+        report['checks'].append({'case':'snapshot_success_label_and_restore','session_id':sid,'recording_retained':True})
         neutral()
         placement('ai')
         report['checks'].append({'case':'stop_and_mode_transition_preserve_recording',**screenshot('v17-m03-ai.png')})
@@ -151,9 +178,12 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
             rows=[json.loads(x) for x in z.read(labels_name).splitlines()]
             assert rows and len(rows)==manifest['frame_count'] and not manifest['running']
             prefix=labels_name.rsplit('/',1)[0]
+            saved_physical=api.get(origin+'/api/settings').json()['settings']['manual_drive']['physical_overlay']
+            assert manifest['overlay_settings']['physical_overlay']==saved_physical
             for row in rows:
                 assert row['control_label_source']=='manual_command'
                 assert row['steering']==0 and row['throttle']==0
+                assert row['overlay_settings']['physical_overlay']==saved_physical
                 with Image.open(io.BytesIO(z.read(prefix+'/'+row['frame']))) as im: im.verify()
         report['checks'].append({'case':'finalised_zip','frames':len(rows),'file':p.name,'sha256':hashlib.sha256(data).hexdigest()})
         # Create a snapshot in the cockpit, then use the V17 Settings > Saved Data

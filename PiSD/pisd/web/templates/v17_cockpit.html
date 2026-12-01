@@ -17,7 +17,7 @@
   <script src="{{ static_asset('js/panel_presentation_global.js') }}" defer></script>
   <script src="{{ static_asset('js/driving_cockpit.js') }}" defer></script>
 </head>
-<body class="v17-cockpit-page" data-pisd-v17="{{ v17_mode }}"{% if v17_physical_candidate %} data-v17-physical-candidate="true"{% endif %}>
+<body class="v17-cockpit-page" data-pisd-v17="{{ v17_mode }}" data-v17-unified="true"{% if v17_physical_candidate %} data-v17-physical-candidate="true"{% endif %}>
   <header class="v17-topbar mdrv-topbar">
     <a class="v17-brand pisd-front-link" href="/" aria-label="PiSD home">PiSD</a>
     <div class="v17-ready-slot" aria-live="polite"></div>
@@ -25,27 +25,65 @@
       {% if v17_mode == 'manual' %}
       <button id="mdrvStopTop" class="mdrv-button mdrv-danger" type="button" title="Stop motor output. Camera and recording remain available.">STOP</button>
       {% else %}
+      <button id="v17AIOutputOpen" class="mdrv-button v17-ai-output-open" type="button" aria-controls="v17AIOutputPanel" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="10" cy="18" r="2"/></svg><span>AI settings</span></button>
       <button id="aiStopAll" class="mdrv-button mdrv-danger" type="button" title="Stop AI and motor output.">STOP</button>
       {% endif %}
     </nav>
   </header>
   <main id="v17CameraStage" class="v17-camera-stage" aria-label="Driving camera">
-    {% include 'v17_cockpit_navigation.html' %}
+    <nav id="v17ModeNav" aria-label="Unified driving cockpit" hidden></nav>
+    <div id="v17DrivingModeDock" class="v17-driving-mode-dock" role="group" aria-label="Toggle AI driving mode">
+      {% for value,label in [('steering_and_throttle','AI steering and throttle'),('steering_manual_throttle','AI steering, manual throttle'),('steering_only','AI steering, fixed throttle')] %}
+      <button type="button" class="v17-driving-mode-button" data-drive-mode="{{ value }}" aria-label="{{ label }}" title="{{ label }}" aria-describedby="v17DrivingModeStatus" aria-pressed="false" disabled>
+        <svg viewBox="0 0 40 46" aria-hidden="true" focusable="false"><circle cx="20" cy="17" r="14"/><circle cx="20" cy="17" r="3.5"/><path d="M7 13L16 16M24 16L33 13M20 21V31"/>
+        {% if value=='steering_and_throttle' %}<text x="20" y="43" font-size="9" font-weight="700" text-anchor="middle" fill="currentColor" stroke="none">AUTO</text>
+        {% elif value=='steering_manual_throttle' %}<path d="M10 39H30M10 39L14 35M10 39L14 43M30 39L26 35M30 39L26 43"/>
+        {% else %}<path d="M11 36H29M11 42H29"/>{% endif %}
+        </svg>
+      </button>
+      {% endfor %}
+      <span id="v17DrivingModeStatus" role="status" aria-live="polite">Checking driving mode…</span>
+    </div>
     <div id="v17CameraActions" class="v17-camera-actions"></div>
     <div id="v17CorridorControls" class="v17-corridor-controls" role="group" aria-label="Driving corridor visibility"></div>
     <div id="v17AuthorityControls" class="v17-authority-controls">
-      {% if v17_mode == 'ai' %}<button id="v17AIPrimaryAction" class="mdrv-button mdrv-primary v17-ai-primary-action" type="button" hidden>Start AI preview</button>{% endif %}
+
     </div>
-    <div id="v17JoystickDock" class="v17-joystick-dock"></div>
+    <div id="v17JoystickDock" class="v17-joystick-dock">
+      {% if v17_mode == 'ai' %}
+      <div id="v17ManualThrottlePad" class="v17-manual-throttle-pad" role="application" aria-label="Manual throttle. Drag up or down; release for neutral. AI controls steering." tabindex="0" hidden aria-disabled="true">
+        <span aria-hidden="true">↑</span><div class="v17-throttle-track"><div id="v17ManualThrottleKnob"></div></div><span aria-hidden="true">↓</span>
+        <output id="v17ManualThrottleValue" aria-label="Requested throttle fraction of configured limit">0%</output>
+      </div>
+      {% endif %}
+    </div>
   </main>
+  {% if v17_mode == 'ai' %}
+  <div id="v17AIOutputBackdrop" aria-hidden="true" hidden></div>
+  <section id="v17AIOutputPanel" class="v17-ai-output-panel" role="dialog" aria-labelledby="v17AIOutputTitle" hidden>
+    <div class="v17-ai-output-head"><h2 id="v17AIOutputTitle">AI driving settings</h2><button id="v17AIOutputClose" class="mdrv-button" type="button">Close</button></div>
+    <p id="v17AIOutputSafetyNote" class="v17-ai-output-note">STOP acknowledgement required before editing.</p>
+    <div class="v17-output-group v17-popup-model"><h3>AI model</h3>
+      <label for="v17PopupModelSelect" class="v17-popup-model-label">Select model</label>
+      <div class="v17-popup-model-row"><select id="v17PopupModelSelect" disabled><option value="">Checking models…</option></select><button id="v17PopupModelLoad" class="mdrv-button" type="button" disabled>Load</button></div>
+      <p id="v17PopupModelState" role="status" aria-live="polite">Model status unverified.</p>
+    </div>
+    <div class="v17-output-group"><h3>Driving limits</h3><div class="v17-ai-output-fields">
+      {% for key,label in [('max_steering','Steering limit'),('max_throttle','Throttle limit'),('fixed_throttle','Fixed throttle')] %}
+      <div class="v17-output-row"><label for="v17Output_{{ key }}">{{ label }}</label><input type="range" data-output-slider="{{ key }}" min="0" max="1" step=".01" aria-label="{{ label }} slider"><input id="v17Output_{{ key }}" type="number" data-output-field="{{ key }}" min="0" max="1" step="any" required></div>
+      {% endfor %}
+    </div></div>
+    <div class="v17-ai-output-actions"><button id="v17AIOutputReload" class="mdrv-button" type="button">Reload</button><button id="v17AIOutputSave" class="mdrv-button mdrv-primary" type="button" disabled>Save settings</button></div>
+    <p id="v17AIOutputStatus" role="status" aria-live="polite">Not loaded.</p>
+  </section>
+  {% endif %}
   <div class="v17-controller-support" aria-hidden="true">
     {% if v17_mode == 'manual' %}{% include 'v17_manual_controller.html' %}{% else %}{% include 'v17_ai_controller.html' %}{% endif %}
   </div>
   <script src="{{ static_asset('js/global_space_stop.js') }}"></script>
   {% if v17_mode == 'manual' %}
   <script id="manualDriveInitialStatus" type="application/json">{{ initial_status | tojson }}</script>
-  {% if v17_physical_candidate %}<script src="{{ static_asset('js/physical_overlay_geometry.js') }}"></script>
-  <script src="{{ static_asset('js/v17_physical_driving.js') }}"></script>{% else %}<script src="{{ static_asset('js/overlay_geometry.js') }}"></script>{% endif %}
+  {% if not v17_physical_candidate %}<script src="{{ static_asset('js/overlay_geometry.js') }}"></script>{% endif %}
   <script src="{{ static_asset('js/operating_readiness.js') }}"></script>
   <script src="{{ static_asset('js/manual_lease.js') }}"></script>
   <script src="{{ static_asset('js/destructive_action.js') }}"></script>
@@ -53,8 +91,7 @@
   <script src="{{ static_asset('js/recording_reader.js') }}"></script>
   {% else %}
   <script id="aiModeInitialStatus" type="application/json">{{ initial_status | tojson }}</script>
-  {% if v17_physical_candidate %}<script src="{{ static_asset('js/physical_overlay_geometry.js') }}"></script>
-  <script src="{{ static_asset('js/v17_physical_driving.js') }}"></script>{% else %}<script src="{{ static_asset('js/overlay_geometry.js') }}"></script>{% endif %}
+  {% if not v17_physical_candidate %}<script src="{{ static_asset('js/overlay_geometry.js') }}"></script>{% endif %}
   <script src="{{ static_asset('js/destructive_action.js') }}"></script>
   <script src="{{ static_asset('js/recording_reader.js') }}"></script>
   <script src="{{ static_asset('js/recording_download_panel.js') }}"></script>
@@ -63,7 +100,9 @@
   <script src="{{ static_asset('js/dialog_focus.js') }}"></script>
   {% endif %}
   <script src="{{ static_asset('js/v17_transition.js') }}"></script>
+  <script src="{{ static_asset('js/physical_overlay_geometry.js') }}"></script>
+  <script src="{{ static_asset('js/v17_live_physical.js') }}"></script>
   <script src="{{ static_asset('js/v17_cockpit.js') }}"></script>
-  {% if v17_mode == 'manual' %}<script src="{{ static_asset('js/manual_drive.js') }}"></script>{% else %}<script src="{{ static_asset('js/ai_mode.js') }}"></script>{% endif %}
+  {% if v17_mode == 'manual' %}<script src="{{ static_asset('js/manual_drive.js') }}"></script>{% else %}<script src="{{ static_asset('js/ai_mode.js') }}"></script><script src="{{ static_asset('js/v17_ai_output.js') }}"></script>{% endif %}
 </body>
 </html>

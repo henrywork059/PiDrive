@@ -53,6 +53,7 @@ test("AI failure hides raw error payload and retains correlation metadata",()=>{
 test("R43 hidden tab STOP and AI timer remain unchanged",()=>{
   assert.match(manual,/sendFailSafeStop\('visibility-hidden'\)/);
   assert.match(ai,/if \(document\.hidden \|\| statusPollInFlight\) return/);
+  assert.match(ai,/if \(readinessPollBusy \|\| unifiedModeBusy\) return/);
   assert.match(ai,/stopFullManualDrive\('ai-manual-hidden'\)/);
 });
 
