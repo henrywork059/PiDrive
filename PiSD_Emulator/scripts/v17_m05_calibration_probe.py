@@ -59,7 +59,13 @@ def capture_v17_calibration(browser,runtime,origin,output,revision):
         assert route.request.method=="GET",route.request.method
         response=route.fetch()
         data=response.json()
-        assert response.ok and data["ok"] is True
+        assert response.ok, (route.request.url, response.status)
+        # Full Classic status is build_status(), not an ok_payload envelope.
+        is_ai=route.request.url.split("?")[0].endswith("/api/ai/status")
+        if is_ai:
+            assert data["ok"] is True and isinstance(data["ai"],dict),data
+        else:
+            assert data["app"]=="PiSD" and data["code"]=="PISD-OK-000" and isinstance(data["ai_mode"],dict),data
         # Preserve real safety, camera, lease, recording and model state.
         assert data["motor"]["hardware_enabled"] is False
         assert data["motor"]["manual_lease_active"] is False
