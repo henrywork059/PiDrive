@@ -168,6 +168,65 @@ class PrototypeWatchdogTests(unittest.TestCase):
         self.assertFalse(wd.status()["worker_alive"])
 
 
+class UnifiedManualWatchdogTests(unittest.TestCase):
+    def test_manual_profile_press_release_and_expiry(self):
+        clock = Clock()
+        outputs = []
+        motor = MotorService(hardware_enabled=False, qualify_actuator_recovery=True,
+                             qualify_ai_watchdog=True,
+                             output_sink=lambda p: outputs.append((p["left_hardware"], p["right_hardware"])))
+        self.addCleanup(motor.close)
+        self.assertTrue(motor._qualification_grant("isolated-test-claim"))
+        motor._qualification_enter("isolated-test-claim")
+        self.addCleanup(motor._qualification_leave)
+        key = object()
+        generation = motor._qualification_begin_ai(watchdog_key=key)
+        wd = ProvisionalAIProgressWatchdog(motor, test_budget_ns=100, clock=clock,
+                                          qualification_key=key, manual_profile=True)
+        self.addCleanup(wd.close)
+        self.assertEqual(wd.begin_test_session(), generation)
+        def fresh(gen, seq, throttle):
+            return wd.commit(generation=gen, frame_seq=seq, steering=0., throttle=throttle,
+                             reused=False, inference_started_ns=clock()-1,
+                             inference_finished_ns=clock())[2]
+        clock.now += 10
+        generation = fresh(generation, 1, 0.)
+        deadline = wd.status()["deadline_ns"]
+        old = generation
+        generation, _ = wd.set_manual_input(generation, value=.3, timeout_ns=40)
+        self.assertNotEqual(generation, old)
+        self.assertEqual(wd.status()["deadline_ns"], deadline)
+        self.assertEqual(outputs[-1], (0., 0.))
+        with self.assertRaises(ProgressRejected):
+            wd.commit(generation=old, frame_seq=1, steering=0., throttle=.3, reused=True)
+        clock.now += 10
+        generation = fresh(generation, 2, .3)
+        self.assertEqual(outputs[-1], (.3, .3))
+        old = generation
+        deadline = wd.status()["deadline_ns"]
+        generation, held = wd.set_manual_input(generation, value=0., timeout_ns=40)
+        self.assertIsNone(held)
+        self.assertNotEqual(generation, old)
+        self.assertEqual(outputs[-1], (0., 0.))
+        self.assertEqual(wd.status()["deadline_ns"], deadline)
+        clock.now += 10
+        generation = fresh(generation, 3, 0.)
+        generation, held = wd.set_manual_input(generation, value=.2, timeout_ns=20)
+        clock.now = held
+        self.assertFalse(wd.poll())
+        self.assertEqual(wd.status()["state"], "manual_expired")
+        self.assertTrue(wd.status()["neutral_confirmed"])
+        self.assertEqual(outputs[-1], (0., 0.))
+        with self.assertRaises(ProgressRejected):
+            wd.set_manual_input(generation, value=.2, timeout_ns=20)
+
+    def test_manual_profile_requires_isolated_watchdog(self):
+        motor = MotorService(hardware_enabled=False)
+        self.addCleanup(motor.close)
+        with self.assertRaises(ValueError):
+            ProvisionalAIProgressWatchdog(motor, test_budget_ns=100, qualification_key=object(), manual_profile=True)
+
+
 class IntegratedWatchdogTests(unittest.TestCase):
     def test_scope_and_profile(self):
         with self.assertRaises(ValueError):

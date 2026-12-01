@@ -306,12 +306,13 @@
     const active=known&&ai.running===true&&ai.drive_output_enabled===true&&Boolean(names[mode]);
     const locked=busy||document.body.dataset.v17AIOutputOpen==="true"||document.body.dataset.v17AIActivationPending==="true"||
       ["locked","pending","failed"].includes(document.body.dataset.pisdV17Transition);
-    const emulator=observed?.runtime_mode==="emulator"&&observed.hardware_requested===false&&observed.motor?.adapter==="emulator"&&observed.motor.hardware_enabled===false&&observed.motor.hardware_requested===false;
+    const emulator=observed?.manual_throttle_admission?.allowed!==false&&observed?.runtime_mode==="emulator"&&observed.hardware_requested===false&&observed.motor?.adapter==="emulator"&&observed.motor.hardware_enabled===false&&observed.motor.hardware_requested===false;
     for(const button of buttons){
       const selected=active&&button.dataset.driveMode===mode;
       button.setAttribute("aria-pressed",String(selected));
       if(!selected)button.classList.remove("v17-confirmed-glow");
       button.disabled=locked||!known||(!selected&&button.dataset.driveMode==="steering_manual_throttle"&&!emulator);
+      if(button.dataset.driveMode==="steering_manual_throttle")button.title=emulator?button.getAttribute("aria-label"):(observed?.manual_throttle_admission?.reason||"Manual throttle is emulator-only until qualified.");
     }
     dock.setAttribute("aria-busy",String(busy));
     if(busy)return;

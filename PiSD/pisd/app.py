@@ -202,8 +202,36 @@ def create_app(
             "ai_mode": ai_drive_service.errors.history(limit=limit),
         }
 
+    def manual_throttle_admission(state: dict[str, Any]) -> dict[str, Any]:
+        """Runtime capability only; never a driving claim or physical permission.
+
+        AI06 integration boundary: until the physical profile is independently
+        qualified and explicitly authorized, there is no physical admission.
+        Neither request data, persisted preferences nor an opt-in overlay can
+        change this decision.
+        """
+        virtual = (hardware_enabled is False
+                   and app.config.get("pisd_runtime_mode") == "emulator"
+                   and app.config.get("pisd_emulator") is not None
+                   and state.get("adapter") == "emulator"
+                   and state.get("hardware_enabled") is False
+                   and state.get("hardware_requested") is False)
+        return {
+            "allowed": virtual,
+            "physical_authorized": False,
+            "profile": ("isolated_unified_20hz" if qualify_unified_ai_watchdog else "ordinary_emulator") if virtual else "blocked",
+            "reason": "" if virtual else "Manual throttle driving is emulator-only until qualified.",
+        }
+
+    def ai_admission_readback() -> dict[str, Any]:
+        result = {"manual_throttle_admission": manual_throttle_admission(motor_service.status())}
+        if qualify_unified_ai_watchdog:
+            result["isolated_actuator_recovery"] = authority_fence.recovery_status()
+        return result
+
     def build_status() -> dict[str, Any]:
         return {
+            **ai_admission_readback(),
             "app": "PiSD",
             "version": __version__,
             "hardware_requested": bool(hardware_enabled),
@@ -367,6 +395,7 @@ def create_app(
             v17_unified=True,
             v17_physical_candidate=physical_candidate,
             v17_physical_hardware_preview=hardware_preview,
+            v17_isolated_unified_watchdog=qualify_unified_ai_watchdog,
             initial_status=build_status(),
         )
 
@@ -911,6 +940,7 @@ def create_app(
     def api_ai_status():
         return jsonify(ok_payload(
             "AI mode status loaded.",
+            **ai_admission_readback(),
             runtime_mode=app.config["pisd_runtime_mode"],
             hardware_requested=bool(hardware_enabled),
             ai=ai_drive_service.status(),
@@ -1004,14 +1034,12 @@ def create_app(
         data, json_error = get_json_payload()
         if json_error is not None:
             return jsonify(report_payload(False, json_error)), 400
-        state = motor_service.status()
-        if (app.config.get("pisd_runtime_mode") != "emulator" or app.config.get("pisd_emulator") is None
-                or state.get("adapter") != "emulator" or state.get("hardware_enabled") is not False
-                or state.get("hardware_requested") is not False):
-            return jsonify(ok=False, message="Manual throttle driving is emulator-only until qualified."), 403
+        admission = manual_throttle_admission(motor_service.status())
+        if admission["allowed"] is not True:
+            return jsonify(ok=False, message=admission["reason"]), 403
         result = ai_drive_service.set_manual_throttle(data.get("throttle"), motor_service)
-        if not result.get("ok") and result.get("neutral_unconfirmed"):
-            authority_fence.revoke()
+        if not result.get("ok") and (result.get("neutral_unconfirmed") or result.get("watchdog_revoked")):
+            authority_fence.revoke(reason=result.get("message", "Manual throttle safety fault."))
         return jsonify(result), 200 if result.get("ok") else 409
 
     @app.post("/api/ai/manual-correction")
@@ -1082,11 +1110,7 @@ def create_app(
             # Manual throttle is a new isolated-emulator candidate. Do not
             # activate physical output or an unfenced Classic drive.
             manual_throttle_allowed = (
-                app.config.get("pisd_runtime_mode") == "emulator"
-                and app.config.get("pisd_emulator") is not None
-                and motor_service.status().get("adapter") == "emulator"
-                and motor_service.status().get("hardware_enabled") is False
-                and motor_service.status().get("hardware_requested") is False
+                manual_throttle_admission(motor_service.status())["allowed"] is True
                 and g.pisd_start_ticket[2] is not None
             )
             result = ai_drive_service.start(

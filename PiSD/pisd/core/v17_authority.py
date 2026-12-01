@@ -35,6 +35,42 @@ class AuthorityFence:
         self.recovery_requires_claim = False
         self.qualification_mode = False
 
+    def recovery_status(self):
+        """Advisory snapshot for the isolated cockpit, never authorization.
+
+        The recovery POST rechecks authority, worker, generations and neutral
+        under the existing fence/AI/motor lock order.
+        """
+        with self.lock:
+            motor = self.motor.status()
+            ai = self.ai.status()
+            fault = motor.get("actuator_fault_latched") is True
+            reason = ""
+            if not self.qualification_mode:
+                reason = "Recovery is restricted to isolated qualification."
+            elif not fault:
+                reason = "No actuator fault is latched."
+            elif motor.get("actuator_lifecycle_fault") is not False:
+                reason = "Driver lifecycle fault requires separate resolution."
+            elif (self.token is not None or self.busy or self.neutral_unconfirmed
+                  or motor.get("qualification_timed_operations") != 0
+                  or ai.get("running") is not False or ai.get("drive_output_enabled") is not False
+                  or ai.get("visual_prediction_active") is True
+                  or ai.get("camera_frame_fault_latched") is not False):
+                reason = "STOP, finish active operations and resolve camera faults first."
+            elif (motor.get("adapter_output_confirmed") is not True
+                  or motor.get("neutral_unconfirmed") is not False
+                  or motor.get("manual_lease_active") is not False
+                  or motor.get("adapter_accepted_output") != {"left": 0.0, "right": 0.0}
+                  or any(motor.get(key) != 0.0 for key in ("last_intended_left", "last_intended_right", "last_left", "last_right"))):
+                reason = "Confirmed neutral required; retry STOP."
+            elif not motor.get("actuator_recovery_session"):
+                reason = "Recovery session is unavailable."
+            return {"isolated_only": True, "fault_latched": fault, "available": not reason,
+                    "reason": reason, "fault_generation": motor.get("actuator_fault_generation"),
+                    "output_generation": motor.get("output_generation"),
+                    "recovery_session": motor.get("actuator_recovery_session")}
+
     def _valid_token(self, token):
         return isinstance(token, str) and token.isascii() and len(token) == 64 and self.token is not None and hmac.compare_digest(token, self.token)
 
@@ -234,7 +270,7 @@ def install_authority_fence(app, motor, ai, *, qualify_actuator_recovery=False, 
         with ai._lock:
             if (ai._running or ai._drive_output_enabled or
                     (ai._thread is not None and ai._thread.is_alive()) or
-                    ai._camera_frame_fault_latched):
+                    ai._visual_prediction_active or ai._camera_frame_fault_latched):
                 return denied("Stop AI and resolve independent camera safety faults before recovery.")
             # An old ticket cannot become valid as a side effect of recovery.
             fence._invalidate()
@@ -246,6 +282,7 @@ def install_authority_fence(app, motor, ai, *, qualify_actuator_recovery=False, 
                 ai.clear_manual_correction()
                 ai._visual_prediction_epoch += 1
                 fence.recovery_requires_claim = True
+                fence.unified_fault = ""
             return jsonify(ok=ok, message=message, motor=motor.status(),
                            fresh_authority_required=fence.recovery_requires_claim), 200 if ok else 409
 

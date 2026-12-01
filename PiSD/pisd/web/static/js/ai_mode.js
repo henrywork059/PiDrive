@@ -130,6 +130,13 @@
       if (element && element.textContent !== text) element.textContent = text;
     }
     updateV17AIControls(offline ? lastAIStatus : ai);
+    const recoveryButton=document.getElementById("v17RecoverActuator");
+    if(recoveryButton){
+      const recovery=status?.isolated_actuator_recovery;
+      recoveryButton.hidden=recovery?.fault_latched!==true;
+      recoveryButton.disabled=offline||recovery?.available!==true||unifiedModeBusy||recoveryButton.getAttribute("aria-busy")==="true";
+      recoveryButton.title=recovery?.reason||"Recover at confirmed neutral; fresh driving selection required.";
+    }
     window.PiSDV17DriveAuthority?.observe(status, offline);
   }
   async function pollOperatingReadiness() {
@@ -2105,6 +2112,35 @@
       }
     });
     els.aiSafetyRearm?.addEventListener('click', rearmCameraFault);
+    document.getElementById("v17RecoverActuator")?.addEventListener("click",async event=>{
+      const button=event.currentTarget;
+      if(!event.isTrusted||button.disabled||unifiedModeBusy||document.hidden)return;
+      if(!window.confirm("Clear only the isolated actuator motion fault at confirmed neutral? This will not start driving."))return;
+      const stamp=unifiedModeEpoch;
+      button.setAttribute("aria-busy","true");button.disabled=true;
+      const notice=document.getElementById("v17DrivingModeStatus");
+      const feedback=(message,tone)=>{
+        if(notice){notice.textContent=message;notice.dataset.tone=tone;notice.classList.remove("v17-visually-hidden");}
+      };
+      let message="",tone="error";
+      try{
+        const current=await refreshStatus();
+        const recovery=current?.isolated_actuator_recovery;
+        if(stamp!==unifiedModeEpoch||document.hidden||recovery?.available!==true)throw Error(recovery?.reason||"Recovery not confirmed; inspect STOP state.");
+        // This endpoint must be unclaimed; no token, sequence or implicit STOP.
+        const result=await api("/api/safety/actuator-recover",{method:"POST",body:{
+          confirm:true,fault_generation:recovery.fault_generation,output_generation:recovery.output_generation,recovery_session:recovery.recovery_session
+        }});
+        if(result.motor?.actuator_fault_latched!==false||result.motor?.adapter_output_confirmed!==true||
+           result.fresh_authority_required!==true)throw Error("Recovery outcome unconfirmed; inspect STOP state.");
+        message="Actuator recovered at neutral. Select a mode again to drive.";tone="good";
+      }catch(error){message=error.message||"Actuator recovery failed.";}
+      finally{
+        button.setAttribute("aria-busy","false");
+        await refreshStatus();
+        feedback(message,tone);
+      }
+    });
     els.aiStopAll?.addEventListener('click', async () => {
       if(unified){
         const wasDriving=!readinessOffline&&lastReadinessStatus?.ai_mode?.drive_output_enabled===true;
@@ -2263,7 +2299,7 @@
           if(!current||typeof current.ai?.running!=="boolean"||typeof current.ai?.drive_output_enabled!=="boolean")throw Error("AI state unverified; use STOP");
           const turnOff=current.ai.drive_output_enabled===true&&current.ai.settings?.output_mode===requested;
           if(!turnOff&&requested==="steering_manual_throttle"&&
-             (current.runtime_mode!=="emulator"||current.hardware_requested!==false||current.motor?.adapter!=="emulator"||current.motor?.hardware_enabled!==false||current.motor?.hardware_requested!==false))throw Error("Manual throttle is emulator-only");
+             (current.manual_throttle_admission?.allowed===false||current.runtime_mode!=="emulator"||current.hardware_requested!==false||current.motor?.adapter!=="emulator"||current.motor?.hardware_enabled!==false||current.motor?.hardware_requested!==false))throw Error(current.manual_throttle_admission?.reason||"Manual throttle is emulator-only");
           notify("Confirming STOP…");
           if(!await transition.pause())throw Error("STOP not confirmed");
           check();stopped=true;

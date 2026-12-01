@@ -569,6 +569,8 @@ class AIDriveService:
 
     def set_manual_throttle(self, value, motor_service):
         """Only admitted by the fenced emulator route. Input is a forward fraction."""
+        if getattr(motor_service, "requested_hardware", False) or getattr(motor_service, "hardware_enabled", False):
+            return {"ok": False, "message": "Physical manual throttle is not authorized."}
         if type(value) not in (int, float) or not math.isfinite(value) or not 0 <= value <= 1:
             return {"ok": False, "message": "Manual throttle must be a finite forward fraction from 0 to 1."}
         with self._lock:
@@ -597,7 +599,8 @@ class AIDriveService:
                     self._manual_throttle = self._manual_throttle_deadline = 0.0
                     state = motor_service.status()
                     return {"ok": False, "message": f"Isolated manual watchdog refused input: {exc}",
-                            "neutral_unconfirmed": state.get("adapter_output_confirmed") is not True}
+                            "neutral_unconfirmed": state.get("adapter_output_confirmed") is not True,
+                            "watchdog_revoked": True}
                 self._drive_motor_generation = generation
                 self._manual_throttle = scaled
                 self._manual_throttle_deadline = deadline_ns / 1_000_000_000 if deadline_ns is not None else 0.0
@@ -720,7 +723,8 @@ class AIDriveService:
                     return report_payload(False, report, ai=self.status())
                 if requested_mode == "drive":
                     if self._settings.get("output_mode") == "steering_manual_throttle":
-                        if not allow_manual_throttle:
+                        if (not allow_manual_throttle or getattr(motor_service, "requested_hardware", False)
+                                or getattr(motor_service, "hardware_enabled", False)):
                             return {"ok": False, "message": "Manual throttle drive is restricted to the V17 emulator candidate.", "ai": self.status()}
                         if (self._qualify_ai_watchdog or getattr(motor_service, "_qualification_session", None) is not None):
                             if not (self._qualify_unified_ai_watchdog and self._qualify_ai_watchdog
@@ -1103,7 +1107,10 @@ class AIDriveService:
                 # commit and before this diagnostic publication. Do not
                 # republish stale nonzero safe output as the latest command.
                 if self._settings.get("output_mode") == "steering_manual_throttle" and (
-                        not self._drive_output_enabled or self._manual_throttle_value_locked() == 0):
+                        not self._drive_output_enabled or self._manual_throttle_value_locked() == 0
+                        or (watchdog is not None and watchdog.manual_profile and
+                            (watchdog.manual_waiting_for_fresh()
+                             or (committed_generation is not None and committed_generation != self._drive_motor_generation)))):
                     safe = {"steering": 0.0, "throttle": 0.0}
                     left = right = left_intended = right_intended = 0.0
                 self._last_raw = {"steering": float(raw_steering), "throttle": float(raw_throttle)}
