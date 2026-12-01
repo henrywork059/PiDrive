@@ -231,6 +231,28 @@ class AIBrowserScenario(unittest.TestCase):
                         self.assertAlmostEqual(data["raw_prediction"]["steering"],.05,places=5)
                         self.assertAlmostEqual(data["raw_prediction"]["throttle"],.8,places=5)
                         expect(button).to_have_attribute("data-v17-manual-prediction","shown")
+                        expect(button).to_have_attribute("aria-busy","false")
+                        expect(button).to_have_attribute("data-v17-prediction-motion","activate")
+                        icon=button.locator(".v17-prediction-icon")
+                        expect(icon).to_have_count(1)
+                        expect(icon.locator("circle")).to_have_count(4)
+                        self.assertEqual(icon.get_attribute("stroke-width"),"3.5")
+                        self.assertEqual(icon.get_attribute("viewBox"),"0 0 100 100")
+                        motion_geometry=button.evaluate("""el=>{
+                            const icon=el.querySelector('.v17-prediction-icon'),a=el.getBoundingClientRect(),b=icon.getBoundingClientRect();
+                            return {width:a.width,height:a.height,ratio:b.width/a.width,
+                                dx:Math.abs(a.x+a.width/2-b.x-b.width/2),dy:Math.abs(a.y+a.height/2-b.y-b.height/2),
+                                oldGlyph:getComputedStyle(el,'::before').display,
+                                activation:getComputedStyle(icon.querySelector('.v17-prediction-trace')).animationName};
+                        }""")
+                        self.assertGreaterEqual(motion_geometry["width"],44)
+                        self.assertGreaterEqual(motion_geometry["height"],44)
+                        self.assertAlmostEqual(motion_geometry["ratio"],.56,delta=.04)
+                        self.assertLessEqual(motion_geometry["dx"],1)
+                        self.assertLessEqual(motion_geometry["dy"],1)
+                        self.assertEqual(motion_geometry["oldGlyph"],"none")
+                        if not page.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches"):
+                            self.assertEqual(motion_geometry["activation"],"v17-prediction-trace-in")
                         guide=page.locator(".v17-manual-prediction-guide")
                         expect(guide).to_be_visible()
                         self.assertTrue(all(guide.locator("path").evaluate_all("els=>els.map(e=>e.getAttribute('d'))")))
@@ -250,6 +272,9 @@ class AIBrowserScenario(unittest.TestCase):
                         self.assertEqual(seqs,sorted(set(seqs)))
                         self.assertEqual(len(seqs),3)
                         expect(button).to_have_attribute("aria-pressed","true")
+                        # Subsequent genuine samples must not replay activation.
+                        self.assertFalse(icon.locator(".v17-prediction-trace").evaluate("el=>el.getAnimations().some(a=>a.playState==='running')"))
+                        expect(button).to_have_attribute("aria-busy","false")
                         self.assertEqual({k:ai.status()[k] for k in tracked},{k:before_ai[k] for k in tracked})
                         with ai._lock:
                             self.assertEqual((ai._manual_correction,ai._manual_correction_at),before_correction)
@@ -427,6 +452,8 @@ class AIBrowserScenario(unittest.TestCase):
                             expect(guide).to_be_visible()
                             button.click()
                             expect(button).to_have_attribute("aria-pressed","false")
+                            expect(button).to_have_attribute("data-v17-prediction-motion","deactivate")
+                            expect(button).to_have_attribute("aria-busy","false")
                             expect(guide).to_be_hidden()
                             with page.expect_response(lambda r:r.url.endswith("/api/ai/predict-once") and r.request.method=="POST",timeout=15000):
                                 button.click()
@@ -435,6 +462,8 @@ class AIBrowserScenario(unittest.TestCase):
                             expect(page.locator("body")).to_have_attribute("data-pisd-v17-transition","confirmed")
                             expect(guide).to_be_hidden()
                             expect(button).to_have_attribute("aria-pressed","false")
+                            expect(button).to_have_attribute("data-v17-prediction-motion","idle")
+                            expect(button).to_have_attribute("aria-busy","false")
                             self.assertTrue(guide.locator("path").evaluate_all("els=>els.every(e=>!e.getAttribute('d'))"))
                             expect(page.locator("#aiOverlayPathSvg")).to_have_attribute("visibility","hidden")
                             self.assertFalse(ai.status()["running"])

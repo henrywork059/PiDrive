@@ -59,6 +59,14 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
             prediction.click()
             expect(prediction).to_have_attribute('aria-pressed','false')
             expect(prediction).to_have_class(re.compile(r'\bv17-refused-glow\b'))
+            expect(prediction).to_have_attribute('aria-busy','false')
+            expect(prediction.locator('.v17-prediction-icon circle')).to_have_count(4)
+            if not page.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches || matchMedia('(forced-colors: active)').matches"):
+                feedback=prediction.evaluate("""el=>({
+                    ripple:getComputedStyle(el,'::after').animationName,
+                    duration:getComputedStyle(el,'::after').animationDuration,
+                    shake:getComputedStyle(el.querySelector('.v17-prediction-icon')).animationName})""")
+                assert feedback=={'ripple':'v17-prediction-double-ripple','duration':'2s','shake':'v17-prediction-shake'},feedback
             expect(page.locator('.v17-manual-prediction-guide')).to_be_hidden()
             page.wait_for_function("""s=>{const f=document.querySelector(s),i=f.querySelector('img'),o=f.querySelector('.mdrv-drive-overlay');
                 const a=i.getBoundingClientRect(),b=o.getBoundingClientRect();return a.height>0&&['x','y','width','height'].every(k=>Math.abs(a[k]-b[k])<=2)}""",arg=frame)

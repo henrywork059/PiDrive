@@ -111,6 +111,28 @@
     predict.type="button";predict.className="mdrv-button";predict.textContent="AI prediction";
     predict.dataset.v17ManualPrediction="off";predict.setAttribute("aria-pressed","false");
     const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg");
+    // Reviewed B2/F1/P4/N2 icon: visual feedback only, no controller or API.
+    if(unified){
+      const make=(tag,attrs,parent)=>{
+        const element=document.createElementNS(ns,tag);
+        for(const [key,value] of Object.entries(attrs))element.setAttribute(key,String(value));
+        parent.append(element);return element;
+      };
+      const icon=make("svg",{viewBox:"0 0 100 100","aria-hidden":"true",focusable:"false",class:"v17-prediction-icon",fill:"none",stroke:"currentColor","stroke-width":3.5,"stroke-linecap":"round","stroke-linejoin":"round"},predict);
+      const brain="M48 13C35 3 24 13 24 27C12 29 9 43 17 50C9 63 20 77 30 76C34 87 45 85 48 76V13M24 27Q37 26 37 39M17 50Q29 41 37 49M30 76Q27 63 38 60";
+      const branches=["M48 26H60V17H69","M48 43H66L78 35H83","M48 58H83","M48 73H60V83H69"];
+      const nodes=[[73,17],[87,35],[87,58],[73,83]];
+      make("path",{d:brain},icon);
+      for(const d of branches)make("path",{d},icon);
+      for(const [cx,cy] of nodes)make("circle",{cx,cy,r:4,fill:"currentColor",class:"v17-prediction-terminal"},icon);
+      const trace=make("g",{class:"v17-prediction-trace"},icon);
+      make("path",{d:"M48 50V13C35 3 24 13 24 27C12 29 9 43 17 50C9 63 20 77 30 76C34 87 45 85 48 76V50","pathLength":1},trace);
+      make("path",{d:"M24 27Q37 26 37 39M17 50Q29 41 37 49M30 76Q27 63 38 60","pathLength":1},trace);
+      for(const d of branches)make("path",{d,pathLength:1},trace);
+      const signal=make("g",{class:"v17-prediction-signal"},icon);
+      branches.forEach((d,i)=>make("path",{d,pathLength:1,style:"animation-delay:"+(-i*.5)+"s"},signal));
+      predict.setAttribute("aria-busy","false");
+    }
     svg.setAttribute("viewBox","0 0 100 100");svg.setAttribute("preserveAspectRatio","none");
     svg.setAttribute("aria-hidden","true");svg.classList.add("v17-manual-prediction-guide");
     svg.setAttribute("hidden","");
@@ -142,14 +164,28 @@
     function rejectPrediction(reason){
       clear(reason);if(document.hidden)return;
       void predict.offsetWidth;
-      predict.classList.add("v17-refused-glow");refusalTimer=setTimeout(cancelRefusal,1100);
+      predict.classList.add("v17-refused-glow");refusalTimer=setTimeout(cancelRefusal,unified?2000:1100);
     }
-    function clear(reason=""){
+    function clear(reason="",explicit=false){
+      const wasShown=predict.dataset.v17ManualPrediction==="shown";
       cancelRefusal();
+      if(unified){
+        predict.dataset.v17PredictionMotion=explicit&&wasShown?"deactivate":"idle";
+        predict.setAttribute("aria-busy","false");
+      }
       generation++;active=false;clearTimeout(nextTimer);clearTimeout(requestTimer);clearTimeout(expiryTimer);
       controller?.abort();controller=null;lastSeq=0;
       svg.setAttribute("hidden","");for(const p of svg.querySelectorAll("path"))p.setAttribute("d","");predict.dataset.v17ManualPrediction="off";
       predict.setAttribute("aria-pressed","false");message(reason);
+    }
+    function confirmPrediction(){
+      // Only the first validated response starts motion. Later samples never
+      // restart it; every clear/fault/STOP fences both inference and visuals.
+      if(unified&&predict.dataset.v17ManualPrediction!=="shown"){
+        predict.dataset.v17PredictionMotion="activate";
+        predict.setAttribute("aria-busy","false");
+      }
+      predict.dataset.v17ManualPrediction="shown";
     }
     window.PiSDV17ManualPrediction={stop:()=>clear(),isActive:()=>active,hasPending:()=>Boolean(controller),setVisible(value){
       guideVisible=Boolean(value);
@@ -202,7 +238,7 @@
             p.style.opacity=String(g.opacity);
           }
           svg.toggleAttribute("hidden",!guideVisible||movingReverse||g.opacity===0);
-          predict.dataset.v17ManualPrediction="shown";
+          confirmPrediction();
           message(g.previewKind==="unavailable"?"AI prediction: trajectory outside camera view.":movingReverse?"AI prediction: reverse guide hidden.":g.previewKind==="reference"?"AI prediction reference, not motor command.":"AI prediction (raw model, not motor command).");
         }else{
           const fixed={path_length_scale:1,curve_strength:3.35,opacity:.94,path_width_scale:.34,turn_rate_visual_scale:2.2};
@@ -210,7 +246,7 @@
           movingReverse=g.movingReverse===true;
           for(const p of svg.querySelectorAll("path"))p.setAttribute("d",g[p.dataset.part]);
           svg.toggleAttribute("hidden",!guideVisible||movingReverse);
-          predict.dataset.v17ManualPrediction="shown";
+          confirmPrediction();
           message(g.movingReverse?"AI prediction: reverse guide hidden.":"AI prediction (raw model, not motor command).");
         }
         clearTimeout(expiryTimer);expiryTimer=setTimeout(()=>rejectPrediction("Prediction expired; enable again explicitly."),1500);
@@ -221,10 +257,11 @@
     }
     predict.addEventListener("click",event=>{
       if(event.isTrusted!==true)return;
-      if(active){clear();return;}
+      if(active){clear("",true);return;}
       if(!ready||!online||frame.dataset.previewMode!=="live"||cameraNotice.dataset.state==="error"||document.hidden||document.body.dataset.v17AIOutputOpen==="true"||document.body.dataset.v17AIActivationPending==="true"){rejectPrediction(refusalReason());return;}
       cancelRefusal();active=true;const stamp=++generation;lastSeq=0;
       predict.dataset.v17ManualPrediction="pending";predict.setAttribute("aria-pressed","true");
+      if(unified){predict.dataset.v17PredictionMotion="pending";predict.setAttribute("aria-busy","true");}
       message("Starting visual prediction…");void sample(stamp);
     });
     for(const event of ["pagehide","blur","pisd:space-stop","pisd:v17-reset-input"])window.addEventListener(event,()=>clear());
@@ -530,10 +567,12 @@
   // feedback alongside existing readiness, not beneath Manual/AI.
   feedback.className = "v17-authority-warning";
   readiness.append(feedback);
-  function showAuthorityWarning(message) {
+  function showAuthorityWarning(message, visuallyHidden=false) {
+    feedback.classList.toggle("v17-visually-hidden",visuallyHidden);
     feedback.textContent = message || "";
     feedback.hidden = !message;
   }
+  const stopButton=byId(manual?"mdrvStopTop":"aiStopAll");
   const routineAuthorityMessages = new Set([
     "Authority released; fresh acknowledgement required.",
     "Authority released; verify backend motor state.",
@@ -560,9 +599,15 @@
     status: (state, message) => {
       document.body.dataset.pisdV17Transition = state;
       nav?.setAttribute("aria-busy", String(state === "pending"));
-      // A confirmed transition needs no banner. Pending/unconfirmed STOP
-      // remains visible until backend acknowledgement.
-      showAuthorityWarning(state === "confirmed" ? "" : message);
+      // Routine progress is not a header banner. Emergency STOP remains
+      // immediate and locked until readback; its pending cue is a static
+      // dashed outline on STOP, never a claim of confirmed neutral output.
+      const emergencyPending=unified&&!manual&&state==="pending"&&
+        message==="Space STOP sent — waiting for neutral confirmation.";
+      if(unified&&!manual)stopButton?.setAttribute("aria-busy",String(emergencyPending));
+      const routineModePause=unified&&document.body.dataset.v17AIActivationPending==="true"&&
+        state==="pending"&&message==="Pausing driving — awaiting STOP.";
+      showAuthorityWarning(state==="confirmed"||routineModePause ? "" : message,emergencyPending);
     },
     navigate: url => window.location.assign(url),
   });
@@ -647,7 +692,7 @@
     transition.clearAuthority();
     if (arm) arm.checked = false;
     window.dispatchEvent(new Event("pisd:v17-reset-input"));
-    showAuthorityWarning("STOP requested; confirm backend status.");
+    showAuthorityWarning("STOP requested; confirm backend status.",unified&&!manual);
   });
   const abandon = () => { startupAvailable = false; transition.abandon(); };
   window.addEventListener("pagehide", abandon);

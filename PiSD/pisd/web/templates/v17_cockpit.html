@@ -20,7 +20,7 @@
 <body class="v17-cockpit-page" data-pisd-v17="{{ v17_mode }}" data-v17-unified="true"{% if v17_physical_candidate %} data-v17-physical-candidate="true"{% endif %}>
   <header class="v17-topbar mdrv-topbar">
     <a class="v17-brand pisd-front-link" href="/" aria-label="PiSD home">PiSD</a>
-    <div class="v17-ready-slot" aria-live="polite"></div>
+    <div class="v17-ready-slot" aria-live="polite"><span id="v17DrivingModeStatus" class="v17-visually-hidden" role="status" aria-live="polite">Checking driving mode…</span></div>
     <nav class="mdrv-actions" aria-label="Cockpit actions">
       {% if v17_mode == 'manual' %}
       <button id="mdrvStopTop" class="mdrv-button mdrv-danger" type="button" title="Stop motor output. Camera and recording remain available.">STOP</button>
@@ -39,10 +39,15 @@
         {% if value=='steering_and_throttle' %}<text x="20" y="43" font-size="9" font-weight="700" text-anchor="middle" fill="currentColor" stroke="none">AUTO</text>
         {% elif value=='steering_manual_throttle' %}<path d="M10 39H30M10 39L14 35M10 39L14 43M30 39L26 35M30 39L26 43"/>
         {% else %}<path d="M11 36H29M11 42H29"/>{% endif %}
+          <g class="v17-drive-trace" aria-hidden="true">
+            <circle cx="20" cy="17" r="14" pathLength="1"/><circle cx="20" cy="17" r="3.5" pathLength="1"/>
+            <path d="M7 13L16 16M24 16L33 13M20 21V31" pathLength="1"/>
+            {% if value=='steering_manual_throttle' %}<path d="M10 39H30M10 39L14 35M10 39L14 43M30 39L26 35M30 39L26 43" pathLength="1"/>
+            {% elif value=='steering_only' %}<path d="M11 36H29M11 42H29" pathLength="1"/>{% endif %}
+          </g>
         </svg>
       </button>
       {% endfor %}
-      <span id="v17DrivingModeStatus" role="status" aria-live="polite">Checking driving mode…</span>
     </div>
     <div id="v17CameraActions" class="v17-camera-actions"></div>
     <div id="v17CorridorControls" class="v17-corridor-controls" role="group" aria-label="Driving corridor visibility"></div>

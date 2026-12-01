@@ -83,6 +83,8 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
         primary.click()
         wait(lambda: ai.status()["drive_output_enabled"] and not zero(runtime))
         expect(primary).to_have_attribute("aria-pressed","true",timeout=15000)
+        expect(page.locator("#aiReadyReason")).to_have_attribute("data-v17-header-warning","false")
+        expect(page.locator(".v17-readiness .pisd-readiness-reason")).to_have_css("clip-path","inset(50%)")
         return ai.status()["last_raw_prediction"]
     def stop_all():
         page.locator("#aiStopAll").click()
@@ -114,6 +116,10 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
         expect(page.locator("#aiPreviewFrame")).to_have_attribute("data-preview-mode","live",timeout=15000)
         expect(pad).to_be_visible()
         expect(mode_buttons).to_have_count(3)
+        expect(page.locator("#v17DrivingModeDock #v17DrivingModeStatus")).to_have_count(0)
+        expect(page.locator(".v17-ready-slot #v17DrivingModeStatus")).to_have_class(re.compile(r"\bv17-visually-hidden\b"))
+        expect(page.locator("#aiReadyReason")).to_have_attribute("data-v17-header-warning","false")
+        expect(page.locator(".v17-readiness .pisd-readiness-reason")).to_have_css("clip-path","inset(50%)")
         # A pending visual-only prediction has no actuator authority. Hold
         # its real server response, issue emergency STOP, then release it.
         # The old preview/config button has been intentionally retired.
@@ -189,9 +195,30 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
                 return handle
             page.route("**/api/settings/apply",hold_cas)
             try:
+                # Capture transient presentation mutations throughout the
+                # genuine mode transaction, not just its final state.
+                page.evaluate("""()=>{
+                    const status=document.querySelector('#v17DrivingModeStatus');
+                    const header=document.querySelector('.v17-authority-warning');
+                    window.__v17RoutineTextLeaks=[];
+                    const check=()=>{
+                        if(!status.classList.contains('v17-visually-hidden')&&status.dataset.tone==='neutral')
+                            window.__v17RoutineTextLeaks.push(status.textContent);
+                        if(!header.hidden&&!header.classList.contains('v17-visually-hidden')&&
+                            ['Pausing driving — awaiting STOP.','STOP requested; confirm backend status.',
+                             'Space STOP sent — waiting for neutral confirmation.'].includes(header.textContent))
+                            window.__v17RoutineTextLeaks.push(header.textContent);
+                    };
+                    window.__v17RoutineTextObserver=new MutationObserver(check);
+                    for(const el of [status,header])window.__v17RoutineTextObserver.observe(el,{attributes:true,childList:true,characterData:true,subtree:true});
+                    check();
+                }""")
                 selected.click()
                 wait_for_route_callbacks(page,held,timeout_s=10)
                 idle()
+                expect(page.locator("#v17DrivingModeDock #v17DrivingModeStatus")).to_have_count(0)
+                expect(page.locator("#v17DrivingModeStatus")).to_have_class(re.compile(r"\bv17-visually-hidden\b"))
+                assert page.evaluate("()=>window.__v17RoutineTextLeaks")==[]
                 page.on("request",observe)
                 control_handler=stop_handler("/api/control/stop")
                 ai_handler=stop_handler("/api/ai/stop")
@@ -207,11 +234,23 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
                             page.wait_for_timeout(10)
                         assert "/api/control/stop" in acknowledgements
                         expect(page.locator("body")).to_have_attribute("data-pisd-v17-transition","pending")
+                        expect(page.locator(".v17-authority-warning")).to_contain_text("waiting for neutral confirmation")
+                        expect(page.locator(".v17-authority-warning")).to_have_class(re.compile(r"\bv17-visually-hidden\b"))
+                        expect(page.locator("#aiStopAll")).to_have_attribute("aria-busy","true")
+                        expect(page.locator("#aiStopAll")).to_have_css("outline-style","dashed")
+                        expect(page.locator("#aiStopAll")).to_be_enabled()
                         idle()
                         pending_route,pending_response=held_ai.pop()
                         pending_route.fulfill(response=pending_response)
                     expected="confirmed" if failure is None else "failed"
                     expect(page.locator("body")).to_have_attribute("data-pisd-v17-transition",expected,timeout=10000)
+                    expect(page.locator("#aiStopAll")).to_have_attribute("aria-busy","false")
+                    if failure:
+                        warning=page.locator(".v17-authority-warning")
+                        expect(warning).to_contain_text("Space STOP unconfirmed:")
+                        expect(warning).not_to_have_class(re.compile(r"\bv17-visually-hidden\b"))
+                        expect(warning).to_be_visible()
+                    assert page.evaluate("()=>{window.__v17RoutineTextObserver.disconnect();return window.__v17RoutineTextLeaks}")==[]
                     assert sorted(paths)==["/api/ai/stop","/api/control/stop"],paths
                     assert sorted(acknowledgements)==sorted(set(("/api/ai/stop","/api/control/stop"))-({failed_endpoint} if failed_endpoint else set()))
                     assert refused==([failed_endpoint] if failed_endpoint else []),refused
@@ -533,6 +572,10 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
         assert controller.post("/api/scenarios/camera-fault",base_url=control_origin,json={"active":True}).status_code==200
         wait(lambda: ai.status()["camera_frame_fault_latched"] and zero(runtime) and not ai.status()["running"])
         expect(arm).not_to_be_checked(timeout=10000)
+        expect(page.locator("#aiReadyReason")).to_have_attribute("data-tone","danger")
+        expect(page.locator("#aiReadyReason")).to_have_attribute("data-v17-header-warning","true")
+        expect(page.locator(".v17-readiness .pisd-readiness-reason")).to_have_css("clip-path","none")
+        expect(page.locator("#aiReadyReason")).to_be_visible()
         shot("camera-fault")
         assert controller.post("/api/scenarios/camera-fault",base_url=control_origin,json={"active":False}).status_code==200
         seq=camera.get_jpeg_frame_info()[1]
