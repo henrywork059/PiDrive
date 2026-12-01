@@ -15,6 +15,7 @@ from pisd.core.request_trace import install_mutation_trace
 from pisd.core.access_control import configured_access_token, configured_operator_pin, install_access_control
 from pisd.core.v17_authority import install_authority_fence
 from pisd.core.ai_recording_transition import AIRecordingTransition
+from pisd.core.recovery_journal import RecoveryJournal
 from pisd.core.preflight import build_preflight
 from pisd.core.recent_events import RecentEvents, ROUTES
 from pisd.core.panel_contracts import build_panel_testing_manifest, get_panel_contracts
@@ -109,7 +110,12 @@ def create_app(
     recovery_marker = data_root / ".ci1b-recovery-session"
     if os.path.lexists(recovery_marker):
         raise RuntimeError("Qualification workspace already used; restart recovery is not qualified.")
-    if qualify_actuator_recovery:
+    journal_path = data_root / RecoveryJournal.DIRECTORY
+    if os.path.lexists(journal_path) and not qualify_unified_ai_watchdog:
+        raise RuntimeError("Persistent qualification workspace requires its isolated unified opt-in.")
+    if qualify_unified_ai_watchdog and data_root == PROJECT_ROOT.resolve():
+        raise ValueError("Qualification cannot use the normal PiSD workspace.")
+    if qualify_actuator_recovery and not qualify_unified_ai_watchdog:
         if data_root == PROJECT_ROOT.resolve():
             raise ValueError("Qualification cannot use the normal PiSD workspace.")
         data_root.mkdir(parents=True, exist_ok=True)
@@ -117,6 +123,7 @@ def create_app(
             marker.write("CI1-B isolated single-use qualification workspace\n")
             marker.flush()
             os.fsync(marker.fileno())
+    journal = RecoveryJournal(data_root) if qualify_unified_ai_watchdog else None
     isolated_defaults = Path(defaults_path) if defaults_path is not None else data_root / "config" / "defaults.json"
     if runtime_root is not None and not isolated_defaults.exists():
         isolated_defaults.parent.mkdir(parents=True, exist_ok=True)
@@ -153,9 +160,11 @@ def create_app(
     app.config["pisd_errors"] = APP_ERRORS
     install_mutation_trace(app)
     install_access_control(app, access_token, operator_pin=operator_pin, emulator_frame_port=emulator_frame_port)
+    # Exclusive journal ownership was acquired before settings/services.
     authority_fence = install_authority_fence(app, motor_service, ai_drive_service,
                                               qualify_actuator_recovery=qualify_actuator_recovery,
-                                              recording_transition=recording_transition)
+                                              recording_transition=recording_transition,
+                                              recovery_journal=journal)
     recent_events = RecentEvents()
 
     @app.after_request
@@ -1039,7 +1048,7 @@ def create_app(
             return jsonify(ok=False, message=admission["reason"]), 403
         result = ai_drive_service.set_manual_throttle(data.get("throttle"), motor_service)
         if not result.get("ok") and (result.get("neutral_unconfirmed") or result.get("watchdog_revoked")):
-            authority_fence.revoke(reason=result.get("message", "Manual throttle safety fault."))
+            authority_fence.revoke(reason=result.get("message", "Manual throttle safety fault."), recovery_fault=True)
         return jsonify(result), 200 if result.get("ok") else 409
 
     @app.post("/api/ai/manual-correction")

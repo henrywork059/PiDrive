@@ -168,6 +168,45 @@ class PrototypeWatchdogTests(unittest.TestCase):
         self.assertFalse(wd.status()["worker_alive"])
 
 
+class JournalTests(unittest.TestCase):
+    def test_missing_crash_clean_and_corrupt(self):
+        from pathlib import Path
+        from pisd.core.recovery_journal import RecoveryJournal
+        with tempfile.TemporaryDirectory() as root:
+            first = RecoveryJournal(root)
+            self.assertTrue(first.blocked)
+            self.assertTrue(first.recover())
+            first.close()
+            second = RecoveryJournal(root)
+            self.assertTrue(second.blocked)
+            self.assertTrue(second.recover())
+            self.assertTrue(second.finish(clean=True))
+            third = RecoveryJournal(root)
+            self.assertFalse(third.blocked)
+            third.inhibit("fault")
+            self.assertFalse(third.finish(clean=True))
+            fourth = RecoveryJournal(root)
+            self.assertTrue(fourth.blocked)
+            fourth.close()
+            (Path(root)/RecoveryJournal.DIRECTORY/"state.json").write_text("broken")
+            fifth = RecoveryJournal(root)
+            self.assertTrue(fifth.blocked)
+            fifth.close()
+
+    def test_exclusive_owner_and_write_failure(self):
+        from pisd.core.recovery_journal import RecoveryJournal
+        with tempfile.TemporaryDirectory() as root:
+            journal = RecoveryJournal(root)
+            try:
+                with self.assertRaises(OSError):
+                    RecoveryJournal(root)
+                with patch.object(journal, "_write", side_effect=OSError("storage fault")):
+                    self.assertFalse(journal.recover())
+                    self.assertTrue(journal.blocked)
+            finally:
+                journal.close()
+
+
 class UnifiedManualWatchdogTests(unittest.TestCase):
     def test_manual_profile_press_release_and_expiry(self):
         clock = Clock()

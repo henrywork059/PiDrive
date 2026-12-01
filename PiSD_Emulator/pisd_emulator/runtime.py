@@ -44,8 +44,9 @@ class PiSDRuntime:
         if qualify_unified_ai_watchdog and (workspace is None
                 or self.workspace == default_workspace().resolve()
                 or self.workspace == self.pisd_root.resolve()
-                or (self.workspace.exists() and (not self.workspace.is_dir() or any(self.workspace.iterdir())))):
-            raise ValueError("Unified watchdog candidate requires a new empty explicit isolated workspace.")
+                or (self.workspace.exists() and (not self.workspace.is_dir()
+                    or (any(self.workspace.iterdir()) and not (self.workspace / ".ai03-persistent-recovery").is_dir())))):
+            raise ValueError("Unified watchdog requires a new empty workspace or its existing persistent qualification workspace.")
         self._qualify_unified_ai_watchdog = qualify_unified_ai_watchdog
         self.port = self._validate_port(port)
         self.control_port = self._validate_port(control_port)
@@ -135,6 +136,10 @@ class PiSDRuntime:
                     **({"qualify_actuator_recovery": True, "qualify_ai_watchdog": True,
                         "qualify_unified_ai_watchdog": True} if self._qualify_unified_ai_watchdog else {}),
                 )
+                # Retain the partially constructed app for cleanup even if
+                # later setup fails before the HTTP server binds.
+                with self._state_lock:
+                    self._app = app
                 self._diagnostics.install(app, self._generation + 1)
                 self._service_faults.install(app)
                 with self._camera_input_lock:
@@ -196,6 +201,17 @@ class PiSDRuntime:
     def _shutdown_partial_locked(self) -> None:
         with self._state_lock:
             server, thread, app = self._server, self._server_thread, self._app
+            was_running = self._running
+        fence = app.config.get("pisd_authority_fence") if app is not None else None
+        persistent = fence is not None and fence.recovery_journal is not None
+        clean = False
+        if persistent:
+            try:
+                clean = fence.begin_shutdown() is True and was_running
+                if fence.recording_transition is not None:
+                    clean = fence.recording_transition.status(wait=True)["state"] == "idle" and clean
+            except Exception as exc:
+                self._record_event("warning", f"PiSD persistent shutdown uncertain: {exc}")
         if app is not None:
             services = app.config.get("pisd_services", {})
             for name, method in (("recording", "close"), ("ai_drive", "close"), ("camera", "stop"), ("motor", "close")):
@@ -205,6 +221,7 @@ class PiSDRuntime:
                     if callback:
                         callback()
                 except Exception as exc:
+                    clean = False
                     self._record_event("warning", f"PiSD {name} shutdown issue: {exc}")
         if server is not None:
             if thread and thread.is_alive():
@@ -219,6 +236,16 @@ class PiSDRuntime:
         if thread and thread.is_alive() and thread is not threading.current_thread():
             thread.join(timeout=2.0)
         self.engine.stop()
+        if persistent:
+            try:
+                state = app.config["pisd_services"]["recording"].status()
+                if (thread and thread.is_alive()) or state.get("running") is not False or state.get("finalising") is not False or state.get("active_session"):
+                    clean = False
+                if fence.finish_shutdown(clean=clean) is not True:
+                    self._record_event("warning", "Persistent recovery required at next startup.")
+            except Exception as exc:
+                fence.recovery_journal.close()
+                self._record_event("warning", f"Recovery checkpoint unconfirmed: {exc}")
         with self._camera_input_lock:
             self._camera_fault = False
             if isinstance(self._replay, VideoReplay):

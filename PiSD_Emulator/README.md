@@ -123,3 +123,14 @@ python PiSD_Emulator/scripts/observe_browser.py --output browser-observation.jso
 ```
 
 Use the newly opened Chromium window for local emulator interactions. The observer records up to 400 severity/exception metadata events for the configured controller/PiSD ports; no raw text, stack traces, URLs, credentials or arguments. Capture is limited to this browser context, not existing browsers; if the PiSD port changes, launch a fresh observation. Exceptions have page-level attribution, not precise iframe attribution. Default observation is five minutes (adjust with --seconds); use STOP before closing the browser. The observer does not stop the runtime. Existing output files are never overwritten. Linux may require Playwright system dependencies. The new cross-platform live browser workflow is not yet qualified.
+
+
+## Isolated unified AI03 recovery candidate (unqualified)
+
+From the repository root, after installing the normal emulator dependencies, use a separate new empty workspace (never a PiSD production data directory):
+
+```powershell
+python PiSD_Emulator/run_emulator.py --qualify-unified-ai-watchdog --workspace "$env:TEMP/PiSD-AI03-qualification" --open-browser
+```
+
+This opt-in uses the existing hardware-disabled 20 Hz / 200 ms watchdog test profile. The same dedicated persistent workspace can be restarted; old CI1-B single-use workspaces remain refused. A new/missing/corrupt/open journal inhibits claims; the recovery button requires explicit confirmation and current neutral/session/generation readback. STOP does not clear it, no automatic claim after recovery or restart. A verified clean shutdown writes a clean marker; unresolved/uncertain shutdown leaves an open marker. Journal data is separate from user settings, models and recordings. Do not remove the journal to bypass recovery. Windows filesystem/power-loss durability and production behavior remain unqualified. This flag cannot enable hardware and no physical manual-throttle authorization is granted. Do not use this candidate on a physical Pi. Full mandatory CI and evidence review are required.

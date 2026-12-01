@@ -311,13 +311,14 @@
       const selected=active&&button.dataset.driveMode===mode;
       button.setAttribute("aria-pressed",String(selected));
       if(!selected)button.classList.remove("v17-confirmed-glow");
-      button.disabled=locked||!known||(!selected&&button.dataset.driveMode==="steering_manual_throttle"&&!emulator);
+      button.disabled=locked||!known||(!selected&&observed?.isolated_actuator_recovery?.journal_blocked===true)||(!selected&&button.dataset.driveMode==="steering_manual_throttle"&&!emulator);
       if(button.dataset.driveMode==="steering_manual_throttle")button.title=emulator?button.getAttribute("aria-label"):(observed?.manual_throttle_admission?.reason||"Manual throttle is emulator-only until qualified.");
     }
     dock.setAttribute("aria-busy",String(busy));
     if(busy)return;
     if(!hasObservation)message("Checking driving mode…");
     else if(!known)message("AI state unverified · STOP available","warning");
+    else if(observed?.isolated_actuator_recovery?.journal_blocked===true)message(observed.isolated_actuator_recovery.journal_reason||"Explicit neutral recovery required.","error");
     else if(observed?.ai_recording_transition?.state==="failed")message(observed.ai_recording_transition.message||"Recording finalisation failed; retry STOP.","error");
     else if(errorText)message(errorText,"error");
     else if(observed?.unified_ai_fault)message(observed.unified_ai_fault+(ai.last_error?" "+ai.last_error:""),"error");

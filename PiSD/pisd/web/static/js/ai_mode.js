@@ -2115,7 +2115,7 @@
     document.getElementById("v17RecoverActuator")?.addEventListener("click",async event=>{
       const button=event.currentTarget;
       if(!event.isTrusted||button.disabled||unifiedModeBusy||document.hidden)return;
-      if(!window.confirm("Clear only the isolated actuator motion fault at confirmed neutral? This will not start driving."))return;
+      if(!window.confirm("Recover the isolated safety latch at confirmed neutral? This will not start driving."))return;
       const stamp=unifiedModeEpoch;
       button.setAttribute("aria-busy","true");button.disabled=true;
       const notice=document.getElementById("v17DrivingModeStatus");
@@ -2129,10 +2129,10 @@
         if(stamp!==unifiedModeEpoch||document.hidden||recovery?.available!==true)throw Error(recovery?.reason||"Recovery not confirmed; inspect STOP state.");
         // This endpoint must be unclaimed; no token, sequence or implicit STOP.
         const result=await api("/api/safety/actuator-recover",{method:"POST",body:{
-          confirm:true,fault_generation:recovery.fault_generation,output_generation:recovery.output_generation,recovery_session:recovery.recovery_session
+          confirm:true,fault_generation:recovery.fault_generation,output_generation:recovery.output_generation,recovery_session:recovery.recovery_session,journal_session:recovery.journal_session
         }});
         if(result.motor?.actuator_fault_latched!==false||result.motor?.adapter_output_confirmed!==true||
-           result.fresh_authority_required!==true)throw Error("Recovery outcome unconfirmed; inspect STOP state.");
+           result.journal_blocked===true||result.fresh_authority_required!==true)throw Error("Recovery outcome unconfirmed; inspect STOP state.");
         message="Actuator recovered at neutral. Select a mode again to drive.";tone="good";
       }catch(error){message=error.message||"Actuator recovery failed.";}
       finally{

@@ -15,9 +15,11 @@ from pisd.core.value_utils import clamp_float
 
 
 class AuthorityFence:
-    def __init__(self, motor, ai, *, recording_transition=None):
+    def __init__(self, motor, ai, *, recording_transition=None, recovery_journal=None):
         self.motor, self.ai = motor, ai
         self.recording_transition = recording_transition
+        self.recovery_journal = recovery_journal
+        self.closing = False
         self.unified_ai_used = False
         self.unified_fault = ""
         self.lock = threading.RLock()
@@ -35,6 +37,47 @@ class AuthorityFence:
         self.recovery_requires_claim = False
         self.qualification_mode = False
 
+    def _observe_recovery_faults(self, motor=None, ai=None):
+        # The durable open marker already covers process interruption. Never
+        # perform storage operations inside STOP or watchdog expiry.
+        if self.recovery_journal is None:
+            return
+        motor = self.motor.status() if motor is None else motor
+        ai = self.ai.status() if ai is None else ai
+        if (motor.get("actuator_fault_latched") is True
+                or motor.get("neutral_unconfirmed") is True
+                or ai.get("camera_frame_fault_latched") is True):
+            self.recovery_journal.inhibit("Safety fault remains unresolved; explicit recovery required.")
+        watchdog = ai.get("qualification_watchdog") or {}
+        if self.ai_used and watchdog.get("state") not in (None, "armed"):
+            self.recovery_journal.inhibit("AI progress authorization revoked; explicit recovery required.")
+
+    def begin_shutdown(self):
+        with self.lock:
+            self.closing = True
+            self._observe_recovery_faults()
+            return self.revoke()
+
+    def finish_shutdown(self, *, clean):
+        with self.lock:
+            if self.recovery_journal is None:
+                return
+            motor, ai = self.motor.status(), self.ai.status()
+            self._observe_recovery_faults(motor, ai)
+            confirmed = (self.closing and clean is True and not self.busy
+                         and self.token is None and not self.neutral_unconfirmed
+                         and motor.get("adapter_output_confirmed") is True
+                         and motor.get("adapter_accepted_output") == {"left": 0., "right": 0.}
+                         and motor.get("manual_lease_active") is False
+                         and motor.get("actuator_fault_latched") is False
+                         and motor.get("actuator_lifecycle_fault") is False
+                         and ai.get("running") is False and ai.get("drive_output_enabled") is False
+                         and ai.get("visual_prediction_active") is False
+                         and not (ai.get("qualification_watchdog") or {}).get("worker_alive")
+                         and not (self.ai._thread is not None and self.ai._thread.is_alive())
+                         and (self.recording_transition is None or self.recording_transition.ready()))
+            return self.recovery_journal.finish(clean=confirmed)
+
     def recovery_status(self):
         """Advisory snapshot for the isolated cockpit, never authorization.
 
@@ -44,9 +87,13 @@ class AuthorityFence:
         with self.lock:
             motor = self.motor.status()
             ai = self.ai.status()
-            fault = motor.get("actuator_fault_latched") is True
+            self._observe_recovery_faults(motor, ai)
+            journal_blocked = self.recovery_journal is not None and self.recovery_journal.blocked
+            fault = motor.get("actuator_fault_latched") is True or journal_blocked
             reason = ""
-            if not self.qualification_mode:
+            if self.closing:
+                reason = "Runtime is shutting down."
+            elif not self.qualification_mode:
                 reason = "Recovery is restricted to isolated qualification."
             elif not fault:
                 reason = "No actuator fault is latched."
@@ -67,7 +114,10 @@ class AuthorityFence:
             elif not motor.get("actuator_recovery_session"):
                 reason = "Recovery session is unavailable."
             return {"isolated_only": True, "fault_latched": fault, "available": not reason,
-                    "reason": reason, "fault_generation": motor.get("actuator_fault_generation"),
+                    "reason": reason, "journal_blocked": journal_blocked,
+                    "journal_reason": self.recovery_journal.reason if journal_blocked else "",
+                    "journal_session": self.recovery_journal.session if self.recovery_journal is not None else None,
+                    "fault_generation": motor.get("actuator_fault_generation"),
                     "output_generation": motor.get("output_generation"),
                     "recovery_session": motor.get("actuator_recovery_session")}
 
@@ -99,13 +149,19 @@ class AuthorityFence:
         self.neutral_unconfirmed = not bool(ai.get("ok") and stopped is True)
         return not self.neutral_unconfirmed
 
-    def revoke(self, *, reason=""):
+    def revoke(self, *, reason="", recovery_fault=False):
         with self.lock:
             finalize = self.unified_ai_used
+            self._observe_recovery_faults()
+            if recovery_fault and self.recovery_journal is not None:
+                self.recovery_journal.inhibit(reason or "Driving fault; explicit recovery required.")
             self._invalidate()
             try:
                 return self._neutral()
             finally:
+                self._observe_recovery_faults()
+                if self.neutral_unconfirmed and self.recovery_journal is not None:
+                    self.recovery_journal.inhibit("Neutral output unconfirmed; explicit recovery required.")
                 if finalize:
                     if reason:
                         self.unified_fault = reason
@@ -123,7 +179,7 @@ class AuthorityFence:
             reason = ("Driving authority expired; connection or command freshness lost."
                       if time.monotonic() >= self.deadline else
                       "AI driving stopped due to camera, inference, actuator or input fault.")
-            self.revoke(reason=reason)
+            self.revoke(reason=reason, recovery_fault=True)
             return True
         return False
 
@@ -140,8 +196,13 @@ class AuthorityFence:
     def claim(self, data, *, virtual_runtime=False):
         with self.lock:
             self._expire_if_needed()
+            self._observe_recovery_faults()
+            if self.closing or (self.recovery_journal is not None and self.recovery_journal.blocked):
+                return {"ok": False, "message": "Explicit neutral recovery required before driving."}, 423
             virtual_ready = data.get("virtual_ready") is True
             if virtual_ready:
+                if self.recovery_journal is not None:
+                    return {"ok": False, "message": "Persistent qualification requires deliberate fresh authority; automatic readiness is disabled."}, 403
                 # This is a separate, server-verified emulator-only path.
                 # Never interpret automatic virtual readiness as physical consent.
                 motor_state = self.motor.status()
@@ -169,6 +230,8 @@ class AuthorityFence:
             self.ai.clear_manual_correction()
             if self.motor.stop() is not True:
                 self.neutral_unconfirmed = True
+                if self.recovery_journal is not None:
+                    self.recovery_journal.inhibit("Neutral output not confirmed; explicit recovery required.")
                 return {"ok": False, "message": "Motor adapter did not confirm neutral."}, 503
             self.epoch += 1
             self.token = secrets.token_hex(32)
@@ -211,6 +274,8 @@ class AuthorityFence:
             permitted = epoch == self.epoch and (
                 (token is None and self.token is None) or
                 (self._valid_token(token) and sequence == self.sequence))
+            if self.closing or (drive and self.recovery_journal is not None and self.recovery_journal.blocked):
+                permitted = False
             if drive and self.recording_transition is not None and not self.recording_transition.ready():
                 permitted = False
             before = self.ai.status() if permitted and token is not None else {}
@@ -227,10 +292,12 @@ class AuthorityFence:
                         self.unified_fault = ""
 
 
-def install_authority_fence(app, motor, ai, *, qualify_actuator_recovery=False, recording_transition=None):
+def install_authority_fence(app, motor, ai, *, qualify_actuator_recovery=False, recording_transition=None, recovery_journal=None):
     from flask import g, jsonify, request
 
-    fence = AuthorityFence(motor, ai, recording_transition=recording_transition)
+    if recovery_journal is not None and (qualify_actuator_recovery is not True or motor.requested_hardware or motor.hardware_enabled):
+        raise ValueError("Persistent recovery is restricted to isolated virtual qualification.")
+    fence = AuthorityFence(motor, ai, recording_transition=recording_transition, recovery_journal=recovery_journal)
     fence.qualification_mode = qualify_actuator_recovery is True
     fence.recovery_requires_claim = fence.qualification_mode
     app.config["pisd_authority_fence"] = fence
@@ -265,25 +332,45 @@ def install_authority_fence(app, motor, ai, *, qualify_actuator_recovery=False, 
         if data.get("confirm") is not True:
             return denied("Explicit confirm=true required.", 403)
         # before_request holds the fence; retain fence -> AI -> motor order.
-        if fence.token or fence.busy or fence.neutral_unconfirmed:
+        if fence.closing or fence.token or fence.busy or fence.neutral_unconfirmed:
             return denied("STOP and release all active authority/operations before recovery.")
         with ai._lock:
             if (ai._running or ai._drive_output_enabled or
                     (ai._thread is not None and ai._thread.is_alive()) or
                     ai._visual_prediction_active or ai._camera_frame_fault_latched):
                 return denied("Stop AI and resolve independent camera safety faults before recovery.")
+            # Bind persistent recovery to the current process/session and
+            # current neutral output; old request bodies cannot clear it.
+            persistent = fence.recovery_journal
+            if persistent is not None:
+                state = fence.recovery_status()
+                if (not state["available"] or data.get("journal_session") != persistent.session
+                        or data.get("recovery_session") != state["recovery_session"]
+                        or type(data.get("fault_generation")) is not int
+                        or data["fault_generation"] != state["fault_generation"]
+                        or type(data.get("output_generation")) is not int
+                        or data["output_generation"] != state["output_generation"]):
+                    return denied(state["reason"] or "Recovery session or generations changed; inspect again.")
             # An old ticket cannot become valid as a side effect of recovery.
             fence._invalidate()
-            ok, message = motor._recover_simulated_motion_fault(
-                fault_generation=data.get("fault_generation"),
-                output_generation=data.get("output_generation"),
-                recovery_session=data.get("recovery_session"))
+            if persistent is not None and motor.status().get("actuator_fault_latched") is False:
+                ok = motor.stop() is True
+                message = "Neutral reconfirmed." if ok else "Neutral not confirmed."
+            else:
+                ok, message = motor._recover_simulated_motion_fault(
+                    fault_generation=data.get("fault_generation"),
+                    output_generation=data.get("output_generation"),
+                    recovery_session=data.get("recovery_session"))
+            if persistent is not None and ok:
+                ok = persistent.recover()
+                message = "Recovery confirmed; fresh driving authority required." if ok else persistent.reason
             if ok:
                 ai.clear_manual_correction()
                 ai._visual_prediction_epoch += 1
                 fence.recovery_requires_claim = True
                 fence.unified_fault = ""
             return jsonify(ok=ok, message=message, motor=motor.status(),
+                           journal_blocked=persistent.blocked if persistent is not None else False,
                            fresh_authority_required=fence.recovery_requires_claim), 200 if ok else 409
 
     @app.post("/api/v17/authority/renew")
@@ -318,6 +405,8 @@ def install_authority_fence(app, motor, ai, *, qualify_actuator_recovery=False, 
         fence.lock.acquire()
         g.pisd_fence_locked = True
         fence._expire_if_needed()
+        if fence.closing and path not in stop_paths:
+            return denied("Runtime is shutting down.", 503)
         changes = payload.get("changes")
         fixed_change = (fixed_save or (path == "/api/ai/config" and "fixed_throttle" in payload)
                         or (path == "/api/settings/apply" and (
@@ -348,6 +437,7 @@ def install_authority_fence(app, motor, ai, *, qualify_actuator_recovery=False, 
                            for k in ("last_intended_left", "last_intended_right", "last_left", "last_right"))):
                 return denied("STOP and confirm neutral idle output before settings changes.", 409)
         if path in stop_paths:
+            fence._observe_recovery_faults()
             # STOP has priority. Revoke a live claim immediately even for
             # camera-stop/logout; full STOP routes still run their original
             # acknowledgement/error path and can retry an adapter failure.
@@ -403,7 +493,7 @@ def install_authority_fence(app, motor, ai, *, qualify_actuator_recovery=False, 
                     return denied("Explicit motor acknowledgement required.",403)
                 if (path == "/api/control/manual" and ai.status()["drive_output_enabled"]) or (
                     path == "/api/ai/start" and motor.status()["manual_lease_active"]):
-                    if not fence.revoke(reason="Conflicting driving input; fresh selection required."):
+                    if not fence.revoke(reason="Conflicting driving input; fresh selection required.", recovery_fault=True):
                         return denied("Neutral output not confirmed; STOP and recover explicitly.",503)
                     return denied("Previous authority stopped. Reconfirm and issue fresh input.")
                 if path == "/api/control/manual":
@@ -441,6 +531,8 @@ def install_authority_fence(app, motor, ai, *, qualify_actuator_recovery=False, 
     def observe_stop_confirmation(response):
         # HTTP motion failure revokes a live claim without acquiring the fence
         # from inside the motor lock. Async failures are observed by its timer.
+        if getattr(g, "pisd_fence_locked", False):
+            fence._observe_recovery_faults()
         if getattr(g, "pisd_fence_locked", False) and motor.output_inhibited() and fence.token:
             fence._expire_if_needed()
         if request.method == "POST" and request.path == "/api/control/stop" and getattr(g,"pisd_fence_locked",False):

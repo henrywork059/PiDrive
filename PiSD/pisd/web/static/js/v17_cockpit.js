@@ -650,6 +650,7 @@
       document.body.dataset.v17AIOutputOpen !== "true" &&
       !["locked","pending","failed"].includes(state) &&
       status?.safety?.latched === false && ai.camera_frame_fault_latched !== true &&
+      status?.isolated_actuator_recovery?.journal_blocked !== true &&
       ai.drive_output_enabled !== true &&
       typeof motor?.hardware_enabled === "boolean" &&
       (status?.hardware_requested!==true || (status.runtime_mode==="hardware" &&
@@ -705,6 +706,9 @@
           button.setAttribute("aria-label",button.getAttribute("aria-pressed")==="true"?"Deactivate "+label:"Enable motors and activate "+label);
         }
       }
+      // Restart-capable qualification requires a fresh deliberate action,
+      // even on clean startup or immediately after explicit recovery.
+      if (status?.isolated_actuator_recovery) startupAvailable = false;
       if (!startupAvailable) return;
       const ai = status?.ai_mode || status?.ai || {};
       if (offline || status?.safety?.latched === true || ai.camera_frame_fault_latched === true) {
@@ -719,7 +723,7 @@
     async request(event, status, offline = false) {
       if (event?.isTrusted !== true || event.repeat || !canRequest(status, offline)) return false;
       startupAvailable = false;
-      return requestClaim(status, isEmulator(status));
+      return requestClaim(status, isEmulator(status) && !status?.isolated_actuator_recovery);
     }
   };
   window.addEventListener("pisd:space-stop", () => {

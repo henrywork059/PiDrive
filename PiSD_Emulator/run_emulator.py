@@ -24,7 +24,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--workspace", type=Path, default=None, help="Isolated emulator config, model, and recording directory.")
     parser.add_argument("--open-browser", action="store_true", help="Open the emulator control workspace in the default browser.")
     parser.add_argument("--qualify-unified-ai-watchdog", action="store_true",
-                        help="UNQUALIFIED source candidate: isolated virtual D01/D02 profile only; requires a new empty --workspace.")
+                        help="UNQUALIFIED isolated virtual D01/D02 profile with persistent recovery; use a new empty or existing dedicated qualification --workspace.")
     return parser.parse_args(argv)
 
 
