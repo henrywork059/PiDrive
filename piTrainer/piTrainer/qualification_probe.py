@@ -7,6 +7,7 @@ import sys
 import time
 import traceback
 from pathlib import Path
+from .version import APP_VERSION
 
 def run_probe(app, output, gate_source):
     root = Path(output).resolve()
@@ -21,8 +22,8 @@ def run_probe(app, output, gate_source):
     worker = None
     window = None
     try:
-        if not report["frozen"] or report["platform"] != "windows" or report["version"] != "1.0.0":
-            raise RuntimeError("Expected frozen native Windows 1.0.0 executable")
+        if not report["frozen"] or report["platform"] != "windows" or report["version"] != APP_VERSION:
+            raise RuntimeError(f"Expected frozen native Windows {APP_VERSION} executable")
         from .main_window import MainWindow
         window = MainWindow()
         window.show()

@@ -87,7 +87,9 @@ jobs:
           if (!$proc.WaitForExit(300000)) { $proc.Kill(); throw 'Frozen executable timed out' }
           if ($proc.ExitCode -ne 0) { throw "Frozen executable exit $($proc.ExitCode)" }
           $r = Get-Content "$out/report.json" -Raw | ConvertFrom-Json
-          if (!$r.complete -or !$r.frozen -or $r.gate_source -ne 'online') { throw 'Frozen qualification incomplete or online gate not verified' }
+          $expectedVersion = (python -c "import sys; sys.path.insert(0, 'piTrainer'); from piTrainer.version import APP_VERSION; print(APP_VERSION)").Trim()
+          if ($LASTEXITCODE -ne 0 -or $expectedVersion -notin @('1.0.0','1.1.0')) { throw 'Unexpected checked-out release version' }
+          if (!$r.complete -or !$r.frozen -or $r.platform -ne 'windows' -or $r.version -ne $expectedVersion -or $r.gate_source -ne 'online') { throw 'Frozen qualification incomplete, version mismatch or online gate not verified' }
           $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
           if ($hash -ne $r.exe_sha256) { throw 'Executable identity mismatch' }
       - uses: actions/upload-artifact@v4
