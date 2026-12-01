@@ -3,11 +3,14 @@
 Isolated virtual runtime only. The temporary unpacked extension changes only
 its disposable Chromium tab's native zoom; no runtime or user-profile change.
 """
+import base64
 import hashlib
+import io
 import json
 import tempfile
 from pathlib import Path
 
+from PIL import Image
 from playwright.sync_api import expect
 
 
@@ -34,8 +37,30 @@ def capture_rs09_exceptional(chromium, browser, runtime, origin, repo_root, outp
     def shot(page, name):
         file = output / ("rs09-exception-" + name + ".png")
         assert not file.exists(), file
-        page.screenshot(path=str(file))
-        return {"file": file.name, "sha256": hashlib.sha256(file.read_bytes()).hexdigest()}
+        # Native tab zoom changes devicePixelRatio and CSS viewport width.
+        # Playwright's default screenshot clip cropped the zoomed surface
+        # on the previous candidate. Capture the Chromium viewport surface
+        # without a CSS-coordinate clip, then require complete pixel bounds.
+        metrics = page.evaluate("()=>({viewport:[innerWidth,innerHeight],dpr:devicePixelRatio})")
+        cdp = page.context.new_cdp_session(page)
+        try:
+            result = cdp.send("Page.captureScreenshot", {
+                "format":"png", "fromSurface":True, "captureBeyondViewport":False,
+            })
+        finally:
+            cdp.detach()
+        raw = base64.b64decode(result["data"], validate=True)
+        file.write_bytes(raw)
+        with Image.open(io.BytesIO(raw)) as image:
+            image.load()
+            assert image.format == "PNG", image.format
+            pixels = list(image.size)
+        expected = [round(d*metrics["dpr"]) for d in metrics["viewport"]]
+        assert all(abs(actual-wanted)<=3 for actual,wanted in zip(pixels,expected)), {
+            "file":file.name, "actual_pixels":pixels, "expected_pixels":expected, **metrics,
+        }
+        return {"file":file.name,"sha256":hashlib.sha256(raw).hexdigest(),
+                "capture_pixels":pixels,"expected_pixels":expected,**metrics}
 
     def stop_geometry(page):
         data = page.locator("#aiStopAll").evaluate("""el=>{
@@ -106,7 +131,7 @@ def capture_rs09_exceptional(chromium, browser, runtime, origin, repo_root, outp
         save()
         # Reach the real controls even when a short viewport scrolls. STOP
         # must remain hit-testable in the sticky header, not just in DOM.
-        for element in page.locator(TARGETS).all():
+        for target_index,element in enumerate(page.locator(TARGETS).all(),1):
             if not element.is_visible():
                 continue
             element.evaluate("e=>e.scrollIntoView({block:'center',inline:'nearest'})")
@@ -131,6 +156,11 @@ def capture_rs09_exceptional(chromium, browser, runtime, origin, repo_root, outp
             vw,vh=hit["viewport"]
             assert x>=-1 and y>=hit["header_bottom"]-1 and x+w<=vw+1 and y+h<=vh+1,hit
             stop_geometry(page)
+            # In scroll-required layouts visually bind each reached target
+            # to an actual viewport capture, not just the final scroll offset.
+            if data["layout"]=="flow":
+                hit["screenshot"]=shot(page,f"{name}-target-{target_index:02d}")
+                save()
         data["stop_scrolled"]=stop_geometry(page)
         data["screenshots"].append(shot(page,name+"-scrolled"))
         neutral()
