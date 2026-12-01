@@ -1,0 +1,46 @@
+name: RS09 matched-main camera diagnostic (not acceptance)
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/rs09-matched-main-camera.yml']
+permissions:
+  contents: read
+concurrency:
+  group: rs09-matched-main-camera-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  paired-camera:
+    if: ${{ github.head_ref == 'qualification/rs09-matched-main-camera' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 9359a6ed8e610c444ba982bbce0f68573bf7b3e8
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install identical strict-camera dependencies
+        run: |
+          python -m pip install "numpy>=1.26,<2" "pandas>=2.2,<3" "Pillow>=10,<12" "opencv-python-headless>=4.8,<4.12" "psutil>=5.9,<8" "Flask>=3,<4" "flask-cors>=4,<5" "requests>=2.31,<3" "python-dotenv>=1,<2" "PyYAML>=6,<7"
+      - name: Bind exact matched inputs
+        run: |
+          mkdir -p "$RUNNER_TEMP/rs09-paired"
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = "9359a6ed8e610c444ba982bbce0f68573bf7b3e8"
+          git cat-file -e "f3f073e0d1f98e3291e14c579d4678f2434644ea^{commit}"
+          git diff --name-only f3f073e0d1f98e3291e14c579d4678f2434644ea 9359a6ed8e610c444ba982bbce0f68573bf7b3e8 > "$RUNNER_TEMP/rs09-paired/changed-paths.txt"
+          git diff --exit-code f3f073e0d1f98e3291e14c579d4678f2434644ea 9359a6ed8e610c444ba982bbce0f68573bf7b3e8 -- 'PiSD/pisd/**/*.py' 'PiServer/piserver/**/*.py' PiSD/requirements.txt PiServer/requirements.txt tools/benchmark_performance_strict.py tools/benchmark_camera_workloads.py tools/diagnose_m07_simulation.py
+          python -m pip freeze > "$RUNNER_TEMP/rs09-paired/dependencies.txt"
+      - name: One five-round paired diagnostic against unchanged main
+        run: |
+          python tools/benchmark_performance_strict.py --kind camera --base f3f073e0d1f98e3291e14c579d4678f2434644ea --prior 4ee5e3022e0cbd4031d26fd99edf306d147a9441 --candidate 9359a6ed8e610c444ba982bbce0f68573bf7b3e8 --rounds 5 --duration 8 --rows 30000 --output "$RUNNER_TEMP/rs09-paired/results.json"
+      - name: Preserve every completed trial
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rs09-matched-main-camera
+          path: ${{ runner.temp }}/rs09-paired
+          if-no-files-found: error
