@@ -31,6 +31,16 @@ class AuthorityTests(unittest.TestCase):
         return self.client.post("/api/control/manual",json={"steering":0,"throttle":throttle,"safety_ack":True,"enable_motor_output":True},
                                 headers={"X-PiSD-V17":"1","X-PiSD-Authority":token,"X-PiSD-Sequence":str(seq)})
 
+    def test_experimental_physical_overlay_stays_explicit_and_hardware_only(self):
+        self.assertEqual(self.client.get("/drive?mode=manual&overlay=physical_v1").status_code,403)
+        page=self.client.get("/drive?mode=manual")
+        self.assertEqual(page.status_code,200)
+        self.assertNotIn(b'data-v17-physical-hardware-preview="true"',page.data)
+        with self.assertRaisesRegex(ValueError,"requires explicit hardware mode"):
+            create_app(hardware_enabled=False,experimental_physical_overlay=True,runtime_root=self.tmp.name)
+        with self.assertRaisesRegex(ValueError,"requires explicit hardware mode"):
+            create_app(hardware_enabled=False,experimental_physical_overlay="true",runtime_root=self.tmp.name)
+
     def test_manual_throttle_unfenced_and_non_emulator_refused(self):
         self.assertEqual(self.client.post("/api/ai/manual-throttle", json={"throttle": .5}).status_code,403)
         token=self.claim()

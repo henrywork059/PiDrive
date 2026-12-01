@@ -1315,3 +1315,6 @@ body.v17-cockpit-page[data-v17-unified="true"][data-pisd-v17="ai"] .v17-topbar #
 @media(forced-colors:active){
   body.v17-cockpit-page[data-v17-unified="true"][data-pisd-v17="ai"] .v17-topbar #aiStopAll[aria-busy="true"] {outline-color:CanvasText!important}
 }
+
+/* Explicit physical preview only: never hide the unvalidated estimate warning. */
+body.v17-cockpit-page .v17-physical-experiment-warning {display:block; color:var(--v17-shell-amber,#ffbd57); overflow-wrap:anywhere; font-weight:600; line-height:1.25;}

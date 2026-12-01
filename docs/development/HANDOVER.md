@@ -283,3 +283,8 @@ Base 70100d5; main 1925cf43. Four exact core CI workflows PASS, frame failed at 
 ### 2026-12-01 — M04 occupied-column geometry
 
 Base 347b113, main 1925cf43. Four exact core workflows PASS; actual AI artifact 15437705182 and frame artifact 15437362724 independently inspected (76 AI labels/images, 20 authority cases, M03 13 checks/28 frames, no reported page errors). Frame reached M04 and failed on unused auto-fit 0px tracks; keep 250px occupied-column gate, raw tracks and actual row geometry/containment. Source-only correction. Release workflow skipped by branch restriction, not passed. M04–M06 and final software/visual/physical/release qualification remain open. No merge/promotion.
+
+
+### 2026-12-01 — Physical Pi parity request
+
+Base e11aec348f11d082a522449d9ef38ec7348ae149. Owner requests both Physical V1 driving guide and AI steering with manual throttle on physical Pi. Bounded experimental visual preview candidate only (process opt-in + explicit URL, actual adapter/confirmed state guard, persistent experimental warning); ordinary physical/Classic defaults unchanged. 156270 isolated actual-source JS assertions PASS; Python/browser/full candidate CI and M06 physical evidence NOT RUN at preparation. Manual throttle physical activation BLOCKED by unresolved D01/D02 and supervised P0; existing motor/authority guards preserved. PR #142/#143 remain independent and overlap must be reconciled. See [candidate note](../../PiSD/PATCH_NOTES/PHYSICAL_PI_FEATURE_PARITY_CANDIDATE.md). No merge, version, stable, hardware test or deployment.

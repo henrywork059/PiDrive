@@ -7,6 +7,7 @@
   const manual = mode === "manual";
   const unified = document.body.dataset.v17Unified === "true";
   const physicalCandidate=document.body.dataset.v17PhysicalCandidate==="true";
+  const hardwarePreview=physicalCandidate&&document.body.dataset.v17PhysicalHardwarePreview==="true";
   const usesPhysical=status=>physicalCandidate||unified&&status?.runtime_mode==="emulator";
   function freshPhysicalCamera(status){
     const age=Date.now()-Date.parse(status?.camera?.last_frame_at||"");
@@ -229,7 +230,7 @@
         const physical=usesPhysical(latestStatus);
         if(physical){
           if(!freshPhysicalCamera(latestStatus)){rejectPrediction("Prediction unavailable: camera frame stale or unconfirmed.");return;}
-          const g=window.PiSDV17LivePhysical.project(latestStatus,image.naturalWidth,image.naturalHeight,raw);
+          const g=window.PiSDV17LivePhysical.project(latestStatus,image.naturalWidth,image.naturalHeight,raw,false,hardwarePreview);
           if(!g.ok){rejectPrediction(g.reason||"Prediction unavailable.");return;}
           // A genuine off-frame prediction is not a failed inference.
           movingReverse=g.previewKind==="reverse";
@@ -332,8 +333,8 @@
     function renderPhysical(command){
       actual?.setAttribute("visibility","hidden");frame.dataset.v17GuideVisible="false";
       const engine=window.PiSDV17LivePhysical,w=image.naturalWidth,h=image.naturalHeight;
-      const key=engine.key(last,w,h,command,true);
-      if(key!==physicalKey){physicalResult=engine.project(last,w,h,command,true);physicalKey=key;}
+      const key=engine.key(last,w,h,command,true,hardwarePreview);
+      if(key!==physicalKey){physicalResult=engine.project(last,w,h,command,true,hardwarePreview);physicalKey=key;}
       const g=physicalResult;
       if(!g.ok){hidePhysical();frame.dataset.overlayMotion="unknown";label("Command unavailable","—");physicalMessage(g.reason,"warning");return;}
       const motion=g.state==="reverse"?"reverse":g.state==="stationary"?"stopped":g.state==="pivot"?"pivot":"forward";

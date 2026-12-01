@@ -33,6 +33,11 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         help="Enable Raspberry Pi hardware adapters when Picamera2/RPi.GPIO are available. Default is safe simulation.",
     )
     parser.add_argument(
+        "--experimental-physical-overlay",
+        action="store_true",
+        help="Enable an explicitly selected unvalidated visual overlay preview in hardware mode; does not authorize motor output.",
+    )
+    parser.add_argument(
         "--status-only",
         action="store_true",
         help="Print service status JSON and exit without starting Flask.",
@@ -60,13 +65,17 @@ def build_status_for_cli(hardware_enabled: bool) -> dict:
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(sys.argv[1:] if argv is None else argv)
 
+    if args.experimental_physical_overlay and (not args.hardware or args.status_only):
+        print("Experimental physical overlay preview requires --hardware in web server mode.", file=sys.stderr)
+        return 2
+
     if args.status_only:
         print(json.dumps(build_status_for_cli(args.hardware), indent=2))
         return 0
 
     try:
         validate_bind_host(args.host)
-        app = create_app(hardware_enabled=args.hardware)
+        app = create_app(hardware_enabled=args.hardware, experimental_physical_overlay=args.experimental_physical_overlay)
     except RuntimeError as exc:
         reporter = ErrorReporter("launcher")
         report = reporter.report(PiSDErrorCodes.APP_STARTUP_FAILED, f"PiSD startup failed: {exc}", exc=exc)

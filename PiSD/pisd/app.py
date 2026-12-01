@@ -68,7 +68,10 @@ def create_app(
     emulator_frame_port: int | None = None,
     qualify_actuator_recovery: bool = False,
     qualify_ai_watchdog: bool = False,
+    experimental_physical_overlay: bool = False,
 ):
+    if type(experimental_physical_overlay) is not bool or (experimental_physical_overlay and (hardware_enabled is not True or emulator is not None)):
+        raise ValueError("Experimental physical overlay preview requires explicit hardware mode and no emulator.")
     if type(qualify_actuator_recovery) is not bool or (qualify_actuator_recovery and (hardware_enabled or runtime_root is None)):
         raise ValueError("Actuator recovery qualification requires an explicit isolated hardware-disabled workspace.")
     if type(qualify_ai_watchdog) is not bool or (qualify_ai_watchdog and not qualify_actuator_recovery):
@@ -341,15 +344,18 @@ def create_app(
         mode = request.args.get("mode", "manual")
         if mode not in ("manual", "ai"):
             return "Unknown driving mode.", 400
-        # Preserve the explicit isolated Physical V1 candidate route guard.
+        # A hardware preview is a separate opt-in visual experiment. Ordinary
+        # physical routes remain legacy until M06 qualification and cutover.
         physical_candidate = request.args.get("overlay") == "physical_v1"
-        if physical_candidate and (hardware_enabled or emulator is None):
-            return "Physical overlay candidate is available only in the isolated emulator.", 403
+        hardware_preview = physical_candidate and experimental_physical_overlay and hardware_enabled
+        if physical_candidate and not hardware_preview and (hardware_enabled or emulator is None):
+            return "Physical overlay candidate is available only in the isolated emulator or explicitly enabled experimental hardware preview.", 403
         return render_template(
             "v17_cockpit.html",
             v17_mode="ai",  # Unified cockpit; both historical query values remain valid.
             v17_unified=True,
             v17_physical_candidate=physical_candidate,
+            v17_physical_hardware_preview=hardware_preview,
             initial_status=build_status(),
         )
 

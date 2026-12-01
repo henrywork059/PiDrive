@@ -194,3 +194,44 @@ const pivot=G.confirmedGeometry(restBase,426,240,0,.4,-.4);
 assert.equal(pivot.previewKind,"reference");
 close(pivot.referenceNominalSpan,.4);
 console.log("Compact rest-reference span and calibration sensitivity passed");
+
+/* Experimental physical observations: identical equations, explicit opt-in,
+   strict adapter identity, truthful unknown output, no actual hardware. */
+const hardware={...status,runtime_mode:"hardware",hardware_requested:true,emulator:null,
+  safety:{latched:false},ai_mode:{...status.ai_mode,camera_frame_fault_latched:false},
+  camera:{...status.camera,hardware_enabled:true,backend:"picamera2",running:true,last_capture_source:"request"},
+  motor:{...status.motor,adapter:"rpigpio",hardware_requested:true,hardware_enabled:true,adapter_output_confirmed:true,
+    neutral_unconfirmed:false,actuator_fault_latched:false,actuator_lifecycle_fault:false}};
+assert.equal(Live.eligible(hardware),false);
+assert.equal(Live.eligible(hardware,"true"),false);
+assert.equal(Live.project(hardware,640,480,cmd,true).ok,false);
+assert.equal(Live.eligible(hardware,true),true);
+assert.deepEqual(Live.project(hardware,640,480,cmd,true,true).paths,observed.paths);
+assert.deepEqual(Live.project(hardware,640,480,cmd,false,true).paths,hypothetical.paths);
+assert.equal(Live.eligible({...hardware,camera:{...hardware.camera,last_capture_source:"array"}},true),true);
+const refusals=[{...hardware,runtime_mode:"basic_simulation"},{...hardware,hardware_requested:false},
+  {...hardware,emulator:{}},{...hardware,motor:{...hardware.motor,adapter:"simulation"}},
+  {...hardware,motor:{...hardware.motor,hardware_enabled:false}},{...hardware,motor:{...hardware.motor,hardware_requested:false}},
+  {...hardware,motor:{...hardware.motor,adapter_output_confirmed:false}},
+  {...hardware,motor:{...hardware.motor,adapter_output_confirmed:undefined}},
+  {...hardware,motor:{...hardware.motor,neutral_unconfirmed:true}},
+  {...hardware,motor:{...hardware.motor,actuator_fault_latched:true}},
+  {...hardware,motor:{...hardware.motor,actuator_lifecycle_fault:true}},
+  {...hardware,camera:{...hardware.camera,hardware_enabled:false}},
+  {...hardware,camera:{...hardware.camera,backend:"simulation"}},
+  {...hardware,camera:{...hardware.camera,last_capture_source:"simulation"}},
+  {...hardware,camera:{...hardware.camera,running:false}},
+  {...hardware,safety:{latched:true}},{...hardware,safety:{}},
+  {...hardware,ai_mode:{...hardware.ai_mode,camera_frame_fault_latched:true}}];
+for(const bad of refusals){
+  assert.equal(Live.eligible(bad,true),false);
+  assert.equal(Live.project(bad,640,480,cmd,true,true).ok,false);
+  assert.equal(Live.project(bad,640,480,cmd,false,true).ok,false);
+  assert.ok(Live.key(bad,640,480,cmd,true,true)!==Live.key(hardware,640,480,cmd,true,true));
+}
+for(const camera of [{...hardware.camera,hflip:true},{...hardware.camera,vflip:true},{...hardware.camera,scaler_crop:[0,0,640,480]}]){
+  assert.equal(Live.project({...hardware,camera},640,480,cmd,true,true).ok,false);
+  assert.equal(Live.project({...hardware,camera},640,480,cmd,false,true).ok,false);
+}
+assert.equal(Live.project(hardware,640,480,other,true,true).ok,false);
+console.log("Experimental physical observation parity and fail-closed cases:",refusals.length);

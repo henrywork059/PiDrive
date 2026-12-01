@@ -17,10 +17,10 @@
   <script src="{{ static_asset('js/panel_presentation_global.js') }}" defer></script>
   <script src="{{ static_asset('js/driving_cockpit.js') }}" defer></script>
 </head>
-<body class="v17-cockpit-page" data-pisd-v17="{{ v17_mode }}" data-v17-unified="true"{% if v17_physical_candidate %} data-v17-physical-candidate="true"{% endif %}>
+<body class="v17-cockpit-page" data-pisd-v17="{{ v17_mode }}" data-v17-unified="true"{% if v17_physical_candidate %} data-v17-physical-candidate="true"{% endif %}{% if v17_physical_hardware_preview %} data-v17-physical-hardware-preview="true"{% endif %}>
   <header class="v17-topbar mdrv-topbar">
     <a class="v17-brand pisd-front-link" href="/" aria-label="PiSD home">PiSD</a>
-    <div class="v17-ready-slot" aria-live="polite"><span id="v17DrivingModeStatus" class="v17-visually-hidden" role="status" aria-live="polite">Checking driving mode…</span></div>
+    <div class="v17-ready-slot" aria-live="polite">{% if v17_physical_hardware_preview %}<span class="v17-physical-experiment-warning">Experimental estimate — not validated for navigation or collision avoidance.</span>{% endif %}<span id="v17DrivingModeStatus" class="v17-visually-hidden" role="status" aria-live="polite">Checking driving mode…</span></div>
     <nav class="mdrv-actions" aria-label="Cockpit actions">
       {% if v17_mode == 'manual' %}
       <button id="mdrvStopTop" class="mdrv-button mdrv-danger" type="button" title="Stop motor output. Camera and recording remain available.">STOP</button>
