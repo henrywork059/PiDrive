@@ -1481,14 +1481,16 @@ body:is([data-pisd-theme="dark"],[data-pisd-theme="light"]) #panelPresentationCo
     scroll-margin-block-start: 10rem;
     scroll-margin-block-end: 12px;
   }
-  body.manual-drive-page #mdrvStopTop,
-  body.ai-page #aiStopAll {
-    min-height: max(44px, calc(44px * var(--pisd-ui-button-scale,1))) !important;
-    min-block-size: max(44px, calc(44px * var(--pisd-ui-button-scale,1))) !important;
-    min-width: 44px !important;
-    transform: none !important;
-    white-space: normal !important;
-  }
+}
+/* Classic header STOP is a safety action at every viewport, not just touch
+   widths. Preserve the user's larger preferred size and actual hit target. */
+body.manual-drive-page #mdrvStopTop,
+body.ai-page #aiStopAll {
+  min-height: max(44px, calc(44px * var(--pisd-ui-button-scale,1))) !important;
+  min-block-size: max(44px, calc(44px * var(--pisd-ui-button-scale,1))) !important;
+  min-width: 44px !important;
+  transform: none !important;
+  white-space: normal !important;
 }
 @media (forced-colors: active) {
   :is(#drivingCockpitToggle,#mdrvOverlayToggle,#aiOverlayToggle):focus-visible,
