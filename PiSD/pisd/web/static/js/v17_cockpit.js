@@ -860,7 +860,11 @@
         px(stage,"--v17-bottom-reserve",bottomReserve);
       }
     }
-    px(document.body,"--v17-header-height",Math.ceil(header.getBoundingClientRect().height));
+    const headerHeight=Math.ceil(header.getBoundingClientRect().height);
+    px(document.body,"--v17-header-height",headerHeight);
+    // ScrollIntoView and keyboard focus must target the visible area below
+    // sticky STOP, whether the body or viewport owns the scroll.
+    if(unified)px(document.documentElement,"--v17-responsive-scroll-top",headerHeight);
     if(modeDock)px(stage,"--v17-mode-dock-height",Math.ceil(modeDock.getBoundingClientRect().height));
     for(const el of gestures.keys())cancelChangedGesture(el);
   };

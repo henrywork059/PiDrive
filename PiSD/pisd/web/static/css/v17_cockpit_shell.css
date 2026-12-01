@@ -1540,3 +1540,13 @@ body.v17-cockpit-page[data-v17-unified="true"] .v17-ready-slot .v17-responsive-g
   position:absolute!important;width:1px!important;height:1px!important;
   clip-path:inset(50%)!important;overflow:hidden!important;
 }
+
+/* RS05/RS09: measured sticky-header clearance for focus and scrollIntoView.
+   Apply to both possible scroll roots, without changing layout, hit target
+   dimensions, STOP placement, camera sizing or driving authorization. */
+html:has(> body.v17-cockpit-page[data-v17-unified="true"]) {
+  scroll-padding-block-start:var(--v17-responsive-scroll-top,0px);
+}
+body.v17-cockpit-page[data-v17-unified="true"] {
+  scroll-padding-block-start:var(--v17-header-height,0px);
+}

@@ -99,6 +99,11 @@ def capture_rs09_exceptional(chromium, browser, runtime, origin, repo_root, outp
             assert not any(overlap(item["rect"],other["rect"]) for other in data["buttons"][idx+1:]),data
         data["stop_top"]=stop_geometry(page)
         data["screenshots"]=[shot(page,name+"-top")]
+        data["scrolled_hits"]=[]
+        # Persist the initial geometry and evidence even if a subsequent
+        # individual hit assertion fails; the index still rejects errors.
+        report["checks"].append({"case":name,**data})
+        save()
         # Reach the real controls even when a short viewport scrolls. STOP
         # must remain hit-testable in the sticky header, not just in DOM.
         for element in page.locator(TARGETS).all():
@@ -111,14 +116,25 @@ def capture_rs09_exceptional(chromium, browser, runtime, origin, repo_root, outp
             }""")
             hit=element.evaluate("""e=>{
                 const r=e.getBoundingClientRect(),t=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
-                return {name:e.getAttribute('aria-label')||e.title||e.textContent.trim(),hit:!!t&&e.contains(t),rect:[r.x,r.y,r.width,r.height]};
+                const header=document.querySelector('.v17-topbar').getBoundingClientRect();
+                return {name:e.getAttribute('aria-label')||e.title||e.textContent.trim(),
+                    hit:!!t&&e.contains(t),rect:[r.x,r.y,r.width,r.height],
+                    obstructing_element:t?.id||t?.className?.baseVal||String(t?.className||''),
+                    header_bottom:header.bottom,viewport:[innerWidth,innerHeight],
+                    scroll:[scrollY,document.body.scrollTop]};
             }""")
+            data["scrolled_hits"].append(hit)
+            save()
             assert hit["hit"],hit
+            # The target must be wholly reachable below the sticky header.
+            x,y,w,h=hit["rect"]
+            vw,vh=hit["viewport"]
+            assert x>=-1 and y>=hit["header_bottom"]-1 and x+w<=vw+1 and y+h<=vh+1,hit
             stop_geometry(page)
         data["stop_scrolled"]=stop_geometry(page)
         data["screenshots"].append(shot(page,name+"-scrolled"))
         neutral()
-        report["checks"].append({"case":name,**data})
+        report["checks"][-1].update(data)
         save()
         page.evaluate("window.scrollTo(0,0);document.body.scrollTop=0")
         return data
