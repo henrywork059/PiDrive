@@ -44,7 +44,7 @@ class RecoveryJournal:
             try:
                 self._write("open")
             except OSError:
-                self.inhibit("Recovery journal could not be persisted.")
+                self._failed_checkpoint("Recovery journal could not be persisted.")
         except BaseException:
             self.close()
             raise
@@ -74,15 +74,34 @@ class RecoveryJournal:
                 stream.flush()
                 os.fsync(stream.fileno())
             os.replace(temporary, self.path)
-            if os.name != "nt":
-                directory_fd = os.open(self.directory, os.O_RDONLY)
-                try:
-                    os.fsync(directory_fd)
-                finally:
-                    os.close(directory_fd)
+            self._sync_directory()
         finally:
             if os.path.exists(temporary):
                 os.unlink(temporary)
+
+    def _sync_directory(self):
+        if os.name != "nt":
+            directory_fd = os.open(self.directory, os.O_RDONLY)
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
+
+    def _failed_checkpoint(self, reason):
+        # replace() may already have published a clean state before the
+        # directory fsync raises. An earlier clean state can also survive a
+        # failed startup write. In either case, never intentionally leave it
+        # eligible for the next startup. This is compensating invalidation,
+        # not a retry that can turn a failed checkpoint into success.
+        self.inhibit(reason)
+        try:
+            if stat.S_ISREG(self.path.lstat().st_mode):
+                self.path.unlink()
+                self._sync_directory()
+        except FileNotFoundError:
+            pass
+        except OSError:
+            self.reason += " Checkpoint invalidation durability is unconfirmed."
 
     def inhibit(self, reason):
         self.blocked = True
@@ -93,7 +112,7 @@ class RecoveryJournal:
         try:
             self._write("open")
         except OSError:
-            self.inhibit("Recovery journal write failed; driving remains inhibited.")
+            self._failed_checkpoint("Recovery journal write failed; driving remains inhibited.")
             return False
         self.blocked = False
         self.reason = ""
@@ -106,7 +125,7 @@ class RecoveryJournal:
                 self._write("clean")
             return clean is True and not self.blocked
         except OSError:
-            self.inhibit("Clean shutdown checkpoint failed.")
+            self._failed_checkpoint("Clean shutdown checkpoint failed.")
             return False
         finally:
             self.close()

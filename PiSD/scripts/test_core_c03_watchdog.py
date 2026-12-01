@@ -207,6 +207,40 @@ class JournalTests(unittest.TestCase):
                 journal.close()
 
 
+    def test_failed_clean_checkpoint_after_replace_inhibits_restart(self):
+        from pisd.core.recovery_journal import RecoveryJournal
+        with tempfile.TemporaryDirectory() as root:
+            journal = RecoveryJournal(root)
+            self.assertTrue(journal.recover())
+            with patch.object(journal, "_sync_directory", side_effect=OSError("directory sync fault")):
+                self.assertFalse(journal.finish(clean=True))
+            self.assertTrue(journal.blocked)
+            self.assertFalse(journal.path.exists())
+            restarted = RecoveryJournal(root)
+            try:
+                self.assertTrue(restarted.blocked)
+                self.assertTrue(restarted.recover())
+            finally:
+                restarted.close()
+
+    def test_failed_startup_replace_invalidates_previous_clean(self):
+        from pisd.core.recovery_journal import RecoveryJournal
+        with tempfile.TemporaryDirectory() as root:
+            first = RecoveryJournal(root)
+            self.assertTrue(first.recover())
+            self.assertTrue(first.finish(clean=True))
+            with patch("pisd.core.recovery_journal.os.replace", side_effect=OSError("replace fault")):
+                failed = RecoveryJournal(root)
+                self.assertTrue(failed.blocked)
+                self.assertFalse(failed.path.exists())
+                failed.close()
+            restarted = RecoveryJournal(root)
+            try:
+                self.assertTrue(restarted.blocked)
+            finally:
+                restarted.close()
+
+
 class UnifiedManualWatchdogTests(unittest.TestCase):
     def test_manual_profile_press_release_and_expiry(self):
         clock = Clock()

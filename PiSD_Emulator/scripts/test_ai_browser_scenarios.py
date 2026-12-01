@@ -155,7 +155,17 @@ class AIBrowserScenario(unittest.TestCase):
                         # the virtual sink and persist the unresolved latch.
                         wait(lambda:recovery()["journal_blocked"] and zero(runtime))
                         old=payload(recovery())
+                        # Wait for the actual cockpit readback, not merely the
+                        # server-side latch; preserve the original neutral check.
+                        expect(page.locator("#v17RecoverActuator")).to_be_visible(timeout=15000)
+                        notice=page.locator("#v17DrivingModeStatus:not(.v17-visually-hidden)")
+                        expect(notice).to_be_visible()
+                        expect(notice).to_contain_text(recovery()["journal_reason"])
+                        for mode_button in page.locator("#v17DrivingModeDock [data-drive-mode]").all():
+                            expect(mode_button).to_be_disabled()
+                        self.assertTrue(zero(runtime))
                         shot("fault-latched")
+                        record("expiry_visible_recovery_inhibition", neutral=True, mode_buttons_disabled=True)
                         runtime.restart()
                         page.goto(url+"/drive")
                         expect(page.locator("#aiPreviewFrame")).to_have_attribute("data-preview-mode","live",timeout=15000)
