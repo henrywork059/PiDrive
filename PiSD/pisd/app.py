@@ -1053,6 +1053,13 @@ def create_app(
         if json_error is not None:
             return jsonify(report_payload(False, json_error)), 400
         try:
+            # Unified fenced drive selection requires an explicitly loaded model.
+            # Preserve the legacy unmarked start contract and visual preview.
+            if (g.pisd_start_ticket[2] is not None
+                    and str(data.get("mode", "preview")).strip().lower() == "drive"
+                    and ai_drive_service.status().get("model_ready") is not True):
+                return jsonify(ok=False, message="Load a ready AI model before selecting a driving mode.",
+                               ai=ai_drive_service.status()), 409
             # Manual throttle is a new isolated-emulator candidate. Do not
             # activate physical output or an unfenced Classic drive.
             manual_throttle_allowed = (

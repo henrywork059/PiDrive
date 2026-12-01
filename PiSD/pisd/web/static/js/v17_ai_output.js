@@ -191,7 +191,7 @@
   const knob=document.getElementById("v17ManualThrottleKnob"),out=document.getElementById("v17ManualThrottleValue");
   const old=document.getElementById("aiManualDrivePad");
   let eligible=false,selected=false,pointer=null,key=null,desired=0,sent=0,timer=null,inFlight=false,releasePending=false,epoch=0;
-  function paint(v){knob.style.top=(50-v*46)+"%";out.textContent=Math.round(v*100)+"%";}
+  function paint(v){knob.style.top=(96-v*92)+"%";out.textContent=Math.round(v*100)+"%";}
   function reset(){epoch++;clearTimeout(timer);timer=null;pointer=key=null;desired=sent=0;releasePending=false;paint(0);}
   function emergency(){reset();eligible=false;pad.setAttribute("aria-disabled","true");void window.PiSDV17Transition?.spaceStop();}
   async function send(){
@@ -217,13 +217,13 @@
       }
     }
   }
-  function update(v){desired=Math.max(-1,Math.min(1,v));paint(desired);void send();}
+  function update(v){desired=Math.max(0,Math.min(1,v));paint(desired);void send();}
   function release(){
     pointer=key=null;desired=0;paint(0);clearTimeout(timer);timer=null;
     // Always queue a zero behind any in-flight nonzero request.
     if(eligible&&(inFlight||sent!==0)){releasePending=true;void send();}
   }
-  function value(e){const rect=pad.getBoundingClientRect();return 1-2*(e.clientY-rect.top)/Math.max(1,rect.height);}
+  function value(e){const rect=pad.getBoundingClientRect();return 1-(e.clientY-rect.top)/Math.max(1,rect.height);}
   pad.addEventListener("pointerdown",e=>{
     if(!e.isTrusted||!eligible||releasePending||inFlight||pointer!==null||key!==null||e.button!==0)return;
     e.preventDefault();pointer=e.pointerId;pad.setPointerCapture(pointer);update(value(e));
@@ -231,9 +231,9 @@
   pad.addEventListener("pointermove",e=>{if(e.pointerId===pointer)update(value(e));});
   for(const event of ["pointerup","pointercancel","lostpointercapture"])pad.addEventListener(event,e=>{if(e.pointerId===pointer)release();});
   document.addEventListener("keydown",e=>{
-    if(!eligible||releasePending||inFlight||!e.isTrusted||!["ArrowUp","ArrowDown"].includes(e.key)||e.repeat||pointer!==null||key!==null)return;
+    if(!eligible||releasePending||inFlight||!e.isTrusted||e.key!=="ArrowUp"||e.repeat||pointer!==null||key!==null)return;
     if(document.activeElement!==pad&&document.activeElement!==document.body)return;
-    e.preventDefault();key=e.key;update(e.key==="ArrowUp"?1:-1);
+    e.preventDefault();key=e.key;update(1);
   },true);
   document.addEventListener("keyup",e=>{if(e.key===key){e.preventDefault();release();}},true);
   for(const event of ["pisd:v17-reset-input","pisd:space-stop","pagehide","blur"])window.addEventListener(event,()=>{eligible=false;reset();pad.setAttribute("aria-disabled","true");});

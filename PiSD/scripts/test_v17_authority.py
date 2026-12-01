@@ -101,7 +101,11 @@ class AuthorityTests(unittest.TestCase):
             self.assertTrue(self.ai.set_manual_throttle(0,self.motor)["ok"])
             self.assertEqual(self.ai.apply_safety(.9,1),{"steering":0.0,"throttle":0.0})
             self.assertEqual(self.motor.last_left,0)
-            self.assertTrue(self.ai.set_manual_throttle(-.5,self.motor)["ok"])
+            # AIM-D03 supersedes the former signed reverse-input expectation.
+            for invalid in (-.5, -1, 1.01, float("nan"), float("inf"), True, "0.5", None):
+                self.assertFalse(self.ai.set_manual_throttle(invalid,self.motor)["ok"])
+                self.assertEqual(self.ai.apply_safety(.9,1),{"steering":0.0,"throttle":0.0})
+            self.assertTrue(self.ai.set_manual_throttle(.5,self.motor)["ok"])
             with self.ai._lock:
                 self.ai._manual_throttle_deadline=time.monotonic()-1
             self.assertTrue(self.ai.manual_throttle_expired())
@@ -109,6 +113,18 @@ class AuthorityTests(unittest.TestCase):
             self.assertEqual(self.ai.apply_safety(.9,1),{"steering":0.0,"throttle":0.0})
         finally:
             self.ai.stop(self.motor)
+
+    def test_fenced_ai_drive_requires_explicit_model_load(self):
+        token=self.claim()
+        with patch.object(self.ai, "_ensure_model_ready_for_run", side_effect=AssertionError("Implicit model load forbidden")) as load:
+            result=self.client.post("/api/ai/start",json={"mode":"drive","safety_ack":True,"enable_motor_output":True},
+                headers={"X-PiSD-V17":"1","X-PiSD-Authority":token,"X-PiSD-Sequence":"1"})
+            self.assertEqual(result.status_code,409,result.get_json())
+            self.assertIn("Load a ready AI model",result.get_json()["message"])
+            load.assert_not_called()
+        self.assertFalse(self.ai.status()["drive_output_enabled"])
+        self.assertEqual(self.motor.last_left,0)
+        self.assertEqual(self.motor.last_right,0)
 
     def test_fence_sequence_stop_and_legacy(self):
         self.assertEqual(self.client.post("/api/v17/authority/claim",json={"safety_ack":"true","enable_motor_output":True}).status_code,403)

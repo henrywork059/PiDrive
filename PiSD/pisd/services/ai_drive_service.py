@@ -558,9 +558,9 @@ class AIDriveService:
                         time.monotonic() >= self._manual_throttle_deadline)
 
     def set_manual_throttle(self, value, motor_service):
-        """Only admitted by the fenced emulator route. Input is a signed fraction."""
-        if type(value) not in (int, float) or not math.isfinite(value) or not -1 <= value <= 1:
-            return {"ok": False, "message": "Invalid manual throttle input."}
+        """Only admitted by the fenced emulator route. Input is a forward fraction."""
+        if type(value) not in (int, float) or not math.isfinite(value) or not 0 <= value <= 1:
+            return {"ok": False, "message": "Manual throttle must be a finite forward fraction from 0 to 1."}
         with self._lock:
             if (not self._running or not self._drive_output_enabled or self._mode != "drive"
                     or self._stop_event.is_set() or self._camera_frame_fault_latched

@@ -2259,6 +2259,7 @@
           let fresh=await refreshStatus(true);stillNeutral();
           if(!neutral(fresh))throw Error("Neutral readback unavailable");
           if(turnOff){notify("AI inactive","good");return;}
+          if(fresh.ai?.model_ready!==true)throw Error("Load a ready AI model in AI settings before selecting a driving mode.");
           if(fresh.settings?.ai_mode?.output_mode!==requested||fresh.ai?.settings?.output_mode!==requested){
             const before=await configRequest("/api/settings?layout=v17");stillNeutral();
             if(!before.settings?.ai_mode)throw Error("Settings readback missing");

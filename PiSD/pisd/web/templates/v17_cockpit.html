@@ -56,8 +56,8 @@
     </div>
     <div id="v17JoystickDock" class="v17-joystick-dock">
       {% if v17_mode == 'ai' %}
-      <div id="v17ManualThrottlePad" class="v17-manual-throttle-pad" role="application" aria-label="Manual throttle. Drag up or down; release for neutral. AI controls steering." tabindex="0" hidden aria-disabled="true">
-        <span aria-hidden="true">↑</span><div class="v17-throttle-track"><div id="v17ManualThrottleKnob"></div></div><span aria-hidden="true">↓</span>
+      <div id="v17ManualThrottlePad" class="v17-manual-throttle-pad" role="application" aria-label="Manual throttle. Forward only; drag upward or hold Up arrow; release for neutral. AI controls steering." tabindex="0" hidden aria-disabled="true">
+        <span aria-hidden="true">↑</span><div class="v17-throttle-track"><div id="v17ManualThrottleKnob"></div></div><span aria-hidden="true">0</span>
         <output id="v17ManualThrottleValue" aria-label="Requested throttle fraction of configured limit">0%</output>
       </div>
       {% endif %}
