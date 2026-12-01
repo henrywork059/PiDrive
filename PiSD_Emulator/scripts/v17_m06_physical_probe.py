@@ -16,7 +16,17 @@ def capture_v17_physical(browser,runtime,origin,output,revision):
         assert s["hardware_enabled"] is False
         assert all(abs(s["engine"]["motor"][k])<.001 for k in ("left_intended","right_intended"))
     def select_overlay():
-        page.get_by_role("button",name="Overlays",exact=True).click()
+        category=page.get_by_role("button",name="Overlays",exact=True)
+        category.click()
+        # The approved hover-expanded rail floats over content. Dismiss
+        # it via the real keyboard interaction before using the workspace.
+        category.press("Escape")
+        expect(page.locator("#v17SidebarToggle")).to_have_attribute("aria-expanded","false")
+        expect(page.locator("#v17SidebarToggle")).to_be_focused()
+        page.wait_for_function("""()=>{
+            const rail=document.getElementById("v17SettingsSidebar");
+            return rail.dataset.expanded==="false"&&Math.abs(rail.getBoundingClientRect().width-56)<=1;
+        }""",timeout=10000)
     def shot(name):
         p=output/(name+".png");page.screenshot(path=str(p))
         report["checks"].append({"file":p.name,"sha256":hashlib.sha256(p.read_bytes()).hexdigest()})
