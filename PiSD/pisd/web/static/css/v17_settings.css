@@ -401,3 +401,23 @@ body.v17-settings-page #v17SaveHome {position:sticky;top:calc(var(--v17-settings
 body.v17-settings-page #v17CalFocus:empty {display:none}
 body.v17-settings-page #v17PhysicalDiagram [data-role="ground_hit"] {fill:#ffbd57;stroke:#17191d;stroke-width:1}
 body.v17-settings-page #v17PhysicalDiagram [data-role="ground_ray"] {stroke:#ffbd57;stroke-dasharray:3 3}
+
+/* Narrow single-column calibration: keep the camera panel in the same
+   scrolling containing block as the controls. The desktop two-column
+   layout is unchanged. The measured budget prevents stacked sticky
+   regions from covering controls when the viewport is too short. */
+@media(max-width:1000px) {
+  body.v17-settings-page #v17Calibration .v17-calibration-preview {display:contents}
+  body.v17-settings-page #v17Calibration[data-preview-sticky="true"] .v17-preview-panel {
+    position:sticky;top:calc(var(--v17-settings-header-height,58px) + 8px);z-index:12;
+  }
+  body.v17-settings-page #v17Calibration[data-preview-sticky="true"] .v17-calibration-side[data-bounded="true"] {
+    top:calc(var(--v17-settings-header-height,58px) + var(--v17-preview-panel-height,0px) + 16px);
+  }
+  body.v17-settings-page #v17Calibration[data-preview-sticky="true"] :is(.v17-simulation-panel,.v17-calibration-side,.v17-calibration-controls) {
+    scroll-margin-top:calc(var(--v17-settings-header-height,58px) + var(--v17-preview-panel-height,0px) + 16px);
+  }
+  body.v17-settings-page #v17Calibration[data-preview-sticky="true"] .v17-calibration-side:not([data-bounded="true"]) .v17-parameter-row :is(input,button) {
+    scroll-margin-top:calc(var(--v17-settings-header-height,58px) + var(--v17-preview-panel-height,0px) + 24px);
+  }
+}

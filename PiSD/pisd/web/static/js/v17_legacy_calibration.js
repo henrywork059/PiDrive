@@ -15,13 +15,21 @@
   const steer=$("v17CalSteering"), throttle=$("v17CalThrottle");
   const cameraStatus=$("v17CalCameraStatus");
   const side=root.querySelector(".v17-calibration-side"),diagramPanel=root.querySelector(".v17-calibration-diagram"),savePanel=$("v17OverlaySaveHome");
+  const previewPanel=root.querySelector(".v17-preview-panel");
   let layoutFrame=0;
   function measureWorkspace(){
     layoutFrame=0;
     if(!current.active||!side.getClientRects().length)return;
     const viewport=window.visualViewport?.height||window.innerHeight;
     const headerHeight=header?.getBoundingClientRect().height||0;
-    const available=Math.floor(viewport-headerHeight-20);
+    const narrow=window.matchMedia("(max-width:1000px)").matches;
+    const previewHeight=Math.ceil(previewPanel.getBoundingClientRect().height);
+    // A narrow workspace shares one viewport between preview and controls.
+    // Keep the preview sticky only when a useful control region can fit.
+    const previewSticky=narrow&&viewport-headerHeight-previewHeight-28>=136;
+    root.dataset.previewSticky=String(previewSticky);
+    root.style.setProperty("--v17-preview-panel-height",previewHeight+"px");
+    const available=Math.floor(viewport-headerHeight-20-(previewSticky?previewHeight+8:0));
     const fixed=diagramPanel.getBoundingClientRect().height+savePanel.getBoundingClientRect().height+12;
     // Keep a usable controls region; if insufficient, let the page scroll.
     side.dataset.bounded=String(available>=fixed+136);
@@ -30,7 +38,7 @@
   function queueWorkspace(){if(!layoutFrame)layoutFrame=requestAnimationFrame(measureWorkspace);}
   if(typeof ResizeObserver==="function"){
     const observer=new ResizeObserver(queueWorkspace);
-    for(const el of [header,diagramPanel,savePanel])if(el)observer.observe(el);
+    for(const el of [header,previewPanel,diagramPanel,savePanel])if(el)observer.observe(el);
   }
   window.addEventListener("resize",queueWorkspace);
   window.visualViewport?.addEventListener("resize",queueWorkspace);
