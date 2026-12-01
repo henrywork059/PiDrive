@@ -34,8 +34,20 @@ def capture_v17_settings(browser,runtime,origin,output,revision):
           const section=document.querySelector('[data-settings-category="Driving"]');
           const grids=[...section.querySelectorAll('.v17-setting-rows')].filter(el=>el.getClientRects().length);
           return {
-            grids:grids.map(grid=>({columns:getComputedStyle(grid).gridTemplateColumns.trim().split(/\\s+/).length,
-              columnWidths:getComputedStyle(grid).gridTemplateColumns.trim().split(/\\s+/).map(value=>parseFloat(value))})),
+            grids:grids.map(grid=>{
+              // auto-fit can report zero-sized empty tracks. Preserve the
+              // raw computed tracks and inspect actual occupied rows.
+              const tracks=getComputedStyle(grid).gridTemplateColumns.trim().split(/\\s+/).map(value=>parseFloat(value));
+              const g=grid.getBoundingClientRect();
+              const rows=[...grid.children].filter(el=>el.getClientRects().length).map(el=>{
+                const r=el.getBoundingClientRect();
+                return {width:r.width,height:r.height,x:r.x,y:r.y,
+                  contained:r.left>=g.left-1&&r.right<=g.right+1&&r.top>=g.top-1&&r.bottom<=g.bottom+1};
+              });
+              const columns=tracks.filter(width=>width>0);
+              return {columns:columns.length,columnWidths:columns,rawTracks:tracks,
+                emptyTracks:tracks.length-columns.length,rows};
+            }),
             obsoleteModeControls:section.querySelectorAll('[data-field="ai_mode.output_mode"]').length,
             categoryTargets:[...document.querySelectorAll('.v17-settings-categories button')].map(b=>({
               name:b.textContent.trim(),width:b.getBoundingClientRect().width,height:b.getBoundingClientRect().height
@@ -44,7 +56,15 @@ def capture_v17_settings(browser,runtime,origin,output,revision):
           };
         }""")
         assert layout["grids"] and layout["obsoleteModeControls"]==0,layout
-        assert all(1<=grid["columns"]<=4 and all(width>=250 for width in grid["columnWidths"]) for grid in layout["grids"]),layout
+        for grid in layout["grids"]:
+            assert 1<=grid["columns"]<=4 and all(width>=250 for width in grid["columnWidths"]),grid
+            assert grid["rows"] and all(row["width"]>=250 and row["height"]>0 and row["contained"] for row in grid["rows"]),grid
+            # A collapsed track must not contain an actual row. Verify
+            # measured occupied x positions against the nonzero track count.
+            positions=[]
+            for row in grid["rows"]:
+                if not any(abs(row["x"]-x)<=1 for x in positions):positions.append(row["x"])
+            assert len(positions)==grid["columns"],grid
         assert all(t["height"]>=44 and t["width"]>=44 for t in layout["categoryTargets"]),layout
         assert not layout["clippedLabels"],layout
         report["checks"].append({"case":"desktop_settings_geometry","viewport":[1440,900],**layout})

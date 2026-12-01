@@ -279,3 +279,7 @@ Base ef9f06e, main 1925cf43. Four exact core workflows PASS; M01 matched compari
 ### 2026-12-01 — Snapshot transient feedback and Classic calibration reconciliation
 
 Base 70100d5; main 1925cf43. Four exact core CI workflows PASS, frame failed at M03 temporary Snapshot saved accessible label. Verify success and restoration explicitly. M05 replaced retired dual-preview fixture with 41 original input cases rendered by retained Classic controllers using read-only simulated observations, plus actual seven-field save/readback, draft/restore, camera, recording and steering-mode journeys. Evidence type explicitly separates simulated geometry from real persistence and physical safety. Source-only; exact successor qualification pending. D01–D10 unchanged; no version, merge or stable release change.
+
+### 2026-12-01 — M04 occupied-column geometry
+
+Base 347b113, main 1925cf43. Four exact core workflows PASS; actual AI artifact 15437705182 and frame artifact 15437362724 independently inspected (76 AI labels/images, 20 authority cases, M03 13 checks/28 frames, no reported page errors). Frame reached M04 and failed on unused auto-fit 0px tracks; keep 250px occupied-column gate, raw tracks and actual row geometry/containment. Source-only correction. Release workflow skipped by branch restriction, not passed. M04–M06 and final software/visual/physical/release qualification remain open. No merge/promotion.
