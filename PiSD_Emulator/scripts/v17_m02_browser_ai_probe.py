@@ -607,6 +607,46 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
         quiet()
         shot("explicit-restart-stop")
         record("fresh_restart",neutral_after_stop=True)
+        # RS07: use real trusted browser input and an actual virtual output,
+        # not just a synthetic pointer event or a neutral pre-resize check.
+        original_viewport=page.viewport_size
+        arm_fresh()
+        expect(pad).to_be_visible(timeout=10000)
+        box=pad.bounding_box()
+        assert box and box["width"]>=88 and box["height"]>=88,box
+        page.mouse.move(box["x"]+box["width"]*.5,box["y"]+box["height"]*.22)
+        motion_after=[]
+        def watch_after_resize(request):
+            if request.method=="POST" and request.url.endswith("/api/control/manual"):
+                motion_after.append(request.post_data_json)
+        try:
+            with page.expect_response(lambda r:r.request.method=="POST" and r.url.endswith("/api/control/manual"),timeout=10000) as initial_motion:
+                page.mouse.down()
+            assert initial_motion.value.ok,initial_motion.value.status
+            wait(lambda:not zero(runtime))
+            # Require the actual cancellation STOP, not merely waiting for
+            # the independent manual watchdog to expire.
+            with page.expect_response(lambda r:r.request.method=="POST" and r.url.endswith("/api/control/stop"),timeout=10000) as resize_stop:
+                page.set_viewport_size({"width":1024,"height":768})
+            neutral_ack(resize_stop.value)
+            wait(lambda:zero(runtime))
+            resized=pad.bounding_box()
+            assert resized and any(abs(box[k]-resized[k])>1 for k in ("x","y","width","height")),(box,resized)
+            page.on("request",watch_after_resize)
+            try:
+                page.mouse.move(resized["x"]+resized["width"]*.5,resized["y"]+resized["height"]*.22,steps=5)
+                page.mouse.up()
+                quiet()
+                assert not any(abs(float(x.get("steering",0)))>1e-6 or abs(float(x.get("throttle",0)))>1e-6 for x in motion_after),motion_after
+                idle()
+                shot("rs07-manual-gesture-resized-neutral")
+                record("rs07_manual_gesture_resize",before=box,after=resized,stop_status=resize_stop.value.status,neutral=True,nonzero_replay=False)
+            finally:
+                page.remove_listener("request",watch_after_resize)
+        finally:
+            page.mouse.up()
+            page.request.post(origin+"/api/control/stop",data={})
+            page.set_viewport_size(original_viewport)
     except Exception as exc:
         report["errors"].append(str(exc))
         raise
