@@ -666,7 +666,37 @@ Manual and AI-assist commands expire after 0.85 seconds without a new command or
 
 ## LAN operator access (0.11.25)
 
-Local-only mode remains the default (`python3 PiSD.py`); no token is required on loopback. For LAN use generate a random token (`python3 -c 'import secrets; print(secrets.token_hex(32))'`) and configure `PISD_ACCESS_TOKEN` in the process environment before launching. Never commit the token or put it into runtime JSON, URLs, command-line arguments or shared logs. For example, in Bash, enter the generated value without echoing: `read -rs PISD_ACCESS_TOKEN; export PISD_ACCESS_TOKEN; echo`, then run `python3 PiSD.py --host 0.0.0.0 --port 5050 --hardware`. Restart the service after setting its environment. For an existing systemd service, add a root-readable environment file outside the repository via an EnvironmentFile override; keep its permissions at 0600. Without the token the existing 0.0.0.0 launch will deliberately fail before constructing services. Browser: open the Pi address and sign in once; the session uses a distinct HttpOnly SameSite=Strict cookie and is invalidated on server restart. API clients on LAN must send `Authorization: Bearer <token>`; browser mutations need same-origin metadata (Origin or Sec-Fetch-Site), including STOP and page-hide beacons. Older browsers without this metadata must be upgraded or use an authorized API client. Loopback scripts may continue JSON/empty-body requests without browser metadata. Local multipart/form clients without browser headers should use a token and bearer authentication or send a matching Origin. Front Page sign-out invokes STOP first and retains the session if STOP fails. The token protects the whole server, including camera streams, settings, recordings and model files. Plain HTTP does not encrypt credentials or traffic: use a trusted isolated LAN, SSH tunnel, or a properly configured HTTPS reverse proxy (set PISD_SESSION_SECURE=1 only for HTTPS; preserve the actual origin and do not expose the backend). Do not expose PiSD to the public internet. Re-authenticate after server restart. This is shared operator access, not multi-user permissions or a physical safety relay.
+Local-only mode remains the default (`python3 PiSD.py`); no token is required on loopback. For LAN use generate a random token (`python3 -c 'import secrets; print(secrets.token_hex(32))'`) and configure `PISD_ACCESS_TOKEN` in the process environment before launching. Never commit the token or put it into runtime JSON, URLs, command-line arguments or shared logs. For example, in Bash, enter the generated value without echoing: `read -rs PISD_ACCESS_TOKEN; export PISD_ACCESS_TOKEN; echo`, then run `python3 PiSD.py --host 0.0.0.0 --port 5050 --hardware`. Restart the service after setting its environment. For an existing systemd service, add a root-readable environment file outside the repository via an EnvironmentFile override; keep its permissions at 0600. Without the token the existing 0.0.0.0 launch will deliberately fail before constructing services. Browser: open the Pi address and sign in once; successful login opens the unified cockpit at `/drive`. You can also visit `http://<pi-ip>:5050/drive` directly. The PiSD logo returns to the front page (`/`). The cockpit may start the camera preview, but login is not motor authorization. The session uses a distinct HttpOnly SameSite=Strict cookie and is invalidated on server restart. API clients on LAN must send `Authorization: Bearer <token>`; browser mutations need same-origin metadata (Origin or Sec-Fetch-Site), including STOP and page-hide beacons. Older browsers without this metadata must be upgraded or use an authorized API client. Loopback scripts may continue JSON/empty-body requests without browser metadata. Local multipart/form clients without browser headers should use a token and bearer authentication or send a matching Origin. Front Page sign-out invokes STOP first and retains the session if STOP fails. The token protects the whole server, including camera streams, settings, recordings and model files. Plain HTTP does not encrypt credentials or traffic: use a trusted isolated LAN, SSH tunnel, or a properly configured HTTPS reverse proxy (set PISD_SESSION_SECURE=1 only for HTTPS; preserve the actual origin and do not expose the backend). Do not expose PiSD to the public internet. Re-authenticate after server restart. This is shared operator access, not multi-user permissions or a physical safety relay.
+
+### Optional four-digit browser PIN (development candidate)
+
+For a **trusted isolated LAN only**, set a private, user-chosen PIN instead of
+typing a long operator token into the browser. Four digits have only 10,000
+possible values; do not use this mode on a shared/untrusted network or expose
+it to the internet. Plain HTTP does not encrypt credentials or cookies.
+No default PIN is supplied. Keep motor power disconnected for initial checks.
+
+From the existing PiSD hardware environment:
+
+```bash
+read -r -s -p 'Choose four-digit PIN: ' PISD_OPERATOR_PIN; echo
+export PISD_OPERATOR_PIN
+unset PISD_ACCESS_TOKEN
+python PiSD.py --host 0.0.0.0 --port 5050 --hardware
+```
+
+Enter the four digits on the browser login page, including any leading zero.
+Five failed submissions across all clients impose a 30-minute process-wide
+lockout (HTTP 429); a correct PIN cannot bypass it. The in-memory budget resets
+on process restart and a client can deliberately lock out new logins; existing
+sessions and long-token API clients are not affected. Use one PiSD process,
+not multiple workers. If both variables are set, the PIN is for browser login
+and the existing long token remains the bearer API credential. A PIN is never
+accepted as a bearer credential. Unset PISD_OPERATOR_PIN to return to the
+existing token mode. Same-origin checks, signed session, explicit drive
+authorization, STOP and watchdog behavior remain unchanged. Do not commit PINs
+or place them in runtime JSON, URLs or shell arguments. A stronger long token
+is still the recommended credential outside an isolated network.
 
 ### Runtime configuration recovery (0.11.26)
 
