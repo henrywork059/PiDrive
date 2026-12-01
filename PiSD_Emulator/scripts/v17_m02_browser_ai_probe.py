@@ -670,6 +670,7 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
             x=box["x"]+box["width"]*.5
             y=box["y"]+box["height"]*.22
             cdp=None
+            touch_active=False
             replay=[]
             def throttle_request(request):
                 if request.method=="POST" and request.url.endswith("/api/ai/manual-throttle"):
@@ -686,6 +687,7 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
                 with page.expect_response(lambda r:response_value(r,True),timeout=10000) as held:
                     if cdp:
                         cdp.send("Input.dispatchTouchEvent",{"type":"touchStart","touchPoints":[{"x":x,"y":y,"id":1}]})
+                        touch_active=True
                     else:
                         page.mouse.down()
                 assert held.value.ok and held.value.json()["ok"],held.value.status
@@ -706,6 +708,7 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
                     if cdp:
                         cdp.send("Input.dispatchTouchEvent",{"type":"touchMove","touchPoints":[{"x":x2,"y":y2,"id":1}]})
                         cdp.send("Input.dispatchTouchEvent",{"type":"touchEnd","touchPoints":[]})
+                        touch_active=False
                     else:
                         page.mouse.move(x2,y2,steps=5)
                         page.mouse.up()
@@ -718,17 +721,26 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
                 finally:
                     page.remove_listener("request",throttle_request)
             finally:
-                # Always release and STOP, even if the test fails.
-                if cdp:
+                # Only cancel a still-open Chromium touch sequence. An
+                # acknowledged touchEnd already closed it. Cleanup failures
+                # must never bypass the explicit virtual STOP or restoration.
+                try:
+                    if cdp:
+                        try:
+                            if touch_active:
+                                cdp.send("Input.dispatchTouchEvent",{"type":"touchCancel","touchPoints":[]})
+                        finally:
+                            try:
+                                cdp.send("Emulation.setTouchEmulationEnabled",{"enabled":False})
+                            finally:
+                                cdp.detach()
+                    else:
+                        page.mouse.up()
+                finally:
                     try:
-                        cdp.send("Input.dispatchTouchEvent",{"type":"touchCancel","touchPoints":[]})
+                        stop_all()
                     finally:
-                        cdp.send("Emulation.setTouchEmulationEnabled",{"enabled":False})
-                        cdp.detach()
-                else:
-                    page.mouse.up()
-                stop_all()
-                page.set_viewport_size(original_viewport)
+                        page.set_viewport_size(original_viewport)
         # Restore the prior mode used by the existing downstream scenarios.
         drive()
         stop_all()
