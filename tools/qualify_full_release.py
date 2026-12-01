@@ -1,5 +1,6 @@
 """Build and verify exact-Git full source candidate archives, never publish."""
 import argparse
+from patch_package import version
 import hashlib
 import json
 import re
@@ -89,12 +90,16 @@ def build(output, revision):
         raise ValueError("Exact checkout required")
     subprocess.run(["git", "merge-base", "--is-ancestor", BASE, revision], check=True)
     output.mkdir(parents=True, exist_ok=False)
-    index = {"revision": revision, "status": "provisional", "archives": []}
+    versions = {component: version(Path.cwd(), revision, component) for component in COMPONENTS}
+    if len(set(versions.values())) != 1 or next(iter(versions.values())) not in {(1, 0, 0), (1, 1, 0)}:
+        raise ValueError("Expected exact unified authorized release candidate")
+    release = ".".join(map(str, next(iter(versions.values()))))
+    index = {"revision": revision, "status": "provisional", "version": release, "archives": []}
     for component in COMPONENTS:
         included, excluded = inventory(revision, component)
-        name = component + "_1_0_0_candidate.zip"
+        name = component + "_" + release.replace(".", "_") + "_candidate.zip"
         archive = output / name
-        manifest = {"revision": revision, "component": component, "version": "1.0.0",
+        manifest = {"revision": revision, "component": component, "version": release,
                     "files": {p: {"sha256": digest(d), "size": len(d), "mode": m, "git_blob": o}
                               for p, (d,m,o) in included.items()}, "excluded": excluded}
         with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as z:

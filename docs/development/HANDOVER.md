@@ -298,3 +298,8 @@ Base 37d147d28ba0a5fd473da160fb13866fba1e41a0; user log confirms physical camera
 ### 2026-12-01 — Owner-authorized main integration and release qualification
 
 #144 merged at 96ad17f2b37d6e1bce2baca865e67bb7b4efe572 (exact candidate 91e506ac, identical tree 3e4294435480d7ccf10b75d0133b128d48c572bc), #143 included and reported merged. Five scoped CI workflows passed; independently audited actual frame and AI archives, nested ZIP CRC and decoded JPEGs, 13 capture/20 authority cases and six sampled screenshots. Main CI pending at inspection. Reconcile #142 b375208834198ec7ca3c6531bd9458c6cb5a8f8e onto current main, preserving qualification history and component source. Add explicit qualification-document trigger to existing strict/workload workflows; no thresholds changed. Next approved stable 1.0.0 remains candidate; physical P0, full release and remaining visual/native gates not established. See RC06_RC08_QUALIFICATION.md. No stable tag, deployment or physical motor activation.
+
+
+### 2026-12-01 — 1.1.0 owner-selected target
+
+1.0.0 was not promoted. Owner explicitly selects unified 1.1.0 instead. Main 96ad17f2b37d6e1bce2baca865e67bb7b4efe572 postmerge four workflows PASS. Parent qualification 97407fc86523c366e51c7f21f9b29ebe58306234 five scoped workflows PASS; strict, workload and archive/frozen in progress at inspection. Preserve running qualification; separate stacked candidate for 1.1.0, no release waiver. Version markers, exact packaging migration declaration and candidate manifest only; keep earlier access minimum and allowed versions. Full exact successor qualification and supervised P0 still required. See RELEASE_1_1_0.md.
