@@ -308,5 +308,11 @@
   selectCategory(category);load();
   // The direct cockpit Files link opens the real library and fetches its
   // current inventory once. No polling, mutations or extra controller.
-  if(category==="Saved Data")window.PiSDRecordingDownloadPanels?.v17?.refresh?.();
+  if(category==="Saved Data"){
+    const refreshSaved=()=>window.PiSDRecordingDownloadPanels?.v17?.refresh?.();
+    // The existing library initializes on DOMContentLoaded when scripts are
+    // parsed synchronously. Register after its initializer, not before it.
+    if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",refreshSaved,{once:true});
+    else refreshSaved();
+  }
 })();
