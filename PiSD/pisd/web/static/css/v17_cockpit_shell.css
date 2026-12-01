@@ -1318,3 +1318,17 @@ body.v17-cockpit-page[data-v17-unified="true"][data-pisd-v17="ai"] .v17-topbar #
 
 /* Explicit physical preview only: never hide the unvalidated estimate warning. */
 body.v17-cockpit-page .v17-physical-experiment-warning {display:block; color:var(--v17-shell-amber,#ffbd57); overflow-wrap:anywhere; font-weight:600; line-height:1.25;}
+
+/* Owner follow-up: expose actual saved-file acknowledgements and a direct
+   library link in the unified cockpit. Legacy success treatment unchanged. */
+body.v17-cockpit-page[data-v17-unified="true"] #v17UnifiedCaptureDock .v17-capture-status[data-state="ok"]{
+  position:static!important;width:auto!important;height:auto!important;min-width:0!important;
+  min-height:0!important;padding:2px 3px!important;margin:0!important;border:0!important;
+  clip-path:none!important;white-space:normal!important;overflow:auto!important;overflow-wrap:anywhere;
+  color:var(--v17-shell-text,#edf1f7);font-size:.72rem;line-height:1.25;
+}
+body.v17-cockpit-page .v17-physical-intent:not([hidden]){display:block;font-size:.72rem;overflow-wrap:anywhere;color:var(--v17-shell-amber,#ffbd57)}
+body.v17-cockpit-page .v17-physical-intent[hidden]{display:none!important}
+
+body.v17-cockpit-page[data-v17-unified="true"] .v17-topbar .mdrv-actions .v17-saved-files-link{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:48px;padding-inline:12px;border:1px solid var(--v17-control-line,#686f79);border-radius:12px;color:var(--v17-shell-text,#edf1f7);text-decoration:none;white-space:nowrap;transform:none!important;font-size:.9rem}
+@media(max-width:520px){body.v17-cockpit-page[data-v17-unified="true"] .v17-topbar .mdrv-actions .v17-saved-files-link{min-height:44px;padding-inline:8px;font-size:.78rem}}

@@ -41,6 +41,38 @@ class AuthorityTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"requires explicit hardware mode"):
             create_app(hardware_enabled=False,experimental_physical_overlay="true",runtime_root=self.tmp.name)
 
+    def test_opted_in_hardware_cockpit_defaults_to_physical_v1_without_actuation(self):
+        # Actual app/templates with deliberately hardware-disabled services:
+        # test the route contract only, never construct real GPIO adapters.
+        from pisd.services.camera_service import CameraService
+        from pisd.services.motor_service import MotorService
+        def camera(*args, **kwargs):
+            kwargs["hardware_enabled"] = False
+            return CameraService(*args, **kwargs)
+        def motor(*args, **kwargs):
+            kwargs["hardware_enabled"] = False
+            return MotorService(*args, **kwargs)
+        with tempfile.TemporaryDirectory() as root:
+            with patch("pisd.app.CameraService", side_effect=camera), patch("pisd.app.MotorService", side_effect=motor):
+                app=create_app(hardware_enabled=True,experimental_physical_overlay=True,runtime_root=root)
+            try:
+                client=app.test_client()
+                for path in ("/drive", "/drive?mode=manual", "/drive?mode=ai", "/drive?mode=manual&overlay=physical_v1"):
+                    page=client.get(path)
+                    self.assertEqual(page.status_code,200)
+                    self.assertIn(b'data-v17-physical-hardware-preview="true"',page.data)
+                    self.assertIn(b'data-v17-physical-candidate="true"',page.data)
+                state=app.config["pisd_services"]["motor"].status()
+                self.assertFalse(state["hardware_enabled"])
+                self.assertFalse(state["manual_lease_active"])
+                self.assertEqual(state["last_left"],0)
+                self.assertEqual(state["last_right"],0)
+            finally:
+                services=app.config["pisd_services"]
+                services["ai_drive"].close()
+                services["camera"].stop()
+                services["motor"].close()
+
     def test_manual_throttle_unfenced_and_non_emulator_refused(self):
         self.assertEqual(self.client.post("/api/ai/manual-throttle", json={"throttle": .5}).status_code,403)
         token=self.claim()

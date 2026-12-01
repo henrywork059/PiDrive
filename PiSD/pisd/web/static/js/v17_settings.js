@@ -5,7 +5,7 @@
   const inputs=[...document.querySelectorAll("[data-field]")];
   const fields=Object.fromEntries(inputs.map(e=>[e.dataset.field,e]));
   const get=(obj,path)=>path.split(".").reduce((v,k)=>v?.[k],obj);
-  let confirmed=null, defaults=null, category="AI Model", busy=false, uncertain=false, lastResponse=null;
+  let confirmed=null, defaults=null, category=new URLSearchParams(location.search).get("category")==="saved"?"Saved Data":"AI Model", busy=false, uncertain=false, lastResponse=null;
   let allowStopNavigation=false, modelListKnown=false;
   const unknown="Unknown";
   const boolText=(v,yes,no)=>v===true?yes:v===false?no:unknown;
@@ -306,4 +306,7 @@
   window.addEventListener("beforeunload",e=>{if(!allowStopNavigation&&(busy||Object.keys(changes()).length)){e.preventDefault();e.returnValue="";}});
   window.addEventListener("pageshow",()=>{allowStopNavigation=false;});
   selectCategory(category);load();
+  // The direct cockpit Files link opens the real library and fetches its
+  // current inventory once. No polling, mutations or extra controller.
+  if(category==="Saved Data")window.PiSDRecordingDownloadPanels?.v17?.refresh?.();
 })();

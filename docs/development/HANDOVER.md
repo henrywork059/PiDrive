@@ -288,3 +288,8 @@ Base 347b113, main 1925cf43. Four exact core workflows PASS; actual AI artifact 
 ### 2026-12-01 — Physical Pi parity request
 
 Base e11aec348f11d082a522449d9ef38ec7348ae149. Owner requests both Physical V1 driving guide and AI steering with manual throttle on physical Pi. Bounded experimental visual preview candidate only (process opt-in + explicit URL, actual adapter/confirmed state guard, persistent experimental warning); ordinary physical/Classic defaults unchanged. 156270 isolated actual-source JS assertions PASS; Python/browser/full candidate CI and M06 physical evidence NOT RUN at preparation. Manual throttle physical activation BLOCKED by unresolved D01/D02 and supervised P0; existing motor/authority guards preserved. PR #142/#143 remain independent and overlap must be reconciled. See [candidate note](../../PiSD/PATCH_NOTES/PHYSICAL_PI_FEATURE_PARITY_CANDIDATE.md). No merge, version, stable, hardware test or deployment.
+
+
+### 2026-12-01 — Owner physical Pi feedback
+
+Base 37d147d28ba0a5fd473da160fb13866fba1e41a0; user log confirms physical camera, login and capture endpoints HTTP success, repeated claim/STOP/release 409; persisted Pi files not independently inspected. Experimental process flag now defaults unified cockpit to Physical V1; replace focus-stealing modal with explicitly labelled trusted input authorization (fresh subsequent joystick action, all backend gates unchanged); expose visible capture result and direct guarded Files link to existing Saved Data readback/download. JS syntax PASS; new route/browser tests authored, not run. Physical M06/actuator gates remain open; no physical throttle activation, merge or promotion. See component note.

@@ -345,10 +345,11 @@ def create_app(
         mode = request.args.get("mode", "manual")
         if mode not in ("manual", "ai"):
             return "Unknown driving mode.", 400
-        # A hardware preview is a separate opt-in visual experiment. Ordinary
-        # physical routes remain legacy until M06 qualification and cutover.
-        physical_candidate = request.args.get("overlay") == "physical_v1"
-        hardware_preview = physical_candidate and experimental_physical_overlay and hardware_enabled
+        # Explicit process opt-in selects Physical V1 throughout this
+        # experimental cockpit session, including login and Settings return.
+        # Unflagged hardware and Classic defaults remain unchanged.
+        hardware_preview = experimental_physical_overlay and hardware_enabled
+        physical_candidate = request.args.get("overlay") == "physical_v1" or hardware_preview
         if physical_candidate and not hardware_preview and (hardware_enabled or emulator is None):
             return "Physical overlay candidate is available only in the isolated emulator or explicitly enabled experimental hardware preview.", 403
         return render_template(

@@ -95,7 +95,7 @@
     const help=document.createElement("span");
     help.id="v17JoystickHelp";
     help.className="v17-visually-hidden";
-    help.textContent="Arrow Up and Down adjust throttle. Hold Left or Right to steer; release to return to centre. Space sends STOP. Touch or drag the joystick; release to stop. First deliberate input requests driving authority; after acknowledgement, release and use fresh input. Physical output requires a safety confirmation. No motion on entry.";
+    help.textContent="Arrow Up and Down adjust throttle. Hold Left or Right to steer; release to return to centre. Space sends STOP. Touch or drag the joystick; release to stop. First deliberate input requests driving authority; after acknowledgement, release and use fresh input. On hardware, the first deliberate input explicitly enables motors; release and use fresh input. No motion on entry.";
     byId("v17JoystickDock").append(help);
   }
 
@@ -559,6 +559,14 @@
   settingsLink.href = "/settings?layout=v17&return=" + mode;
   settingsLink.textContent = "Settings";
   header.querySelector(".mdrv-actions").prepend(settingsLink);
+  if(unified){
+    const filesLink=document.createElement("a");
+    filesLink.className="pisd-front-link v17-saved-files-link";
+    filesLink.href="/settings?layout=v17&return="+mode+"&category=saved";
+    filesLink.textContent="Files";
+    filesLink.setAttribute("aria-label","Saved recordings and snapshots");
+    header.querySelector(".mdrv-actions").prepend(filesLink);
+  }
   const arm = byId(manual ? "mdrvArm" : "aiEnableMotor");
   const feedback = document.createElement("span");
   feedback.setAttribute("role", "status");
@@ -622,8 +630,14 @@
     showAuthorityWarning(guardedNavigationMessage);
     return true;
   }
-  // Automatic neutral readiness is separate from physical authorization.
-  // The server independently verifies the isolated emulator-only claim.
+  // Physical claims require a fresh trusted, explicitly labelled operator
+  // action. A native confirm dialog steals focus and triggers our STOP
+  // handlers; use the deliberate action itself, never automatic consent.
+  const physicalIntent=document.createElement("span");
+  physicalIntent.className="v17-physical-intent";
+  physicalIntent.textContent="Motors disabled · touch joystick to enable, then release and use fresh input. AI mode buttons explicitly activate driving.";
+  physicalIntent.hidden=true;
+  readiness.append(physicalIntent);
   let claimPending = false;
   function canRequest(status, offline = false) {
     const ai = status?.ai_mode || status?.ai || {};
@@ -635,6 +649,10 @@
       status?.safety?.latched === false && ai.camera_frame_fault_latched !== true &&
       ai.drive_output_enabled !== true &&
       typeof motor?.hardware_enabled === "boolean" &&
+      (status?.hardware_requested!==true || (status.runtime_mode==="hardware" &&
+        motor.adapter==="rpigpio" && motor.hardware_enabled===true && motor.hardware_requested===true &&
+        motor.adapter_output_confirmed===true && motor.neutral_unconfirmed===false &&
+        motor.actuator_fault_latched===false && motor.actuator_lifecycle_fault===false)) &&
       status?.camera?.running === true && Number(status.camera.frame_seq) > 0 &&
       frame.dataset.previewMode === "live");
   }
@@ -647,9 +665,11 @@
       if (arm.checked) return true;
       claimPending = true;
       try {
-        if (status.motor.hardware_enabled === true &&
-            !window.confirm("Confirm the wheels are lifted or the driving area is safe before enabling physical motor output.")) return false;
         if (document.hidden) return false;
+        // request() admits only trusted user input, and observe() invokes
+        // this function only for independently verified virtual readiness.
+        if(!virtualReady && status?.hardware_requested===true &&
+           !(status.runtime_mode==="hardware"&&status.motor?.adapter==="rpigpio"&&status.motor.hardware_enabled===true))return false;
         arm.checked = false;
         arm.disabled = true;
         window.dispatchEvent(new Event("pisd:v17-reset-input"));
@@ -671,6 +691,17 @@
     canRequest,
     hasVirtualAuthority: transition.hasVirtualAuthority,
     observe(status, offline = false) {
+      const physical=status?.runtime_mode==="hardware"&&status.hardware_requested===true;
+      const available=physical&&canRequest(status,offline)&&!arm?.checked;
+      physicalIntent.hidden=!available;
+      if(physical){
+        pad?.setAttribute("aria-label",available?"Enable physical motors with first deliberate input; release then use fresh joystick input":"Driving joystick. Release to stop. Space sends STOP.");
+        for(const button of document.querySelectorAll("#v17DrivingModeDock [data-drive-mode]")){
+          if(!button.dataset.physicalIntentLabel)button.dataset.physicalIntentLabel=button.getAttribute("aria-label")||"AI drive";
+          const label=button.dataset.physicalIntentLabel;
+          button.setAttribute("aria-label",button.getAttribute("aria-pressed")==="true"?"Deactivate "+label:"Enable motors and activate "+label);
+        }
+      }
       if (!startupAvailable) return;
       const ai = status?.ai_mode || status?.ai || {};
       if (offline || status?.safety?.latched === true || ai.camera_frame_fault_latched === true) {
