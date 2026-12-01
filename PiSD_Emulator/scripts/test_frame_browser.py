@@ -29,6 +29,7 @@ from v17_m04_settings_probe import capture_v17_settings
 from v17_m05_calibration_probe import capture_v17_calibration
 from v17_m06_physical_probe import capture_v17_physical
 from v17_dc5_evidence_index import write_evidence_index
+from v17_rs09_exceptional_probe import capture_rs09_exceptional
 
 
 def free_port():
@@ -407,6 +408,8 @@ class FrameTest(unittest.TestCase):
                                                 os.environ.get("PISD_EMULATOR_EVIDENCE_REVISION"))
                         capture_v17_physical(browser, runtime, pisd, evidence_dir,
                                              os.environ.get("PISD_EMULATOR_EVIDENCE_REVISION"))
+                        capture_rs09_exceptional(pw.chromium, browser, runtime, pisd, ROOT, evidence_dir,
+                                                 os.environ.get("PISD_EMULATOR_EVIDENCE_REVISION"))
                         write_evidence_index(
                             evidence_dir,
                             os.environ.get("PISD_EMULATOR_EVIDENCE_REVISION"),

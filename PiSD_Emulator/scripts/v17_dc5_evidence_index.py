@@ -25,6 +25,7 @@ REPORTS = (
     "v17-m04-settings.json",
     "v17-m05-calibration.json",
     "v17-m06-physical.json",
+    "v17-rs09-exceptional.json",
 )
 REPORTS_WITH_SOURCE_ASSERTION_INSTEAD_OF_FLAG = {"v17-m0-baseline.json"}
 
@@ -38,7 +39,7 @@ DECISION_EVIDENCE = {
         "review_focus": "Manual/AI navigation, Classic fallback, retained advanced destinations and return paths.",
     },
     "D03": {
-        "reports": ["v17-m02-authority.json", "v17-m01-comparison.json"],
+        "reports": ["v17-m02-authority.json", "v17-m01-comparison.json", "v17-rs09-exceptional.json"],
         "review_focus": "Joystick and STOP placement, neutral output, release/transition and responsive hit targets.",
     },
     "D04": {
@@ -69,7 +70,7 @@ DECISION_EVIDENCE = {
         "review_focus": "Visible STOP, acknowledged neutral transition, settings lock and failure/retry behavior.",
     },
     "D09": {
-        "reports": ["v17-m01-shell.json", "v17-m01-comparison.json", "v17-m04-settings.json"],
+        "reports": ["v17-m01-shell.json", "v17-m01-comparison.json", "v17-m04-settings.json", "v17-rs09-exceptional.json"],
         "review_focus": "Theme, contrast, focus, readable controls and responsive density in actual captures.",
     },
     "D10": {
