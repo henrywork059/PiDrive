@@ -308,7 +308,8 @@
   async function api(path, options = {}) {
     const fetchOptions = {
       method: options.method || 'GET',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json',
+        ...(unified && path === '/api/ai/start' && options.body?.mode === 'drive' ? {'X-PiSD-Unified-AI':'1'} : {}) },
       body: options.body ? JSON.stringify(options.body) : undefined,
       cache: 'no-store',
       keepalive: Boolean(options.keepalive),
@@ -2105,7 +2106,19 @@
     });
     els.aiSafetyRearm?.addEventListener('click', rearmCameraFault);
     els.aiStopAll?.addEventListener('click', async () => {
-      if(unified){++unifiedModeEpoch;++unifiedStopEpoch;await window.PiSDV17Transition.spaceStop();await refreshStatus();return;}
+      if(unified){
+        const wasDriving=!readinessOffline&&lastReadinessStatus?.ai_mode?.drive_output_enabled===true;
+        const stamp=++unifiedModeEpoch;++unifiedStopEpoch;
+        const confirmed=await window.PiSDV17Transition.spaceStop();
+        const fresh=await refreshStatus();
+        // STOP retains only the existing visual-only prediction, never a
+        // drive worker or lease. No delayed resume after a newer selection.
+        if(wasDriving&&confirmed&&stamp===unifiedModeEpoch&&!document.hidden&&
+           window.PiSDV17TransitionFactory.neutralAck(fresh)&&fresh.safety?.latched===false&&
+           !fresh.unified_ai_fault&&fresh.motor?.actuator_fault_latched!==true&&fresh.motor?.neutral_unconfirmed!==true)
+          window.PiSDV17ManualPrediction?.resumeAfterStop();
+        return;
+      }
       await stopAI();await api('/api/control/stop', { method: 'POST', body: {} }).catch(() => null);
     });
     els.aiRefreshStatus?.addEventListener('click', refreshStatus);
@@ -2258,6 +2271,16 @@
           const stillNeutral=()=>{check();if(transition.generation()!==generation)throw Error("Authority changed; fresh selection required");};
           let fresh=await refreshStatus(true);stillNeutral();
           if(!neutral(fresh))throw Error("Neutral readback unavailable");
+          // A deactivation enqueues finalisation only after STOP. Observe the
+          // same server result once; never wait for storage on the STOP path.
+          let finalisation=fresh.ai_recording_transition;
+          if(finalisation?.state==="pending"){
+            notify("Finalising recording…");
+            const result=await configRequest("/api/recording/status?await_ai_finalization=1");stillNeutral();
+            finalisation=result.ai_recording_transition;
+          }
+          if(finalisation?.state!=="idle")
+            throw Error(finalisation?.message||"Recording finalisation not confirmed; retry recording STOP before driving.");
           if(turnOff){notify("AI inactive","good");return;}
           if(fresh.ai?.model_ready!==true)throw Error("Load a ready AI model in AI settings before selecting a driving mode.");
           if(fresh.settings?.ai_mode?.output_mode!==requested||fresh.ai?.settings?.output_mode!==requested){
@@ -2269,6 +2292,13 @@
             if(JSON.stringify(result.settings)!==JSON.stringify(verified.settings)||verified.settings.ai_mode?.output_mode!==requested)throw Error("Mode save not confirmed");
           }
           fresh=await refreshStatus(true);stillNeutral();
+          // A cancelled visual-only request can still be computing on the Pi.
+          // Bounded UI drain, not a production safety deadline or motor retry.
+          for(let attempt=0;fresh?.ai?.visual_prediction_active===true&&attempt<10;attempt++){
+            await new Promise(resolve=>setTimeout(resolve,100));stillNeutral();
+            fresh=await configRequest("/api/ai/status");stillNeutral();
+          }
+          if(fresh?.ai?.visual_prediction_active===true)throw Error("Visual prediction is still completing; select the mode again when ready.");
           if(!neutral(fresh)||fresh.ai?.settings?.output_mode!==requested||fresh.settings?.ai_mode?.output_mode!==requested||
              fresh.ai.model_ready!==true||fresh.camera?.running!==true||!(Number(fresh.camera.frame_seq)>0)||
              fresh.safety?.latched!==false||fresh.ai.camera_frame_fault_latched===true||

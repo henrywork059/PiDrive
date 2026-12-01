@@ -54,6 +54,12 @@ assert.deepEqual([...f.durations.values()],[1500]); // existing timeout, not ext
 f.stop.handlers.click();
 assert.equal(f.predict.dataset.v17PredictionMotion,"idle");assert.equal(f.predict.attrs["aria-busy"],"false");
 assert.equal(f.win.PiSDV17ManualPrediction.isActive(),false);
+f=fixture();
+f.win.PiSDV17ManualPrediction.observe(state({model_ready:true,model_id:"candidate.onnx"}),false);
+f.win.PiSDV17ManualPrediction.resumeAfterStop();
+assert.equal(f.requests(),1);
+assert.equal(f.win.PiSDV17ManualPrediction.isActive(),true);
+f.stop.handlers.click();assert.equal(f.win.PiSDV17ManualPrediction.isActive(),false);
 f=fixture();f.win.PiSDV17ManualPrediction.observe(state(),true);f.click();
 assert.match(f.predict.title,/connection not confirmed/);assert.equal(f.requests(),0);
 f=fixture();f.doc.body.dataset.v17AIOutputOpen="true";f.win.PiSDV17ManualPrediction.observe(state(),false);assert.equal(f.predict.disabled,true);

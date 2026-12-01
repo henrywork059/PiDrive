@@ -14,6 +14,7 @@ from pisd.core.errors import ErrorReporter, PiSDErrorCodes, ok_payload, report_p
 from pisd.core.request_trace import install_mutation_trace
 from pisd.core.access_control import configured_access_token, configured_operator_pin, install_access_control
 from pisd.core.v17_authority import install_authority_fence
+from pisd.core.ai_recording_transition import AIRecordingTransition
 from pisd.core.preflight import build_preflight
 from pisd.core.recent_events import RecentEvents, ROUTES
 from pisd.core.panel_contracts import build_panel_testing_manifest, get_panel_contracts
@@ -129,6 +130,7 @@ def create_app(
                                  **({"qualify_ai_watchdog":True} if qualify_ai_watchdog else {}))
     source_metadata = {"kind": "synthetic_simulation", "generated_by": "PiSD_Emulator", "physical_camera": False} if emulator is not None else None
     recording_service = RecordingService(data_root, settings_provider=settings_manager.get, source_metadata=source_metadata)
+    recording_transition = AIRecordingTransition(recording_service)
     ai_drive_service = AIDriveService(data_root, runtime_settings.get("ai_mode") or {},
                                       **({"qualify_ai_watchdog":True} if qualify_ai_watchdog else {}))
 
@@ -146,7 +148,8 @@ def create_app(
     install_mutation_trace(app)
     install_access_control(app, access_token, operator_pin=operator_pin, emulator_frame_port=emulator_frame_port)
     authority_fence = install_authority_fence(app, motor_service, ai_drive_service,
-                                              qualify_actuator_recovery=qualify_actuator_recovery)
+                                              qualify_actuator_recovery=qualify_actuator_recovery,
+                                              recording_transition=recording_transition)
     recent_events = RecentEvents()
 
     @app.after_request
@@ -796,7 +799,9 @@ def create_app(
 
     @app.get("/api/recording/status")
     def api_recording_status():
-        return jsonify(ok_payload("Recording status loaded.", recording=recording_service.status()))
+        return jsonify(ok_payload("Recording status loaded.",
+                                  ai_recording_transition=recording_transition.status(wait=request.args.get("await_ai_finalization") == "1"),
+                                  recording=recording_service.status()))
 
     @app.post("/api/recording/capture")
     def api_recording_capture():
@@ -823,7 +828,7 @@ def create_app(
         if json_error is not None:
             return jsonify(report_payload(False, json_error)), 400
         try:
-            result = recording_service.start(
+            result = recording_transition.start(
                 camera_service,
                 motor_service,
                 label=data.get("label", "manual_drive"),
@@ -840,7 +845,7 @@ def create_app(
     @app.post("/api/recording/stop")
     def api_recording_stop():
         try:
-            result = recording_service.stop()
+            result = recording_transition.stop()
             return jsonify(result), 200 if result.get("ok") else 409
         except Exception as exc:
             report = APP_ERRORS.report(PiSDErrorCodes.API_SERVICE_EXCEPTION, f"Recording stop API failed: {exc}", exc=exc)
@@ -908,6 +913,8 @@ def create_app(
             camera=camera_service.status(),
             settings=settings_manager.get(),
             recording=recording_service.status(),
+            ai_recording_transition=recording_transition.status(),
+            unified_ai_fault=authority_fence.unified_fault,
             errors=all_errors(limit=8),
             source_of_truth="config/runtime_settings.json",
         ))
@@ -1053,6 +1060,12 @@ def create_app(
         if json_error is not None:
             return jsonify(report_payload(False, json_error)), 400
         try:
+            requested_drive = str(data.get("mode", "preview")).strip().lower() == "drive"
+            unified_drive = (requested_drive and g.pisd_start_ticket[2] is not None
+                             and request.headers.get("X-PiSD-Unified-AI") == "1")
+            if requested_drive and not recording_transition.ready():
+                return jsonify(ok=False, message=recording_transition.status()["message"] or "Finish the previous AI recording first.",
+                               ai=ai_drive_service.status()), 409
             # Unified fenced drive selection requires an explicitly loaded model.
             # Preserve the legacy unmarked start contract and visual preview.
             if (g.pisd_start_ticket[2] is not None
@@ -1076,8 +1089,10 @@ def create_app(
                 mode=data.get("mode", "preview"),
                 safety_ack=data.get("safety_ack", False),
                 enable_motor_output=data.get("enable_motor_output", False),
-                commit_guard=lambda: authority_fence.start_guard(g.pisd_start_ticket),
+                commit_guard=lambda: authority_fence.start_guard(g.pisd_start_ticket, unified=unified_drive,
+                                                                drive=requested_drive),
                 allow_manual_throttle=manual_throttle_allowed,
+                **({"unified_drive": True} if unified_drive else {}),
             )
             return jsonify(result), 200 if result.get("ok") else 409
         except Exception as exc:

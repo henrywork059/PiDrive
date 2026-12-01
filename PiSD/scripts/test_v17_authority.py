@@ -126,6 +126,60 @@ class AuthorityTests(unittest.TestCase):
         self.assertEqual(self.motor.last_left,0)
         self.assertEqual(self.motor.last_right,0)
 
+    def test_unified_recording_finalisation_blocks_new_drive_on_failure(self):
+        recorder=self.app.config["pisd_services"]["recording"]
+        transition=self.fence.recording_transition
+        token=self.claim()
+        # Set the same session marker established by a successful fenced
+        # unified start; real recording service + neutral/revocation route.
+        with self.fence.lock:
+            self.fence.unified_ai_used=True
+        started=self.client.post("/api/recording/start",json={"label":"ai_mode","fps":6})
+        self.assertEqual(started.status_code,200,started.get_json())
+        sid=started.get_json()["recording"]["active_session"]["session_id"]
+        original=recorder._finalise_manifest_locked
+        def fail_closed(*args, **kwargs):
+            if kwargs.get("open_session"):
+                return original(*args, **kwargs)
+            raise OSError("injected finalisation failure")
+        try:
+            with patch.object(recorder,"_finalise_manifest_locked",side_effect=fail_closed):
+                stop=self.client.post("/api/control/stop",json={})
+                self.assertEqual(stop.status_code,200,stop.get_json())
+                self.assertEqual(self.motor.last_left,0)
+                self.assertEqual(self.motor.last_right,0)
+                state=self.client.get("/api/recording/status?await_ai_finalization=1").get_json()
+                self.assertEqual(state["ai_recording_transition"]["state"],"failed",state)
+                self.assertEqual(state["recording"]["active_session"]["session_id"],sid)
+                denied=self.client.post("/api/ai/start",json={"mode":"drive","safety_ack":True,"enable_motor_output":True})
+                self.assertEqual(denied.status_code,409,denied.get_json())
+                self.assertIn("finalisation failed",denied.get_json()["message"])
+                self.assertFalse(self.ai.status()["drive_output_enabled"])
+            retry=self.client.post("/api/recording/stop",json={})
+            self.assertEqual(retry.status_code,200,retry.get_json())
+            self.assertTrue(transition.ready())
+            self.assertFalse(recorder.status()["active_session"])
+        finally:
+            if recorder.status()["active_session"]:
+                recorder.stop()
+            recorder.close()
+
+    def test_fixed_throttle_mutation_refused_before_save(self):
+        original=self.client.get("/api/settings").get_json()["settings"]
+        with self.ai._lock:
+            self.ai._drive_output_enabled=True
+        try:
+            for endpoint,payload in (("/api/settings",{"ai_mode":{"fixed_throttle":.91}}),
+                                     ("/api/settings/apply",{"ai_mode":{"fixed_throttle":.91}}),
+                                     ("/api/ai/config",{"fixed_throttle":.91}),
+                                     ("/api/settings/reset",{"confirm":True})):
+                response=self.client.post(endpoint,json=payload)
+                self.assertEqual(response.status_code,409,(endpoint,response.get_json()))
+            self.assertEqual(self.client.get("/api/settings").get_json()["settings"],original)
+        finally:
+            with self.ai._lock:
+                self.ai._drive_output_enabled=False
+
     def test_fence_sequence_stop_and_legacy(self):
         self.assertEqual(self.client.post("/api/v17/authority/claim",json={"safety_ack":"true","enable_motor_output":True}).status_code,403)
         token=self.claim()

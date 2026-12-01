@@ -53,6 +53,7 @@ class AIDriveService:
         self._inference_lock = threading.RLock()
         self._visual_prediction_active = False
         self._visual_prediction_epoch = 0
+        self._unified_start_sequence = 0
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
         self._settings: dict[str, Any] = {}
@@ -121,6 +122,9 @@ class AIDriveService:
             if (self._qualify_ai_watchdog and self._drive_output_enabled
                     and clamp_float(data.get("update_hz", self._settings.get("update_hz",20.0)),1.,60.,20.) != 20.):
                 raise ValueError("STOP before changing the D02 qualification profile.")
+            if (self._drive_output_enabled and "fixed_throttle" in data
+                    and clamp_float(data["fixed_throttle"], 0.0, 1.0, 0.16) != self._settings.get("fixed_throttle")):
+                raise ValueError("Deactivate AI driving before changing fixed throttle.")
             prior_mode = self._settings.get("output_mode")
             next_mode = data.get("output_mode", prior_mode)
             if self._drive_output_enabled and prior_mode != next_mode and "steering_manual_throttle" in (prior_mode, next_mode):
@@ -241,6 +245,8 @@ class AIDriveService:
                 "last_frame_seq": int(self._last_frame_seq),
                 # Public diagnostic epoch only, not an authority credential.
                 "manual_visual_epoch": self._visual_prediction_epoch,
+                "visual_prediction_active": self._visual_prediction_active,
+                "unified_start_sequence": self._unified_start_sequence,
                 "camera_frame_age_s": frame_age_s,
                 "camera_frame_timeout_s": frame_timeout_s,
                 "camera_frame_stale": bool(self._camera_frame_fault_latched or (frame_age_s is not None and frame_age_s > frame_timeout_s)),
@@ -643,7 +649,7 @@ class AIDriveService:
             "manual_active": bool(manual.get("active")),
         }
 
-    def start(self, camera_service: Any, motor_service: Any, *, mode: Any = "preview", safety_ack: Any = False, enable_motor_output: Any = False, commit_guard=None, allow_manual_throttle=False) -> dict[str, Any]:
+    def start(self, camera_service: Any, motor_service: Any, *, mode: Any = "preview", safety_ack: Any = False, enable_motor_output: Any = False, commit_guard=None, allow_manual_throttle=False, unified_drive=False) -> dict[str, Any]:
         with self._lock:
             if self._camera_frame_fault_latched:
                 report = self._record_error(PiSDErrorCodes.AI_UNARMED, "AI camera fault is latched; stop and explicitly rearm before starting.", severity="warning")
@@ -739,11 +745,14 @@ class AIDriveService:
                 self._thread = threading.Thread(
                     target=self._run_loop,
                     args=(camera_service, motor_service),
+                    **({"kwargs": {"unified_drive": True}} if unified_drive and requested_mode == "drive" else {}),
                     name="PiSDAIDriveThread",
                     daemon=True,
                 )
                 try:
                     self._thread.start()
+                    if unified_drive and requested_mode == "drive":
+                        self._unified_start_sequence += 1
                 except Exception:
                     if watchdog is not None:
                         watchdog.close()
@@ -1544,7 +1553,7 @@ class AIDriveService:
             return self._commands_from_prediction_output(output, output_names)
         raise RuntimeError(f"Unsupported AI inference backend: {backend}")
 
-    def _run_loop(self, camera_service: Any, motor_service: Any) -> None:
+    def _run_loop(self, camera_service: Any, motor_service: Any, *, unified_drive=False) -> None:
         last_tick = time.perf_counter()
         max_failures = 5
         drove_motors = False
@@ -1571,7 +1580,7 @@ class AIDriveService:
                     with self._lock:
                         self._loop_consecutive_failures += 1
                         failures = int(self._loop_consecutive_failures)
-                    if failures >= max_failures:
+                    if (unified_drive and drive_now) or failures >= max_failures:
                         break
                     time.sleep(max(0.08, interval - elapsed))
                     continue

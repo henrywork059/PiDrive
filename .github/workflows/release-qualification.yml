@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   full-source-archives:
-    if: github.head_ref == 'qualification/1.0.0-rc06-08' || github.head_ref == 'qualification/1.1.0-rc06-08' || github.head_ref == 'update/visual-design-vd36'
+    if: github.head_ref == 'qualification/1.0.0-rc06-08' || github.head_ref == 'qualification/1.1.0-rc06-08' || github.head_ref == 'feature/unified-ai-driving-modes' || github.head_ref == 'update/visual-design-vd36'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -29,7 +29,7 @@ jobs:
           path: ${{ runner.temp }}/rc-source
           if-no-files-found: error
   frozen-windows:
-    if: github.head_ref == 'qualification/1.0.0-rc06-08' || github.head_ref == 'qualification/1.1.0-rc06-08' || github.head_ref == 'update/visual-design-vd36'
+    if: github.head_ref == 'qualification/1.0.0-rc06-08' || github.head_ref == 'qualification/1.1.0-rc06-08' || github.head_ref == 'feature/unified-ai-driving-modes' || github.head_ref == 'update/visual-design-vd36'
     runs-on: windows-latest
     timeout-minutes: 45
     env:
@@ -47,6 +47,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+          cache: 'pip'
+          cache-dependency-path: |
+            .github/workflows/release-qualification.yml
+            piTrainer/requirements*.txt
       - name: Install full declared dependencies and builder
         shell: pwsh
         run: |

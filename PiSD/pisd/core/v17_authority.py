@@ -15,8 +15,11 @@ from pisd.core.value_utils import clamp_float
 
 
 class AuthorityFence:
-    def __init__(self, motor, ai):
+    def __init__(self, motor, ai, *, recording_transition=None):
         self.motor, self.ai = motor, ai
+        self.recording_transition = recording_transition
+        self.unified_ai_used = False
+        self.unified_fault = ""
         self.lock = threading.RLock()
         self.token = None
         self.epoch = 0
@@ -44,6 +47,7 @@ class AuthorityFence:
         self.deadline = 0.0
         self.manual_used = False
         self.ai_used = False
+        self.unified_ai_used = False
         if self.timer:
             self.timer.cancel()
             self.timer = None
@@ -59,10 +63,20 @@ class AuthorityFence:
         self.neutral_unconfirmed = not bool(ai.get("ok") and stopped is True)
         return not self.neutral_unconfirmed
 
-    def revoke(self):
+    def revoke(self, *, reason=""):
         with self.lock:
+            finalize = self.unified_ai_used
             self._invalidate()
-            return self._neutral()
+            try:
+                return self._neutral()
+            finally:
+                if finalize:
+                    if reason:
+                        self.unified_fault = reason
+                    # Only mark pending and enqueue. No recorder lock, join or
+                    # storage I/O under the motor-authority fence.
+                    if self.recording_transition is not None:
+                        self.recording_transition.request_stop()
 
     def _expire_if_needed(self):
         if self.token and (time.monotonic() >= self.deadline or self.motor.output_inhibited() or self.ai.safety_status()["latched"] or
@@ -70,8 +84,10 @@ class AuthorityFence:
                            (self.ai_used and (self.ai.safety_status()["state"] != "running" or
                                               self.ai.safety_status().get("watchdog_motion_revoked") is True)) or
                            (self.ai_used and getattr(self.ai, "manual_throttle_expired", lambda: False)())):
-            self._invalidate()
-            self._neutral()
+            reason = ("Driving authority expired; connection or command freshness lost."
+                      if time.monotonic() >= self.deadline else
+                      "AI driving stopped due to camera, inference, actuator or input fault.")
+            self.revoke(reason=reason)
             return True
         return False
 
@@ -150,7 +166,7 @@ class AuthorityFence:
         return True
 
     @contextmanager
-    def start_guard(self, ticket):
+    def start_guard(self, ticket, *, unified=False, drive=False):
         # Expensive model preparation is outside the fence. Recheck the
         # admission epoch and sequence immediately before starting AI worker.
         with self.lock:
@@ -159,18 +175,26 @@ class AuthorityFence:
             permitted = epoch == self.epoch and (
                 (token is None and self.token is None) or
                 (self._valid_token(token) and sequence == self.sequence))
-            before = self.ai.status().get("qualification_watchdog_sequence") if permitted and token is not None else None
+            if drive and self.recording_transition is not None and not self.recording_transition.ready():
+                permitted = False
+            before = self.ai.status() if permitted and token is not None else {}
             yield permitted
             if permitted and token is not None:
                 after = self.ai.status()
-                if after["drive_output_enabled"] or after.get("qualification_watchdog_sequence") != before:
+                # Recognize an actually started session even if its worker
+                # failed before the start response was read back.
+                started_unified = unified and after.get("unified_start_sequence") != before.get("unified_start_sequence")
+                if after["drive_output_enabled"] or after.get("qualification_watchdog_sequence") != before.get("qualification_watchdog_sequence") or started_unified:
                     self.ai_used = True
+                    if unified:
+                        self.unified_ai_used = True
+                        self.unified_fault = ""
 
 
-def install_authority_fence(app, motor, ai, *, qualify_actuator_recovery=False):
+def install_authority_fence(app, motor, ai, *, qualify_actuator_recovery=False, recording_transition=None):
     from flask import g, jsonify, request
 
-    fence = AuthorityFence(motor, ai)
+    fence = AuthorityFence(motor, ai, recording_transition=recording_transition)
     fence.qualification_mode = qualify_actuator_recovery is True
     fence.recovery_requires_claim = fence.qualification_mode
     app.config["pisd_authority_fence"] = fence
@@ -237,7 +261,7 @@ def install_authority_fence(app, motor, ai, *, qualify_actuator_recovery=False):
         with fence.lock:
             if not fence._valid_token(request.headers.get("X-PiSD-Authority")):
                 return denied("Authority already expired or revoked.")
-            confirmed = fence.revoke()
+            confirmed = fence.revoke(reason="Driving authority released; select a mode again to reactivate.")
             return jsonify(ok=confirmed), 200 if confirmed else 503
 
     @app.before_request
@@ -245,12 +269,38 @@ def install_authority_fence(app, motor, ai, *, qualify_actuator_recovery=False):
         settings_action = request.headers.get("X-PiSD-Settings-Transaction") == "1" and request.path in {
             "/api/settings/apply", "/api/camera/start", "/api/camera/stop",
             "/api/ai/load-model", "/api/ai/delete-model", "/api/ai/upload-model", "/api/ai/predict-once"}
-        if request.method != "POST" or (request.path not in protected | stop_paths and not settings_action):
+        if request.method != "POST":
             return None
         path = request.path
+        payload = request.get_json(silent=True) if path in {"/api/settings", "/api/settings/apply", "/api/ai/config"} else None
+        payload = payload if isinstance(payload, dict) else {}
+        group = payload.get("ai_mode")
+        fixed_save = path == "/api/settings" and isinstance(group, dict) and "fixed_throttle" in group
+        if path not in protected | stop_paths and not settings_action and not fixed_save:
+            return None
         fence.lock.acquire()
         g.pisd_fence_locked = True
         fence._expire_if_needed()
+        changes = payload.get("changes")
+        fixed_change = (fixed_save or (path == "/api/ai/config" and "fixed_throttle" in payload)
+                        or (path == "/api/settings/apply" and (
+                            (isinstance(group, dict) and "fixed_throttle" in group)
+                            or (isinstance(changes, dict) and "ai_mode.fixed_throttle" in changes))))
+        if fixed_change or path == "/api/settings/reset":
+            state = ai.status()
+            if fixed_change:
+                value = (payload.get("fixed_throttle") if path == "/api/ai/config" else
+                         changes.get("ai_mode.fixed_throttle") if isinstance(changes, dict) and "ai_mode.fixed_throttle" in changes else
+                         group.get("fixed_throttle"))
+                changed = clamp_float(value, 0.0, 1.0, 0.16) != state["settings"]["fixed_throttle"]
+            else:
+                changed = True
+            if changed and (fence.busy or state["drive_output_enabled"]):
+                return denied("Deactivate AI driving before changing fixed throttle.", 409)
+        if fixed_save:
+            # Raw save has no runtime application; preserve its other legacy
+            # behavior. The fence prevents a racing start during this write.
+            return None
         if settings_action and path not in stop_paths:
             motor_state, ai_state = motor.status(), ai.status()
             if (fence.token or fence.busy or fence.neutral_unconfirmed
@@ -316,8 +366,7 @@ def install_authority_fence(app, motor, ai, *, qualify_actuator_recovery=False):
                     return denied("Explicit motor acknowledgement required.",403)
                 if (path == "/api/control/manual" and ai.status()["drive_output_enabled"]) or (
                     path == "/api/ai/start" and motor.status()["manual_lease_active"]):
-                    fence._invalidate()
-                    if not fence._neutral():
+                    if not fence.revoke(reason="Conflicting driving input; fresh selection required."):
                         return denied("Neutral output not confirmed; STOP and recover explicitly.",503)
                     return denied("Previous authority stopped. Reconfirm and issue fresh input.")
                 if path == "/api/control/manual":

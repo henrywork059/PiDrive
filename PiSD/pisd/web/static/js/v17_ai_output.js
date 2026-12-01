@@ -128,6 +128,19 @@
   }
   async function showPanel(){
     if(opening||busy||!panel.hidden)return;
+    if(document.body.dataset.v17Unified==="true"){
+      if(window.PiSDV17DrivingModes?.isActive()){
+        window.PiSDV17DrivingModes.settingsRefused();return;
+      }
+      opening=true;render();
+      try{
+        const current=await api("/api/ai/status");
+        if(current.ai?.drive_output_enabled!==false||window.PiSDV17DrivingModes?.isActive()){
+          window.PiSDV17DrivingModes?.settingsRefused();return;
+        }
+      }catch(_){window.PiSDV17DrivingModes?.settingsRefused();return;}
+      finally{opening=false;render();}
+    }
     document.body.dataset.v17AIOutputOpen="true";
     stage.inert=true;
     panel.hidden=false;backdrop.hidden=false;open.setAttribute("aria-expanded","true");
@@ -304,13 +317,18 @@
     if(busy)return;
     if(!hasObservation)message("Checking driving mode…");
     else if(!known)message("AI state unverified · STOP available","warning");
+    else if(observed?.ai_recording_transition?.state==="failed")message(observed.ai_recording_transition.message||"Recording finalisation failed; retry STOP.","error");
     else if(errorText)message(errorText,"error");
+    else if(observed?.unified_ai_fault)message(observed.unified_ai_fault+(ai.last_error?" "+ai.last_error:""),"error");
     else if(active)message(names[mode]+" active","good");
+    else if(ai.running&&ai.mode==="preview"&&ai.drive_output_enabled===false)message("AI preview only");
     else if(ai.running||ai.drive_output_enabled)message("AI state inconsistent · STOP available","warning");
     else message("AI inactive");
   }
   window.PiSDV17DrivingModes={
     isConfirmed:()=>!offline&&Boolean(names[(observed?.ai_mode||observed?.ai)?.settings?.output_mode]),
+    isActive:()=>!offline&&(observed?.ai_mode||observed?.ai)?.drive_output_enabled===true,
+    settingsRefused:()=>{errorText="Deactivate AI driving or press STOP before editing AI settings.";render();},
     observe(status,lost){hasObservation=true;observed=status;offline=lost;if(lost||status?.safety?.latched===true||(status?.ai_mode||status?.ai)?.camera_frame_fault_latched===true)cancelFeedback();render();}
   };
   for(const button of buttons)button.addEventListener("animationend",event=>{
