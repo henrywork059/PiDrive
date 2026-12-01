@@ -362,3 +362,7 @@ Malformed `config/runtime.json` is copied byte-for-byte into a private sibling `
 ## Unified 1.0.0 release candidate (2026-11-28)
 
 Owner authorized PiSD, PiServer and piTrainer to use version `1.0.0`, followed by `1.0.x` forward bug-fix patches after acceptance. New minor and major families require explicit approval. Until the candidate is qualified and promoted, the last accepted rollback baselines remain in force. No physical P0 test, stable publication, or deployment is implied by the candidate version marker. Historical components and previous notes remain unchanged. See `docs/roadmaps/RELEASE_1_0_0.md` in the monorepo.
+
+## Unified 1.1.0 release candidate (2026-12-01)
+
+Owner selected 1.1.0 as next stable target. The earlier 1.0.0 was never promoted. This is a candidate until all applicable release gates pass; existing rollback baselines and physical restrictions remain. See `docs/roadmaps/RELEASE_1_1_0.md`. Subsequent authorized forward fixes use 1.1.x after acceptance.
