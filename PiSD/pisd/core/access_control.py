@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import hmac
+import math
+import threading
+import time
 import ipaddress
 import os
 import secrets
@@ -11,6 +14,8 @@ from typing import Mapping
 from pisd.core.errors import PiSDErrorCodes
 
 MIN_TOKEN_LENGTH = 32
+PIN_MAX_FAILURES = 5
+PIN_LOCK_SECONDS = 1800
 
 
 def configured_access_token(environment: Mapping[str, str] | None = None) -> str:
@@ -22,6 +27,14 @@ def configured_access_token(environment: Mapping[str, str] | None = None) -> str
     return token
 
 
+def configured_operator_pin(environment: Mapping[str, str] | None = None) -> str:
+    env = os.environ if environment is None else environment
+    pin = str(env.get("PISD_OPERATOR_PIN", "") or "")
+    if pin and (len(pin) != 4 or not pin.isascii() or not pin.isdecimal()):
+        raise RuntimeError("PISD_OPERATOR_PIN must be exactly four ASCII digits.")
+    return pin
+
+
 def is_loopback(address: str | None) -> bool:
     try:
         return ipaddress.ip_address(str(address or "")).is_loopback
@@ -31,8 +44,9 @@ def is_loopback(address: str | None) -> bool:
 
 def validate_bind_host(host: str, environment: Mapping[str, str] | None = None) -> None:
     token = configured_access_token(environment)
-    if not token and not (host == "localhost" or is_loopback(host)):
-        raise RuntimeError("LAN binding requires PISD_ACCESS_TOKEN (32+ characters).")
+    pin = configured_operator_pin(environment)
+    if not (token or pin) and not (host == "localhost" or is_loopback(host)):
+        raise RuntimeError("LAN binding requires PISD_ACCESS_TOKEN (32+ characters) or PISD_OPERATOR_PIN (four digits).")
 
 
 def _matches(supplied, expected: str) -> bool:
@@ -56,14 +70,20 @@ def _same_origin(request, *, require_proof: bool) -> bool:
     return not require_proof or origin is not None or site == "same-origin"
 
 
-def install_access_control(app, token: str, *, emulator_frame_port: int | None = None) -> None:
+def install_access_control(app, token: str, *, operator_pin: str = "", emulator_frame_port: int | None = None) -> None:
     if emulator_frame_port is not None and (type(emulator_frame_port) is not int or not 1024 <= emulator_frame_port <= 65535):
         raise ValueError("Invalid emulator control port.")
     from flask import jsonify, redirect, render_template, request, session, url_for
 
+    # One bounded, process-wide PIN budget: changing IPs or cookies cannot
+    # bypass it. Keep the lock check and comparison atomic across threads.
+    required = bool(token or operator_pin)
+    pin_lock = threading.Lock()
+    pin_failures = 0
+    pin_locked_until = 0.0
     app.secret_key = secrets.token_bytes(32)
     app.config.update(
-        PISD_TOKEN_REQUIRED=bool(token),
+        PISD_TOKEN_REQUIRED=required,
         SESSION_COOKIE_NAME="pisd_operator_session",
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Strict",
@@ -77,7 +97,7 @@ def install_access_control(app, token: str, *, emulator_frame_port: int | None =
     @app.before_request
     def protect_routes():
         mutation = request.method not in {"GET", "HEAD", "OPTIONS"}
-        if not token:
+        if not required:
             try:
                 host = urlsplit(request.host_url).hostname
             except ValueError:
@@ -100,7 +120,7 @@ def install_access_control(app, token: str, *, emulator_frame_port: int | None =
 
         # Explicit bearer credentials are not ambient browser cookies.
         authorization = request.headers.get("Authorization", "")
-        if authorization.startswith("Bearer ") and _matches(authorization[7:], token):
+        if token and authorization.startswith("Bearer ") and _matches(authorization[7:], token):
             if mutation and not _same_origin(request, require_proof=False):
                 return denied("Cross-origin request denied.")
             return None
@@ -129,20 +149,48 @@ def install_access_control(app, token: str, *, emulator_frame_port: int | None =
             response.headers["Cache-Control"] = "no-store"
         return response
 
+    def login_page(error="", status=200, retry_after=None):
+        response = app.make_response((render_template("login.html", error=error,
+                                                       pin_mode=bool(operator_pin)), status))
+        if retry_after is not None:
+            response.headers["Retry-After"] = str(retry_after)
+        return response
+
     @app.get("/login")
     def pisd_login():
-        if not token or session.get("pisd_authorized") is True:
-            return redirect("/")
-        return render_template("login.html", error="")
+        if not required or session.get("pisd_authorized") is True:
+            return redirect(url_for("v17_drive"))
+        return login_page()
 
     @app.post("/login")
     def pisd_login_submit():
-        if not token:
-            return redirect("/")
-        # No token in URL, cookie, request trace, or settings.
-        if not _matches(request.form.get("token"), token):
+        nonlocal pin_failures, pin_locked_until
+        if not required:
+            return redirect(url_for("v17_drive"), code=303)
+        # Neither credential is persisted in URLs, cookies, logs or settings.
+        supplied = request.form.get("token")
+        if operator_pin:
+            with pin_lock:
+                now = time.monotonic()
+                if pin_locked_until and now >= pin_locked_until:
+                    pin_locked_until = 0.0
+                    pin_failures = 0
+                if now < pin_locked_until:
+                    session.clear()
+                    return login_page("Too many incorrect PIN attempts. Try again later.", 429,
+                                      max(1, math.ceil(pin_locked_until - now)))
+                if not _matches(supplied, operator_pin):
+                    pin_failures += 1
+                    session.clear()
+                    if pin_failures >= PIN_MAX_FAILURES:
+                        pin_locked_until = now + PIN_LOCK_SECONDS
+                        return login_page("Too many incorrect PIN attempts. Try again later.", 429,
+                                          PIN_LOCK_SECONDS)
+                    return login_page("Incorrect operator PIN.", 401)
+                pin_failures = 0
+        elif not _matches(supplied, token):
             session.clear()
-            return render_template("login.html", error="Incorrect operator token."), 401
+            return login_page("Incorrect operator token.", 401)
         session.clear()
         session["pisd_authorized"] = True
-        return redirect("/", code=303)
+        return redirect(url_for("v17_drive"), code=303)

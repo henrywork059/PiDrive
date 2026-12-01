@@ -1,22 +1,32 @@
-/* Pure visual adapter. Physical V1 live projection is explicitly restricted
- * to the isolated emulator candidate, not a production renderer promotion. */
+/* Pure visual adapter: emulator or explicitly opted-in experimental physical
+ * observations. This is not a measured-motion or production cutover claim. */
 (function(root){
   "use strict";
-  function eligible(status){
-    return status?.runtime_mode==="emulator"&&status.hardware_requested===false&&
-      status.motor?.adapter==="emulator"&&status.motor.hardware_enabled===false&&status.motor.hardware_requested===false;
+  function eligible(status,hardwarePreview=false){
+    const m=status?.motor,cam=status?.camera,ai=status?.ai_mode||status?.ai;
+    if(status?.runtime_mode==="emulator"&&status.hardware_requested===false&&
+      m?.adapter==="emulator"&&m.hardware_enabled===false&&m.hardware_requested===false)return true;
+    // Hardware observations must identify real adapters and confirmed output.
+    // A GPIO or Picamera2 fallback is not a physical observation. No motor
+    // command or authority can be issued by this purely visual helper.
+    return hardwarePreview===true&&status?.runtime_mode==="hardware"&&status.hardware_requested===true&&
+      status.emulator===null&&m?.adapter==="rpigpio"&&m.hardware_requested===true&&m.hardware_enabled===true&&
+      m.adapter_output_confirmed===true&&m.neutral_unconfirmed===false&&m.actuator_fault_latched===false&&
+      m.actuator_lifecycle_fault===false&&status.safety?.latched===false&&ai?.camera_frame_fault_latched===false&&
+      cam?.hardware_enabled===true&&cam.backend==="picamera2"&&cam.running===true&&
+      ["request","array"].includes(cam.last_capture_source);
   }
   // Cache key contains only inputs that affect projection, not timestamps,
   // diagnostic counters or per-command motor output fields.
-  function key(status,w,h,command,confirmed=false){
+  function key(status,w,h,command,confirmed=false,hardwarePreview=false){
     const p=status?.settings?.manual_drive?.physical_overlay,cam=status?.camera,m=status?.motor||{};
     const motorKeys=["steering_direction","steering_mode","allow_pivot_turn","steer_mix","min_inside_speed","left_max_speed","left_bias","right_max_speed","right_bias","left_direction","right_direction"];
-    return JSON.stringify([eligible(status),w,h,p,cam?.hflip,cam?.vflip,cam?.scaler_crop,command?.steering,command?.throttle,
+    return JSON.stringify([eligible(status,hardwarePreview),hardwarePreview===true,w,h,p,cam?.hflip,cam?.vflip,cam?.scaler_crop,command?.steering,command?.throttle,
       confirmed?["confirmed",Object.keys(m.last_command||{}).length===0,command?.left_intended,command?.right_intended,m.last_intended_left,m.last_intended_right,m.last_left,m.last_right,m.manual_lease_active,m.last_error_code,status?.safety?.latched,(status?.ai_mode||status?.ai)?.camera_frame_fault_latched,(status?.ai_mode||status?.ai)?.drive_output_enabled]:motorKeys.map(k=>m[k])]);
   }
-  function project(status,w,h,command,confirmed=false){
+  function project(status,w,h,command,confirmed=false,hardwarePreview=false){
     const empty={surface:"",left:"",right:"",center:""};
-    if(!eligible(status))return {ok:false,paths:empty,reason:"Physical V1 live view is emulator-only"};
+    if(!eligible(status,hardwarePreview))return {ok:false,paths:empty,reason:hardwarePreview===true?"Experimental physical guide unavailable: real camera or confirmed motor state unavailable":"Physical V1 live view requires emulator or explicit experimental hardware preview"};
     const p=status.settings?.manual_drive?.physical_overlay,cam=status.camera;
     if(!p||!cam||!root.PiSDPhysicalGeometry||!command||
        ![command.steering,command.throttle].every(x=>typeof x==="number"&&Number.isFinite(x)&&Math.abs(x)<=1))

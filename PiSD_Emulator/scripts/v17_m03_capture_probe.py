@@ -199,8 +199,12 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
         page.locator('#aiSaveSnapshot').click()
         expect(page.locator('#aiRecordingNotice')).to_contain_text('Snapshot saved:',timeout=15000)
         expect(page.locator('#aiRecordingNotice')).to_be_visible()
-        page.locator('a.v17-settings-link').click()
+        expect(page.locator('#aiRecordingNotice')).to_contain_text('Snapshot saved:')
+        assert page.locator('#aiRecordingNotice').evaluate("(el)=>getComputedStyle(el).clipPath==='none' && el.getBoundingClientRect().height>1")
+        page.get_by_role('link',name='Saved recordings and snapshots').click()
         expect(page.locator('#v17SettingsStatus')).to_contain_text('Saved settings loaded.',timeout=15000)
+        expect(page.locator('#v17FilesPanel')).to_be_visible()
+        expect(page.locator('#v17FileSelect option[value="'+item['id']+'"]')).to_have_count(1,timeout=15000)
         page.get_by_role('navigation',name='Settings categories').get_by_role('button',name='Saved Data',exact=True).click()
         expect(page.locator('#v17FilesPanel')).to_be_visible()
         # Exercise the existing saved-data UI, not merely the download API.

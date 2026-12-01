@@ -1641,7 +1641,8 @@
     const notice = document.getElementById('aiRecordingNotice');
     if (notice) {
       notice.textContent = message;
-      notice.dataset.state = /not confirmed|failed|error|unavailable/i.test(message) ? 'error' : 'ok';
+      notice.removeAttribute('title');
+      notice.dataset.state = /not confirmed|failed|error|unavailable|0 frames — no images/i.test(message) ? 'error' : 'ok';
     }
   }
 
@@ -1664,6 +1665,7 @@
       }
       const frame = data.record?.frame_id;
       showRecordingNotice(typeof frame === 'string' && frame ? 'Snapshot saved: ' + frame : 'Snapshot saved.');
+      if(unified&&data.record?.relative_file)document.getElementById('aiRecordingNotice').title=data.record.relative_file;
       v17Capture?.snapshotSaved();
       log('AI snapshot saved. Live stream kept running when already active.', data.record || data.recording || {});
       await refreshAIRecordingFiles();
@@ -1688,7 +1690,10 @@
         if (data.ok !== true) throw new Error('Recording acknowledgement missing.');
         renderRecording(data.recording || {});
         if (v17Capture && v17Capture.phase() !== 'off') throw new Error('Recording finalisation not confirmed.');
-        showRecordingNotice('Recording stop acknowledged.');
+        const count=data.recording?.frame_count;
+        showRecordingNotice(unified&&Number.isInteger(count)&&count>=0
+          ? (count===0?'Recording saved: 0 frames — no images captured.':'Recording saved: '+count+' frames. See Files.')
+          : 'Recording stop acknowledged.');
         log('AI recording stopped.', data.stopped_session || data.recording || {});
       } else {
         await api('/api/camera/start', { method: 'POST', body: {} }).catch(() => null);
@@ -1699,6 +1704,7 @@
         renderRecording(data.recording || {});
         if (v17Capture && v17Capture.phase() !== 'active') throw new Error('Active recording session not confirmed.');
         showRecordingNotice('Recording start acknowledged.');
+        if(unified&&data.recording?.active_session?.session_id)document.getElementById('aiRecordingNotice').title=data.recording.active_session.session_id;
         log('AI recording started.', data.recording?.active_session || data.recording || {});
       }
     } catch (err) {

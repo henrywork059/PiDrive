@@ -12,7 +12,7 @@ from typing import Any
 from pisd import __version__
 from pisd.core.errors import ErrorReporter, PiSDErrorCodes, ok_payload, report_payload
 from pisd.core.request_trace import install_mutation_trace
-from pisd.core.access_control import configured_access_token, install_access_control
+from pisd.core.access_control import configured_access_token, configured_operator_pin, install_access_control
 from pisd.core.v17_authority import install_authority_fence
 from pisd.core.preflight import build_preflight
 from pisd.core.recent_events import RecentEvents, ROUTES
@@ -68,7 +68,10 @@ def create_app(
     emulator_frame_port: int | None = None,
     qualify_actuator_recovery: bool = False,
     qualify_ai_watchdog: bool = False,
+    experimental_physical_overlay: bool = False,
 ):
+    if type(experimental_physical_overlay) is not bool or (experimental_physical_overlay and (hardware_enabled is not True or emulator is not None)):
+        raise ValueError("Experimental physical overlay preview requires explicit hardware mode and no emulator.")
     if type(qualify_actuator_recovery) is not bool or (qualify_actuator_recovery and (hardware_enabled or runtime_root is None)):
         raise ValueError("Actuator recovery qualification requires an explicit isolated hardware-disabled workspace.")
     if type(qualify_ai_watchdog) is not bool or (qualify_ai_watchdog and not qualify_actuator_recovery):
@@ -92,6 +95,7 @@ def create_app(
 
     # Reject invalid access configuration before constructing hardware services.
     access_token = configured_access_token()
+    operator_pin = configured_operator_pin()
     data_root = Path(runtime_root).resolve() if runtime_root is not None else PROJECT_ROOT
     # Qualification roots are deliberately single-use. A restarted process
     # cannot silently forget an unresolved fault, even with opt-in disabled.
@@ -140,7 +144,7 @@ def create_app(
     app.config["pisd_version"] = __version__
     app.config["pisd_errors"] = APP_ERRORS
     install_mutation_trace(app)
-    install_access_control(app, access_token, emulator_frame_port=emulator_frame_port)
+    install_access_control(app, access_token, operator_pin=operator_pin, emulator_frame_port=emulator_frame_port)
     authority_fence = install_authority_fence(app, motor_service, ai_drive_service,
                                               qualify_actuator_recovery=qualify_actuator_recovery)
     recent_events = RecentEvents()
@@ -341,15 +345,19 @@ def create_app(
         mode = request.args.get("mode", "manual")
         if mode not in ("manual", "ai"):
             return "Unknown driving mode.", 400
-        # Preserve the explicit isolated Physical V1 candidate route guard.
-        physical_candidate = request.args.get("overlay") == "physical_v1"
-        if physical_candidate and (hardware_enabled or emulator is None):
-            return "Physical overlay candidate is available only in the isolated emulator.", 403
+        # Explicit process opt-in selects Physical V1 throughout this
+        # experimental cockpit session, including login and Settings return.
+        # Unflagged hardware and Classic defaults remain unchanged.
+        hardware_preview = experimental_physical_overlay and hardware_enabled
+        physical_candidate = request.args.get("overlay") == "physical_v1" or hardware_preview
+        if physical_candidate and not hardware_preview and (hardware_enabled or emulator is None):
+            return "Physical overlay candidate is available only in the isolated emulator or explicitly enabled experimental hardware preview.", 403
         return render_template(
             "v17_cockpit.html",
             v17_mode="ai",  # Unified cockpit; both historical query values remain valid.
             v17_unified=True,
             v17_physical_candidate=physical_candidate,
+            v17_physical_hardware_preview=hardware_preview,
             initial_status=build_status(),
         )
 
