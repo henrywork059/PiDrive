@@ -159,14 +159,14 @@ def install_access_control(app, token: str, *, operator_pin: str = "", emulator_
     @app.get("/login")
     def pisd_login():
         if not required or session.get("pisd_authorized") is True:
-            return redirect("/")
+            return redirect(url_for("v17_drive"))
         return login_page()
 
     @app.post("/login")
     def pisd_login_submit():
         nonlocal pin_failures, pin_locked_until
         if not required:
-            return redirect("/")
+            return redirect(url_for("v17_drive"), code=303)
         # Neither credential is persisted in URLs, cookies, logs or settings.
         supplied = request.form.get("token")
         if operator_pin:
@@ -193,4 +193,4 @@ def install_access_control(app, token: str, *, operator_pin: str = "", emulator_
             return login_page("Incorrect operator token.", 401)
         session.clear()
         session["pisd_authorized"] = True
-        return redirect("/", code=303)
+        return redirect(url_for("v17_drive"), code=303)

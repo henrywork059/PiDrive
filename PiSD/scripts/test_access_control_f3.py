@@ -53,6 +53,18 @@ class AccessTests(unittest.TestCase):
                 create_app()
             motor.assert_not_called()
 
+    def assert_cockpit_destination(self, app, client, response):
+        self.assertEqual(response.headers["Location"], "/drive")
+        cockpit = client.get(response.headers["Location"], base_url=BASE, environ_overrides=LAN)
+        self.assertEqual(cockpit.status_code, 200)
+        self.assertIn(b'data-v17-unified="true"', cockpit.data)
+        self.assertIn(b'id="v17DrivingModeDock"', cockpit.data)
+        self.assertFalse(app.config["pisd_services"]["ai_drive"].status()["drive_output_enabled"])
+        self.assertFalse(app.config["pisd_services"]["ai_drive"].status()["running"])
+        self.assertFalse(app.config["pisd_services"]["motor"].status()["manual_lease_active"])
+        self.assertEqual(client.get("/login", base_url=BASE, environ_overrides=LAN).headers["Location"], "/drive")
+        self.assertEqual(client.get("/", base_url=BASE, environ_overrides=LAN).status_code, 200)
+
     def test_pin_browser_login_preserves_auth_and_origin(self):
         app = self.make_app("", "0123")
         c = app.test_client()
@@ -69,6 +81,7 @@ class AccessTests(unittest.TestCase):
         self.assertEqual(post("/login", headers=ORIGIN, data={"token": "123"}).status_code, 401)
         r = post("/login", headers=ORIGIN, data={"token": "0123"})
         self.assertEqual(r.status_code, 303)
+        self.assert_cockpit_destination(app, c, r)
         self.assertIn("HttpOnly", r.headers["Set-Cookie"])
         self.assertIn("SameSite=Strict", r.headers["Set-Cookie"])
         self.assertEqual(c.get("/manual-drive", base_url=BASE, environ_overrides=LAN).status_code, 200)
@@ -103,6 +116,10 @@ class AccessTests(unittest.TestCase):
         app = self.make_app("")
         c = app.test_client()
         self.assertEqual(c.get("/api/status").status_code, 200)
+        self.assertEqual(c.get("/login").headers["Location"], "/drive")
+        local_login = c.post("/login", headers={"Origin":"http://localhost"}, data={})
+        self.assertEqual(local_login.status_code, 303)
+        self.assertEqual(local_login.headers["Location"], "/drive")
         self.assertEqual(c.get("/api/status", base_url=BASE, environ_overrides=LAN).status_code, 403)
         self.assertEqual(c.post("/api/control/manual", base_url="http://attacker.example", json={"throttle": .5}).status_code, 403)
         self.assertEqual(c.post("/api/control/manual", headers={"Origin": "http://attacker.example"}, json={"throttle": .5}).status_code, 403)
@@ -122,6 +139,9 @@ class AccessTests(unittest.TestCase):
         for route in ("/api/status", "/video_feed", "/api/recording/download.zip", "/testing/static/js/manual_drive.js"):
             self.assertEqual(c.get(route, base_url=BASE, environ_overrides=LAN).status_code, 401)
         self.assertEqual(c.get("/manual-drive", base_url=BASE, environ_overrides=LAN).status_code, 302)
+        cockpit = c.get("/drive", base_url=BASE, environ_overrides=LAN)
+        self.assertEqual(cockpit.status_code, 302)
+        self.assertEqual(cockpit.headers["Location"], "/login")
 
     def test_session_login_same_origin_stop_beacon_and_logout(self):
         app = self.make_app(TOKEN)
@@ -132,6 +152,7 @@ class AccessTests(unittest.TestCase):
         self.assertEqual(post("/login", headers=ORIGIN, data={"token": "wrong"}).status_code, 401)
         r = post("/login", headers=ORIGIN, data={"token": TOKEN})
         self.assertEqual(r.status_code, 303)
+        self.assert_cockpit_destination(app, c, r)
         cookie = r.headers["Set-Cookie"]
         self.assertIn("HttpOnly", cookie)
         self.assertIn("SameSite=Strict", cookie)
