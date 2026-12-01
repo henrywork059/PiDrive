@@ -68,6 +68,36 @@ def capture_v17_comparison(browser, runtime, origin, output, revision):
         assert row["hit"] and w>=44 and h>=44 and x>=0 and y>=0 and x+w<=vw+1 and y+h<=vh+1,row
         return row
 
+    def settled_geometry(page, frame):
+        # The stage ResizeObserver applies responsive icon padding after
+        # viewport changes. Alignment alone can already be true for the
+        # previous viewport's padding. Require the current measured values
+        # and an unchanged rectangle across three animation-frame samples.
+        page.evaluate("delete window.__v17M01GeometrySample")
+        page.wait_for_function("""s=>{
+            const stage=document.querySelector('#v17CameraStage');
+            const f=document.querySelector(s);
+            const i=f.querySelector('img'),o=f.querySelector('.mdrv-drive-overlay');
+            const style=getComputedStyle(stage);
+            const w=stage.clientWidth,h=stage.clientHeight;
+            const size=Math.max(44,Math.round(Math.min(w,h)*.07));
+            const gap=Math.max(5,Math.round(size*.18));
+            const a=i.getBoundingClientRect(),b=o.getBoundingClientRect();
+            const keys=['x','y','width','height'];
+            const ready=parseFloat(style.getPropertyValue('--v17-icon-size'))===size
+                &&parseFloat(style.getPropertyValue('--v17-icon-gap'))===gap
+                &&stage.dataset.v17ControlLayout===(w<660?'stacked':'aligned')
+                &&keys.every(k=>Math.abs(a[k]-b[k])<=2)
+                &&a.height>0&&scrollY===0;
+            if(!ready){delete window.__v17M01GeometrySample;return false;}
+            const value=JSON.stringify([w,h,size,gap,...keys.map(k=>a[k]),...keys.map(k=>b[k])]);
+            const previous=window.__v17M01GeometrySample;
+            const count=previous?.value===value?previous.count+1:1;
+            window.__v17M01GeometrySample={value,count};
+            return count>=3;
+        }""",arg=frame,timeout=15000,polling="raf")
+        return page.locator(frame).evaluate(GEOMETRY)
+
     def measure(mode, viewport, variant, sample, pair):
         classic=variant=="classic"
         route="/manual-drive" if mode=="manual" else "/ai-mode"
@@ -193,7 +223,8 @@ def capture_v17_comparison(browser, runtime, origin, output, revision):
                 row["stop_no_scroll"]=check_stop(page,stop)
                 page.evaluate("window.scrollTo(0,0)")
                 row["stop_initial"]=check_stop(page,stop)
-                original=page.locator(frame).evaluate(GEOMETRY)
+                original=settled_geometry(page,frame)
+                row["resize_original"]=original
                 row["resize"]=[]
                 for w,h in ((768,1024),(1024,768),(1440,900),tuple(viewport)):
                     page.set_viewport_size({"width":w,"height":h})
@@ -201,7 +232,7 @@ def capture_v17_comparison(browser, runtime, origin, output, revision):
                     page.wait_for_function(ALIGNED,arg=frame,timeout=15000)
                     page.wait_for_function("""s=>{const r=document.querySelector(s+' img').getBoundingClientRect();
                         return scrollY===0&&r.y>=0&&r.y+r.height<=innerHeight+2&&document.documentElement.scrollWidth<=innerWidth+1;}""",arg=frame,timeout=15000)
-                    row["resize"].append({"geometry":page.locator(frame).evaluate(GEOMETRY),"stop":check_stop(page,stop)})
+                    row["resize"].append({"geometry":settled_geometry(page,frame),"stop":check_stop(page,stop)})
                 restored=row["resize"][-1]["geometry"]
                 assert max(abs(a-b) for a,b in zip(original["image"],restored["image"]))<=2,(original,restored)
                 screenshot=output/f"v17-m01-comparison-{mode}-{viewport[0]}.png"
