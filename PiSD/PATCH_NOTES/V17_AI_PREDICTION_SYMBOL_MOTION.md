@@ -20,3 +20,7 @@ B2 taller organic left brain, F1 folds, P4 exposed right circuit, N2 four solid 
 
 ## Status
 Implementation candidate; integration and software qualification NOT RUN at commit preparation. Local git clone blocked by DNS. Source inspected through GitHub connector; exact-context transformations and focused fixture assertions added; no local browser/emulator, before/after actual screenshots, artifact inspection or physical test performed. The preview review is authorization to implement, not actual deployed browser visual acceptance. Original V17 D01–D10 denominator and existing evidence unchanged. Relevant notes inspected: V17_ACTION_AUTHORIZATION_OWNER_CORRECTION, V17_DC5_DESIGN_EVIDENCE_INDEX, V17_DC3_MINIMAL_HUD_CAPTURE_GUIDES, V17_RETIRED_OVERLAY_METERS_CLEANUP. Next: exact candidate CI, actual responsive emulator imagery and real confirmed/pending/refused/retry/STOP journeys; inspect artifacts and resolve actual failures before requesting merge. No new version allocated.
+
+## Added integrated verification coverage
+
+Extend the registered AI/replay scenario and M03 capture probe to assert exact SVG identity, four terminals, realized minimum hit geometry, 56% glyph ratio/centering, removal of old masked glyph, confirmation and no repeat on subsequent genuine samples, explicit-off and STOP motion states, pending accessibility and refusal animation identity/duration. All prior assertions retained. These tests are authored, not locally executed; exact candidate CI and actual image inspection remain pending.
