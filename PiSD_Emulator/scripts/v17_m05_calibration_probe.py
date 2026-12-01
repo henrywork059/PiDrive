@@ -19,7 +19,27 @@ from playwright.sync_api import expect
 
 def capture_v17_calibration(browser,runtime,origin,output,revision):
     output=Path(output);ctx=browser.new_context(viewport={"width":1440,"height":900})
+    # Observe the actual browser save response without issuing a second
+    # mutation or depending on an unbounded Playwright Response.body().
+    ctx.add_init_script("""(()=>{
+      const original=window.fetch;
+      window.__m05SaveResponses=[];
+      window.fetch=async function(input,options){
+        const url=new URL(typeof input==='string'?input:input.url,location.href);
+        const method=(options?.method||(typeof input==='object'?input.method:null)||'GET').toUpperCase();
+        const response=await original.apply(this,arguments);
+        if(url.origin===location.origin&&url.pathname==='/api/settings'&&method==='POST'){
+          const result={status:response.status,done:false};
+          window.__m05SaveResponses.push(result);
+          response.clone().json().then(body=>{result.body=body;result.done=true;},
+            error=>{result.error=String(error);result.done=true;});
+        }
+        return response;
+      };
+    })()""")
     page=ctx.new_page();api=ctx.request;requests=[];errors=[]
+    page.set_default_timeout(10000)
+    api.set_default_timeout(10000)
     page.on("request",lambda r:requests.append((r.method,r.url.split("?")[0])))
     page.on("pageerror",lambda e:errors.append(str(e)))
     before=api.get(origin+"/api/settings").json()["settings"]
@@ -27,6 +47,11 @@ def capture_v17_calibration(browser,runtime,origin,output,revision):
     report={"revision":revision,"hardware_enabled":False,"checks":[],
             "geometry_evidence":"Classic renderer with explicitly injected read-only observation; no actuator command",
             "superseded_presentation":"Retired dual legacy draft preview, sliders and duplicated guide groups; current Physical V1 workspace covered by M06"}
+    def checkpoint(stage):
+        report["last_stage"]=stage
+        (output/"v17-m05-calibration.json").write_text(json.dumps(report,indent=2))
+        print("M05:",stage,flush=True)
+    checkpoint("started")
     bindings={"turn_rate_visual_scale":"TurnRateVisualScale","path_length_scale":"LengthScale",
               "path_width_scale":"PathWidth","base_y":"BaseY","horizon_y":"HorizonY",
               "perspective_scale":"PerspectiveScale","opacity":"Opacity"}
@@ -57,7 +82,7 @@ def capture_v17_calibration(browser,runtime,origin,output,revision):
             page.locator(button).click()
     def inject_readonly(route):
         assert route.request.method=="GET",route.request.method
-        response=route.fetch()
+        response=route.fetch(timeout=10000)
         data=response.json()
         assert response.ok, (route.request.url, response.status)
         # Full Classic status is build_status(), not an ok_payload envelope.
@@ -77,6 +102,7 @@ def capture_v17_calibration(browser,runtime,origin,output,revision):
             data["motor"]["last_command"]={**(data["motor"].get("last_command") or {}),**sample}
         route.fulfill(response=response,json=data)
     def compare(s,t,profile,settings,motor):
+        checkpoint(f"geometry {profile} {s} {t} start")
         settings=deepcopy(settings);motor=deepcopy(motor)
         measured_defaults=deepcopy(defaults["manual_drive"]["overlay"] if profile=="manual" else settings)
         prefix="mdrv" if profile=="manual" else "ai"
@@ -109,6 +135,7 @@ def capture_v17_calibration(browser,runtime,origin,output,revision):
                 "settings":settings,"defaults":measured_defaults,"actual":actual,
                 "path_sha256":hashlib.sha256(expected["centerPath"].encode()).hexdigest(),
                 "steering_mode":expected["steeringMode"],"fixture":"read_only_observation"})
+            checkpoint(f"geometry {profile} {s} {t} matched")
             return expected
         finally:
             sample.update(steering=0,throttle=0)
@@ -119,18 +146,25 @@ def capture_v17_calibration(browser,runtime,origin,output,revision):
     def save_field(key,value):
         # Real Classic editor: no write on draft, explicit Apply then saved
         # settings readback. Keep other legacy and physical values intact.
+        checkpoint(f"save {key}={value} start")
         prior=current()
         open_editor();mark=len(requests)
         field(key).fill(str(value))
         assert current()==prior
         assert not [r for r in requests[mark:] if r[0]=="POST"],requests[mark:]
+        response_index=page.evaluate("window.__m05SaveResponses.length")
         with page.expect_response(lambda r:r.request.method=="POST" and r.url.endswith("/api/settings"),timeout=10000) as saved:
             page.locator("#mdrvOverlaySettingsApply").click()
-        assert saved.value.ok and saved.value.json()["ok"] is True,saved.value.json()
+        assert saved.value.ok,saved.value.status
+        checkpoint(f"save {key} HTTP acknowledged")
+        page.wait_for_function("i=>window.__m05SaveResponses[i]?.done===true",arg=response_index,timeout=10000)
+        result=page.evaluate("i=>window.__m05SaveResponses[i]",response_index)
+        assert result["status"]==saved.value.status and result.get("body",{}).get("ok") is True,result
         after=deepcopy(prior);after["manual_drive"]["overlay"][key]=value
         assert current()==after
         close_editor()
         neutral()
+        checkpoint(f"save {key} confirmed and read back")
         return after["manual_drive"]["overlay"]
     def open_classic(profile):
         path="/manual-drive" if profile=="manual" else "/ai-mode"
@@ -270,7 +304,9 @@ def capture_v17_calibration(browser,runtime,origin,output,revision):
         neutral();assert not errors,errors
     finally:
         # Remove any failed fixture before restoring actual runtime state.
-        page.unroute_all(behavior="wait")
+        report["stage_before_cleanup"]=report.get("last_stage")
+        checkpoint("cleanup started")
+        page.unroute_all(behavior="ignoreErrors")
         if api.get(origin+"/api/recording/status").json()["recording"].get("active_session"):
             api.post(origin+"/api/recording/stop",data={})
         api.post(origin+"/api/control/stop",data={})
