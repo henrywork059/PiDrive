@@ -1,7 +1,20 @@
-"""Actual M05 browser: production helper parity and isolated calibration draft."""
-import json,hashlib
+"""M05 retained Classic legacy renderer and calibration compatibility.
+
+The owner removed the split V17 legacy calibration workspace. Its 41
+original input cases now exercise the actual retained Classic renderers
+with explicitly injected read-only presentation samples, while real
+camera, calibration save/readback, recording and ZIP workflows remain
+unmocked. The fixture never grants motor authority or sends a drive
+command. Physical V1 workspace/mobile preview qualification is M06.
+"""
+import hashlib
+import io
+import json
+import zipfile
 from pathlib import Path
 from copy import deepcopy
+
+from PIL import Image
 from playwright.sync_api import expect
 
 def capture_v17_calibration(browser,runtime,origin,output,revision):
@@ -11,237 +24,260 @@ def capture_v17_calibration(browser,runtime,origin,output,revision):
     page.on("pageerror",lambda e:errors.append(str(e)))
     before=api.get(origin+"/api/settings").json()["settings"]
     defaults=api.get(origin+"/api/settings?layout=v17").json()["defaults"]
-    report={"revision":revision,"hardware_enabled":False,"checks":[]}
+    report={"revision":revision,"hardware_enabled":False,"checks":[],
+            "geometry_evidence":"Classic renderer with explicitly injected read-only observation; no actuator command",
+            "superseded_presentation":"Retired dual legacy draft preview, sliders and duplicated guide groups; current Physical V1 workspace covered by M06"}
+    bindings={"turn_rate_visual_scale":"TurnRateVisualScale","path_length_scale":"LengthScale",
+              "path_width_scale":"PathWidth","base_y":"BaseY","horizon_y":"HorizonY",
+              "perspective_scale":"PerspectiveScale","opacity":"Opacity"}
+    fixed={"path_length_scale":1,"curve_strength":3.35,"opacity":.94,"path_width_scale":.34,"turn_rate_visual_scale":2.2}
+    sample={"steering":0,"throttle":0}
+    def current():return api.get(origin+"/api/settings").json()["settings"]
     def neutral():
-        s=runtime.status()
-        assert s["hardware_enabled"] is False
-        assert all(abs(s["engine"]["motor"][k])<.001 for k in ("left_intended","right_intended"))
-    def field(key):return page.locator('[data-field="manual_drive.overlay.'+key+'"]')
-    def choose(name):page.locator("#v17CalView").select_option(name)
-    def test_input(s,t):
-        for id,v in (("v17CalSteering",s),("v17CalThrottle",t)):
-            page.locator("#"+id).fill(str(v))
-    def compare(s,t,profile,settings,motor):
-        # The caller repeatedly mutates its draft dictionary. Capture the
-        # exact measured inputs once, not references to later draft states.
-        settings=deepcopy(settings)
-        motor=deepcopy(motor)
-        measured_defaults=deepcopy(defaults["manual_drive"]["overlay"] if profile=="manual" else settings)
-        actual=page.evaluate("""({s,t,profile,settings,defaults,motor})=>{
-            const expected=PiSDOverlayGeometry.roadGuideGeometry({steering:s,throttle:t,settings,defaults,motorSettings:motor});
-            const groups=[...document.querySelectorAll('#v17Calibration [data-cal-profile='+profile+']')];
-            return {expected,groups:groups.map(g=>({visible:getComputedStyle(g).display!=='none',
-                paths:Object.fromEntries([...g.querySelectorAll('[data-part]')].map(p=>[p.dataset.part,p.getAttribute('d')])),
-                points:Object.fromEntries([...g.querySelectorAll('[data-point]')].map(p=>[p.dataset.point,[Number(p.getAttribute('cx')),Number(p.getAttribute('cy'))]]))}))};
-        }""",{"s":s,"t":t,"profile":profile,"settings":settings,"defaults":measured_defaults,"motor":motor})
-        g=actual["expected"]
-        for group in actual["groups"]:
-            assert group["paths"]=={k:g[k] for k in ("surfacePath","leftPath","rightPath","centerPath")}
-            for k in ("start","end"):
-                assert all(abs(x-y)<=.0051 for x,y in zip(group["points"][k],[g[k]["x"],g[k]["y"]]))
-            assert group["visible"] is (not g["movingReverse"])
-        report["checks"].append({"case":"helper_parity","profile":profile,"steering":s,"throttle":t,"end":g["end"],"reverse":g["movingReverse"],"path_sha256":hashlib.sha256(g["centerPath"].encode()).hexdigest(),
-                                 "motor":motor,"settings":settings,"defaults":measured_defaults,
-                                 "actual_groups":actual["groups"],"steering_mode":g["steeringMode"]})
-        return g
-    def stop_target():
-        result=page.locator("#v17SettingsStop").evaluate("""el=>{const r=el.getBoundingClientRect();const hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return {rect:[r.x,r.y,r.width,r.height],viewport:[innerWidth,innerHeight],hit:hit===el||el.contains(hit),visible:r.x>=0&&r.y>=0&&r.right<=innerWidth&&r.bottom<=innerHeight};}""")
-        assert result["visible"] and result["hit"] and min(result["rect"][2:])>=44,result
-        return result
+        state=runtime.status()
+        assert state["hardware_enabled"] is False
+        assert all(abs(state["engine"]["motor"][k])<.001 for k in ("left_intended","right_intended")),state
+        real=api.get(origin+"/api/status").json()
+        assert real["motor"]["hardware_enabled"] is False and real["motor"]["manual_lease_active"] is False,real["motor"]
+        assert not real["ai_mode"]["running"] and not real["ai_mode"]["drive_output_enabled"],real["ai_mode"]
+    def field(k):return page.locator("#mdrvOverlay"+bindings[k])
     def shot(name):
         p=output/(name+".png");page.screenshot(path=str(p))
         report["checks"].append({"case":"screenshot","file":p.name,"sha256":hashlib.sha256(p.read_bytes()).hexdigest()})
+    def open_editor():
+        page.locator("#mdrvOverlaySettingsOpen").click()
+        expect(page.locator("#mdrvOverlaySettingsPopup")).to_be_visible()
+    def close_editor():
+        page.locator("#mdrvOverlaySettingsClose").click()
+        expect(page.locator("#mdrvOverlaySettingsPopup")).to_be_hidden()
+    def refresh(profile):
+        endpoint="/api/status" if profile=="manual" else "/api/ai/status"
+        button="#mdrvRefresh" if profile=="manual" else "#aiRefreshStatus"
+        with page.expect_response(lambda r:r.request.method=="GET" and r.url.split("?")[0]==origin+endpoint,timeout=10000):
+            page.locator(button).click()
+    def inject_readonly(route):
+        assert route.request.method=="GET",route.request.method
+        response=route.fetch()
+        data=response.json()
+        assert response.ok and data["ok"] is True
+        # Preserve real safety, camera, lease, recording and model state.
+        assert data["motor"]["hardware_enabled"] is False
+        assert data["motor"]["manual_lease_active"] is False
+        a=data.get("ai_mode") or data.get("ai")
+        assert a["running"] is False and a["drive_output_enabled"] is False
+        if route.request.url.split("?")[0].endswith("/api/ai/status"):
+            data["ai"]["last_safe_command"]={**(data["ai"].get("last_safe_command") or {}),**sample}
+        else:
+            data["motor"]["last_command"]={**(data["motor"].get("last_command") or {}),**sample}
+        route.fulfill(response=response,json=data)
+    def compare(s,t,profile,settings,motor):
+        settings=deepcopy(settings);motor=deepcopy(motor)
+        measured_defaults=deepcopy(defaults["manual_drive"]["overlay"] if profile=="manual" else settings)
+        prefix="mdrv" if profile=="manual" else "ai"
+        expected=page.evaluate("""i=>PiSDOverlayGeometry.roadGuideGeometry(i)""",
+            {"steering":s,"throttle":t,"settings":settings,"defaults":measured_defaults,"motorSettings":motor})
+        ids={"surfacePath":"OverlaySurface","leftPath":"OverlayPathWide","rightPath":"OverlayPathGuide","centerPath":"OverlayPath"}
+        endpoint="**/api/status" if profile=="manual" else "**/api/ai/status"
+        sample.update(steering=s,throttle=t)
+        page.route(endpoint,inject_readonly)
+        try:
+            refresh(profile)
+            for key,suffix in ids.items():
+                expect(page.locator("#"+prefix+suffix)).to_have_attribute("d",expected[key],timeout=10000)
+            actual=page.evaluate("""({prefix,ids})=>{
+              const el=s=>document.getElementById(prefix+s);
+              const point=s=>[Number(el(s).getAttribute('cx')),Number(el(s).getAttribute('cy'))];
+              return {paths:Object.fromEntries(Object.entries(ids).map(([k,v])=>[k,el(v).getAttribute('d')])),
+                      opacity:Object.fromEntries(Object.entries(ids).map(([k,v])=>[k,Number(el(v).style.opacity)])),
+                      points:{start:point('OverlayStartPoint'),end:point('OverlayEndpoint')},
+                      motion:el('PreviewFrame').dataset.overlayMotion};
+            }""",{"prefix":prefix,"ids":ids})
+            for key in ("start","end"):
+                assert all(abs(x-y)<=.0051 for x,y in zip(actual["points"][key],[expected[key]["x"],expected[key]["y"]])),actual
+            assert actual["paths"]=={key:expected[key] for key in ids}
+            assert actual["motion"]==("reverse" if t<-.02 else "forward" if t>=.02 else "stopped"),actual
+            assert all(v==0 if expected["movingReverse"] else v>0 for v in actual["opacity"].values()),actual
+            neutral()
+            report["checks"].append({"case":"helper_parity","profile":profile,"steering":s,"throttle":t,
+                "end":expected["end"],"reverse":expected["movingReverse"],"motor":motor,
+                "settings":settings,"defaults":measured_defaults,"actual":actual,
+                "path_sha256":hashlib.sha256(expected["centerPath"].encode()).hexdigest(),
+                "steering_mode":expected["steeringMode"],"fixture":"read_only_observation"})
+            return expected
+        finally:
+            sample.update(steering=0,throttle=0)
+            page.unroute(endpoint,inject_readonly)
+            refresh(profile)
+            expect(page.locator("#"+prefix+"PreviewFrame")).to_have_attribute("data-overlay-motion","stopped",timeout=10000)
+            neutral()
+    def save_field(key,value):
+        # Real Classic editor: no write on draft, explicit Apply then saved
+        # settings readback. Keep other legacy and physical values intact.
+        prior=current()
+        open_editor();mark=len(requests)
+        field(key).fill(str(value))
+        assert current()==prior
+        assert not [r for r in requests[mark:] if r[0]=="POST"],requests[mark:]
+        with page.expect_response(lambda r:r.request.method=="POST" and r.url.endswith("/api/settings"),timeout=10000) as saved:
+            page.locator("#mdrvOverlaySettingsApply").click()
+        assert saved.value.ok and saved.value.json()["ok"] is True,saved.value.json()
+        after=deepcopy(prior);after["manual_drive"]["overlay"][key]=value
+        assert current()==after
+        close_editor()
+        neutral()
+        return after["manual_drive"]["overlay"]
+    def open_classic(profile):
+        path="/manual-drive" if profile=="manual" else "/ai-mode"
+        page.goto(origin+path,wait_until="domcontentloaded")
+        expect(page.locator("#mdrvArm" if profile=="manual" else "#aiEnableMotor")).not_to_be_checked()
+        expect(page.locator("#mdrvPreviewFrame" if profile=="manual" else "#aiPreviewFrame")).to_be_visible()
+        assert page.evaluate("typeof PiSDOverlayGeometry==='object'")
+        if profile=="manual":
+            # Wait for the actual saved values to populate the dialog.
+            open_editor()
+            for key in bindings:
+                expect(field(key)).to_have_value(str(current()["manual_drive"]["overlay"][key]).removesuffix(".0"))
+            close_editor()
+        else:
+            refresh(profile)
+        neutral()
     try:
+        neutral();assert not api.get(origin+"/api/recording/status").json()["recording"]["running"]
+        # Verify access through the supported guarded V17 Settings link.
         page.goto(origin+"/settings?layout=v17&return=manual",wait_until="domcontentloaded")
         expect(page.locator("#v17SettingsStatus")).to_contain_text("Saved settings loaded")
-        page.get_by_role("button",name="Overlays",exact=True).click()
-        expect(page.locator("#v17DraftCount")).to_have_text("0 unsaved changes")
-        neutral()
-        mark=len(requests)
-        overlay=deepcopy(before["manual_drive"]["overlay"]);motor=before["motor"]
-        field("enabled").check();overlay["enabled"]=True
-        choose("both")
-        fixed={"path_length_scale":1,"curve_strength":3.35,"opacity":.94,"path_width_scale":.34,"turn_rate_visual_scale":2.2}
-        for steering,throttle in ((0,.4),(-.65,.4),(.65,.4),(0,0),(.65,-.4)):
-            test_input(steering,throttle)
-            compare(steering,throttle,"manual",overlay,motor)
-            compare(steering,throttle,"ai",fixed,motor)
-        test_input(.55,.4)
+        page.get_by_role("button",name="Diagnostics",exact=True).click()
+        page.get_by_role("link",name="Classic Manual Drive",exact=True).click()
+        expect(page.locator("#mdrvArm")).not_to_be_checked()
+        expect(page.locator("#mdrvOverlaySettingsOpen")).to_be_visible()
+        open_classic("manual")
+        overlay=deepcopy(before["manual_drive"]["overlay"]);motor=deepcopy(before["motor"])
+        if not overlay["enabled"]:
+            with page.expect_response(lambda r:r.request.method=="POST" and r.url.endswith("/api/settings"),timeout=10000):
+                page.locator("#mdrvOverlayToggle").click()
+            overlay["enabled"]=True
+            assert current()["manual_drive"]["overlay"]==overlay
+        for s,t in ((0,.4),(-.65,.4),(.65,.4),(0,0),(.65,-.4)):
+            compare(s,t,"manual",overlay,motor)
         right=compare(.55,.4,"manual",overlay,motor)
-        test_input(-.55,.4);left=compare(-.55,.4,"manual",overlay,motor)
+        left=compare(-.55,.4,"manual",overlay,motor)
         assert left["end"]["x"]<50<right["end"]["x"]
-        test_input(.55,.4)
-        # All seven slider/numeric pairs must update the actual helper path
-        # or rendering opacity immediately, without changing saved settings.
         for key,value in (("turn_rate_visual_scale",3.1),("path_length_scale",1.4),("path_width_scale",.55),("base_y",85),("horizon_y",42),("perspective_scale",85),("opacity",.6)):
             original=overlay[key]
-            slider=page.locator('[data-cal-slider="manual_drive.overlay.'+key+'"]')
-            slider.fill(str(value));expect(field(key)).to_have_value(str(value))
-            overlay[key]=value
+            overlay=save_field(key,value)
             compare(.55,.4,"manual",overlay,motor)
-            if key=="opacity":
-                alpha=page.locator('#v17CalGuide [data-cal-profile="manual"] [data-part="leftPath"]').evaluate("p=>Number(p.style.opacity)")
-                assert abs(alpha-value)<1e-9
-            report["checks"].append({"case":"slider_numeric_pair","key":key,"numeric_value":float(field(key).input_value()),"slider_value":float(slider.input_value()),**({"rendered_opacity":alpha} if key=="opacity" else {})})
-            field(key).fill(str(original));overlay[key]=original
+            overlay=save_field(key,original)
             compare(.55,.4,"manual",overlay,motor)
-        old=float(overlay["turn_rate_visual_scale"]);new=8.25 if old!=8.25 else 8.5
-        field("turn_rate_visual_scale").fill(str(new));overlay["turn_rate_visual_scale"]=new
-        compare(.55,.4,"manual",overlay,motor);compare(.55,.4,"ai",fixed,motor)
-        field("base_y").focus()
-        # A horizontal SVG line has a zero-height geometric bbox; verify
-        # actual display and coordinates, not HTMLElement visibility heuristics.
-        assert page.locator("#v17CalHighlight").evaluate("el=>!el.hasAttribute('hidden')&&getComputedStyle(el).display!=='none'")
-        projected=compare(.55,.4,"manual",overlay,motor)
-        assert abs(float(page.locator("#v17CalHighlight").get_attribute("y1"))-projected["start"]["y"])<1e-7
-        field("enabled").uncheck()
-        assert page.locator('#v17CalGuide [data-cal-profile="manual"]').evaluate("g=>getComputedStyle(g).display==='none'")
-        field("enabled").check()
-        page.locator("#v17CalShow").uncheck()
-        assert page.locator('#v17CalGuide [data-cal-profile="ai"]').evaluate("g=>getComputedStyle(g).display==='none'")
-        page.locator("#v17CalShow").check()
-        assert not [r for r in requests[mark:] if r[0]=="POST"]
-        assert api.get(origin+"/api/settings").json()["settings"]==before
-        page.locator("#v17CalLive").click()
-        expect(page.locator("#v17CalImage")).to_be_visible(timeout=15000)
+            report["checks"].append({"case":"classic_numeric_apply_readback_restore","key":key,"tested":value,"restored":original})
+        new=8.25 if overlay["turn_rate_visual_scale"]!=8.25 else 8.5
+        overlay=save_field("turn_rate_visual_scale",new)
+        compare(.55,.4,"manual",overlay,motor)
+        # Former focus-highlight sample: verify actual path start against
+        # helper after focusing the retained Classic alignment input.
+        open_editor();field("base_y").focus();expect(field("base_y")).to_be_focused();close_editor()
+        compare(.55,.4,"manual",overlay,motor)
+        # Draft reset and dismissal must not persist anything.
+        mark=len(requests);prior=current()
+        open_editor();field("turn_rate_visual_scale").fill("5.5")
+        page.locator("#mdrvOverlaySettingsReset").click()
+        expect(field("turn_rate_visual_scale")).to_have_value(str(defaults["manual_drive"]["overlay"]["turn_rate_visual_scale"]))
+        close_editor();open_editor();expect(field("turn_rate_visual_scale")).to_have_value(str(new));close_editor()
+        assert current()==prior and not [r for r in requests[mark:] if r[0]=="POST"]
+        report["checks"].append({"case":"classic_draft_reset_dismiss","saved_settings_unchanged":True})
+        # Actual live camera and resized Classic renderer. M06 separately
+        # tests the current V17 sticky preview, draft validation and STOP.
+        page.locator("#mdrvLiveCamera").click()
+        expect(page.locator("#mdrvPreviewFrame")).to_have_attribute("data-preview-mode","live",timeout=15000)
+        page.wait_for_function("document.querySelector('#mdrvPreview').naturalWidth>0 && new URL(document.querySelector('#mdrvPreview').src).pathname==='/video_feed'")
         for w,h in ((1440,900),(390,844),(1440,900)):
             page.set_viewport_size({"width":w,"height":h})
-            rect=page.evaluate("""()=>{const a=document.getElementById('v17CalImage').getBoundingClientRect(),b=document.getElementById('v17CalGuide').getBoundingClientRect();return {delta:Math.max(...['x','y','width','height'].map(k=>Math.abs(a[k]-b[k]))),overflow:document.documentElement.scrollWidth>innerWidth+1,streams:document.querySelectorAll('img[src="/video_feed"]').length}}""")
-            assert rect["delta"]<=1 and not rect["overflow"] and rect["streams"]==1,rect
+            page.locator("#mdrvPreviewFrame").scroll_into_view_if_needed()
+            page.wait_for_function("""()=>{const f=document.querySelector('#mdrvPreviewFrame'),a=f.querySelector('img').getBoundingClientRect(),b=f.querySelector('.mdrv-drive-overlay').getBoundingClientRect();return a.width>0&&a.height>0&&['x','y','width','height'].every(k=>Math.abs(a[k]-b[k])<=2)}""")
             compare(.55,.4,"manual",overlay,motor)
-            report["checks"].append({"case":"image_alignment","size":[w,h],**rect})
-            if w==390 or len([x for x in report["checks"] if x["case"]=="image_alignment" and x["size"]==[1440,900]])==1:
-                page.locator("#v17CalFrame").scroll_into_view_if_needed()
-                report["checks"].append({"case":"stop_hit_target","size":[w,h],**stop_target()})
-                shot("v17-m05-calibration-"+str(w))
-            if w==390:
-                field("opacity").focus()
-                page.locator(".v17-calibration-controls").evaluate("el=>el.scrollIntoView({block:'end'})")
-                report["checks"].append({"case":"mobile_control_scroll_stop",**stop_target()})
-                visible=page.locator("#v17CalFrame").evaluate("""el=>{const r=el.getBoundingClientRect(),h=document.querySelector('.st-topbar').getBoundingClientRect();return {top:r.top,bottom:r.bottom,headerBottom:h.bottom,viewport:innerHeight,visible:r.top>=h.bottom-1&&r.bottom<=innerHeight+1}}""")
-                assert visible["visible"],visible
-                report["checks"].append({"case":"mobile_control_scroll_preview",**visible})
-                shot("v17-m05-mobile-controls")
-        page.locator("#v17CalFreeze").click()
-        expect(page.locator("#v17CalImage")).to_be_hidden()
-        page.locator("#v17Discard").click()
-        expect(page.locator("#v17DraftCount")).to_have_text("0 unsaved changes")
-        page.locator("#v17Reset").click()
-        if page.locator("#v17Discard").is_enabled():page.locator("#v17Discard").click()
-        assert api.get(origin+"/api/settings").json()["settings"]==before
-        field("turn_rate_visual_scale").fill("")
-        page.locator("#v17Apply").click()
-        expect(page.locator("#v17SettingsStatus")).to_contain_text("Invalid value")
-        assert not [r for r in requests[mark:] if r[0]=="POST"]
-        field("turn_rate_visual_scale").fill(str(new))
-        with page.expect_request(lambda r:r.method=="POST" and r.url.endswith("/api/settings/apply")) as sent:
-            page.locator("#v17Apply").click()
-        assert sent.value.post_data_json["changes"]=={"manual_drive.overlay.turn_rate_visual_scale":new}
-        expect(page.locator("#v17SettingsStatus")).to_contain_text("Applied and read back")
-        after=deepcopy(before);after["manual_drive"]["overlay"]["turn_rate_visual_scale"]=new
-        assert api.get(origin+"/api/settings").json()["settings"]==after
-        page.reload(wait_until="domcontentloaded")
-        expect(page.locator("#v17SettingsStatus")).to_contain_text("Saved settings loaded")
-        page.get_by_role("button",name="Overlays",exact=True).click()
-        expect(field("turn_rate_visual_scale")).to_have_value(str(new))
-        expect(page.locator("#v17DraftCount")).to_have_text("0 unsaved changes")
-        expect(page.locator("#v17CalImage")).to_be_hidden()
-        neutral();report["checks"].append({"case":"draft_reset_discard_apply_reload","changed_keys":sent.value.post_data_json["changes"],"posts":len([r for r in requests[mark:] if r[0]=="POST"])})
-        assert len([r for r in requests[mark:] if r[0]=="POST"])==1
-        # Persist a second visibly different alignment value and verify the
-        # unmodified production Manual renderer on a fresh page, with zero input.
-        base=86 if after["manual_drive"]["overlay"]["base_y"]!=86 else 83
-        field("base_y").fill(str(base));page.locator("#v17Apply").click()
-        expect(page.locator("#v17SettingsStatus")).to_contain_text("Applied and read back")
-        after["manual_drive"]["overlay"]["base_y"]=base
-        assert api.get(origin+"/api/settings").json()["settings"]==after
-        test_input(0,0)
-        projected=compare(0,0,"manual",after["manual_drive"]["overlay"],motor)
-        page.goto(origin+"/drive?mode=manual",wait_until="domcontentloaded")
-        expect(page.locator("body")).to_have_attribute("data-pisd-v17-ready","true")
-        for id,key in (("mdrvOverlaySurface","surfacePath"),("mdrvOverlayPathWide","leftPath"),("mdrvOverlayPathGuide","rightPath"),("mdrvOverlayPath","centerPath")):
-            expect(page.locator("#"+id)).to_have_attribute("d",projected[key],timeout=15000)
-        neutral()
-        # Record one isolated session through the existing Manual controls.
+            assert page.evaluate("document.documentElement.scrollWidth<=innerWidth+1")
+            page.locator("#mdrvStopTop").scroll_into_view_if_needed()
+            hit=page.locator("#mdrvStopTop").evaluate("""el=>{const r=el.getBoundingClientRect(),e=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return {hit:e===el||el.contains(e),rect:[r.x,r.y,r.width,r.height]}}""")
+            assert hit["hit"] and hit["rect"][2]>=44 and hit["rect"][3]>=44,hit
+            report["checks"].append({"case":"classic_camera_alignment_and_stop","viewport":[w,h],"stop":hit})
+            page.locator("#mdrvPreviewFrame").scroll_into_view_if_needed();shot("v17-m05-classic-"+str(w))
+        base=86 if overlay["base_y"]!=86 else 83
+        overlay=save_field("base_y",base)
+        open_classic("manual")
+        compare(0,0,"manual",overlay,motor)
+        # Genuine recording with the saved calibration, not simulated
+        # observation. No route interception is active during recording.
+        page.locator("#mdrvLiveCamera").click()
+        expect(page.locator("#mdrvPreviewFrame")).to_have_attribute("data-preview-mode","live",timeout=15000)
         page.locator("#mdrvRecordToggle").click()
-        expect(page.locator("#mdrvRecordingIndicator")).to_have_attribute("data-v17-capture-state","active",timeout=15000)
-        state=api.get(origin+"/api/recording/status").json()["recording"]
-        sid=state["active_session"]["session_id"]
+        expect(page.locator("#mdrvRecordingIndicator")).to_have_attribute("data-recording","on",timeout=15000)
+        state=api.get(origin+"/api/recording/status").json()["recording"];sid=state["active_session"]["session_id"]
         page.wait_for_timeout(1100)
         page.locator("#mdrvRecordToggle").click()
-        expect(page.locator("#mdrvRecordingIndicator")).to_have_attribute("data-v17-capture-state","off",timeout=15000)
+        expect(page.locator("#mdrvRecordingIndicator")).to_have_attribute("data-recording","off",timeout=15000)
         item=next(x for x in api.get(origin+"/api/recording/items").json()["collections"]["recordings"] if x["id"].endswith(sid))
         raw=api.get(origin+"/api/recording/download.zip",params={"kind":"recording","id":item["id"]})
         assert raw.ok
-        import io,zipfile
-        from PIL import Image
         target=output/"v17-m05-calibrated-recording.zip";target.write_bytes(raw.body())
+        expected_overlay={**overlay,"physical_overlay":before["manual_drive"]["physical_overlay"]}
         with zipfile.ZipFile(target) as z:
             assert z.testzip() is None
-            prefix=next(n for n in z.namelist() if n.endswith("/manifest.json")).rsplit("/",1)[0]
+            prefix=next(name for name in z.namelist() if name.endswith("/manifest.json")).rsplit("/",1)[0]
             manifest=json.loads(z.read(prefix+"/manifest.json"))
             metadata=json.loads(z.read(prefix+"/overlay_settings.json"))
             rows=[json.loads(v) for v in z.read(prefix+"/records.jsonl").splitlines()]
             labels=[json.loads(v) for v in z.read(prefix+"/labels.jsonl").splitlines()]
             assert len(rows)==len(labels)==manifest["frame_count"]>0 and not manifest["running"]
-            assert metadata["overlay_settings"]==manifest["overlay_settings"]==after["manual_drive"]["overlay"]
+            assert metadata["overlay_settings"]==manifest["overlay_settings"]==expected_overlay
             for row,label in zip(rows,labels):
-                assert row["overlay_settings"]==label["overlay_settings"]==after["manual_drive"]["overlay"]
+                assert row["overlay_settings"]==label["overlay_settings"]==expected_overlay
                 assert row["training_label"]==label and label["steering"]==label["throttle"]==0
                 with Image.open(io.BytesIO(z.read(prefix+"/"+label["frame"]))) as im:im.load()
-        report["checks"].append({"case":"production_manual_renderer_and_recording_metadata","frames":len(rows),"file":target.name,"sha256":hashlib.sha256(target.read_bytes()).hexdigest(),"overlay":after["manual_drive"]["overlay"]})
+        report["checks"].append({"case":"production_manual_renderer_and_recording_metadata","frames":len(rows),
+            "file":target.name,"sha256":hashlib.sha256(target.read_bytes()).hexdigest(),"overlay":expected_overlay})
         neutral()
-        # Switch only the real saved steering-mode preference via the guarded
-        # settings transaction, then re-open calibration. No motion commands.
+        # Retain the original fixed AI profile cases independently of the
+        # manual calibration and the actual saved steering-mode fallback.
+        open_classic("ai")
+        for s,t in ((0,.4),(-.65,.4),(.65,.4),(0,0),(.65,-.4),(.55,.4)):
+            compare(s,t,"ai",fixed,motor)
         fallback="arcade_mix" if motor["steering_mode"]!="arcade_mix" else "turn_rate"
-        current=api.get(origin+"/api/settings").json()["settings"]
-        changed=api.post(origin+"/api/settings/apply",headers={"X-PiSD-Settings-Transaction":"1"},data={"expected":current,"changes":{"motor.steering_mode":fallback}})
+        prior=current()
+        changed=api.post(origin+"/api/settings/apply",headers={"X-PiSD-Settings-Transaction":"1"},data={"expected":prior,"changes":{"motor.steering_mode":fallback}})
         assert changed.ok,changed.text()
-        current=api.get(origin+"/api/settings").json()["settings"]
-        assert current["motor"]["steering_mode"]==fallback
-        page.goto(origin+"/settings?layout=v17&return=manual",wait_until="domcontentloaded")
-        expect(page.locator("#v17SettingsStatus")).to_contain_text("Saved settings loaded")
-        page.get_by_role("button",name="Overlays",exact=True).click();choose("both")
-        for steering,t in ((-.35,.4),(0,0),(.35,.4),(.35,-.4)):
-            test_input(steering,t)
-            for profile,settings in (("manual",current["manual_drive"]["overlay"]),("ai",fixed)):
-                g=compare(steering,t,profile,settings,current["motor"])
-                assert g["steeringMode"]==fallback
+        updated=current();assert updated["motor"]["steering_mode"]==fallback
+        for profile,settings in (("manual",updated["manual_drive"]["overlay"]),("ai",fixed)):
+            open_classic(profile)
+            for s,t in ((-.35,.4),(0,0),(.35,.4),(.35,-.4)):
+                assert compare(s,t,profile,settings,updated["motor"])["steeringMode"]==fallback
         report["checks"].append({"case":"real_saved_motor_mode_fallback","mode":fallback})
-        # Replay the serialized measurements against the production helper
-        # after all draft edits. This catches stale/mutable evidence inputs
-        # even when each original in-browser comparison passed.
         serialized=json.loads(json.dumps([c for c in report["checks"] if c["case"]=="helper_parity"],allow_nan=False))
-        replay=page.evaluate("""cases=>cases.map(c=>{
-            const g=PiSDOverlayGeometry.roadGuideGeometry({steering:c.steering,throttle:c.throttle,settings:c.settings,defaults:c.defaults,motorSettings:c.motor});
-            return {center:g.centerPath,end:g.end,mode:g.steeringMode,reverse:g.movingReverse,
-                groups:c.actual_groups.map(a=>({
-                    paths:['leftPath','rightPath','centerPath','surfacePath'].every(k=>a.paths[k]===g[k]),
-                    points:['start','end'].every(k=>Math.abs(a.points[k][0]-g[k].x)<=.0051&&Math.abs(a.points[k][1]-g[k].y)<=.0051),
-                    visibility:a.visible===!g.movingReverse}))};
-        })""",serialized)
+        replay=page.evaluate("""cases=>cases.map(c=>PiSDOverlayGeometry.roadGuideGeometry({steering:c.steering,throttle:c.throttle,settings:c.settings,defaults:c.defaults,motorSettings:c.motor}))""",serialized)
         assert len(serialized)==len(replay)==41
-        for c,r in zip(serialized,replay):
-            assert hashlib.sha256(r["center"].encode()).hexdigest()==c["path_sha256"],c
-            assert r["end"]==c["end"] and r["mode"]==c["steering_mode"] and r["reverse"]==c["reverse"],c
-            assert len(r["groups"])==2 and all(all(g.values()) for g in r["groups"]),c
+        for case,g in zip(serialized,replay):
+            assert hashlib.sha256(g["centerPath"].encode()).hexdigest()==case["path_sha256"]
+            assert g["end"]==case["end"] and g["steeringMode"]==case["steering_mode"] and g["movingReverse"]==case["reverse"]
+            assert all(case["actual"]["paths"][key]==g[key] for key in ("leftPath","rightPath","centerPath","surfacePath"))
+            assert all(abs(case["actual"]["points"][key][i]-g[key][axis])<=.0051 for key in ("start","end") for i,axis in enumerate(("x","y")))
+            assert all(v==0 if g["movingReverse"] else v>0 for v in case["actual"]["opacity"].values())
         report["checks"].append({"case":"serialized_geometry_replay","cases":len(replay),"passed":len(replay)})
+        assert not [r for r in requests if r[0]=="POST" and r[1].endswith(("/api/control/manual","/api/ai/start","/api/v17/authority/claim"))],requests
         neutral();assert not errors,errors
     finally:
+        # Remove any failed fixture before restoring actual runtime state.
+        page.unroute_all(behavior="wait")
         if api.get(origin+"/api/recording/status").json()["recording"].get("active_session"):
             api.post(origin+"/api/recording/stop",data={})
-        current=api.get(origin+"/api/settings").json()["settings"]
-        changes={"manual_drive.overlay."+k:v for k,v in before["manual_drive"]["overlay"].items() if current["manual_drive"]["overlay"].get(k)!=v}
-        if current["motor"]["steering_mode"]!=before["motor"]["steering_mode"]:
+        api.post(origin+"/api/control/stop",data={})
+        prior=current()
+        changes={"manual_drive.overlay."+k:v for k,v in before["manual_drive"]["overlay"].items() if prior["manual_drive"]["overlay"].get(k)!=v}
+        if prior["motor"]["steering_mode"]!=before["motor"]["steering_mode"]:
             changes["motor.steering_mode"]=before["motor"]["steering_mode"]
         if changes:
-            r=api.post(origin+"/api/settings/apply",headers={"X-PiSD-Settings-Transaction":"1"},data={"expected":current,"changes":changes})
+            r=api.post(origin+"/api/settings/apply",headers={"X-PiSD-Settings-Transaction":"1"},data={"expected":prior,"changes":changes})
             assert r.ok,r.text()
-        restored=api.get(origin+"/api/settings").json()["settings"]
-        assert restored==before
-        def config_digest(value):
-            return hashlib.sha256(json.dumps(value,sort_keys=True,separators=(",",":"),allow_nan=False).encode()).hexdigest()
-        report["configuration_roundtrip"]={"before_sha256":config_digest(before),"restored_sha256":config_digest(restored)}
+        restored=current();assert restored==before
+        def digest(value):return hashlib.sha256(json.dumps(value,sort_keys=True,separators=(",",":"),allow_nan=False).encode()).hexdigest()
+        report["configuration_roundtrip"]={"before_sha256":digest(before),"restored_sha256":digest(restored)}
         neutral();ctx.close()
         report["original_settings_restored"]=True;report["page_errors"]=errors
         (output/"v17-m05-calibration.json").write_text(json.dumps(report,indent=2))

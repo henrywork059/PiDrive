@@ -275,3 +275,7 @@ Base 94dc942, main 1925cf43. Exact four core workflows PASS; frame browser 46472
 ### 2026-12-01 — M03 responsive placement and scoped Settings checks
 
 Base ef9f06e, main 1925cf43. Four exact core workflows PASS; M01 matched comparison verified in actual artifact 15434160272, frame failed at M03 intentional mobile row. Reconcile orientation-specific assertion and retain containment, hit and keyboard checks. M04/M06 fixture updates to actual grouped category-scoped save/readback; add preservation of invalid draft in another category. Source-only; successor CI and artifacts pending. M05 Classic legacy calibration preservation and physical/release gates remain open. No merge or promotion.
+
+### 2026-12-01 — Snapshot transient feedback and Classic calibration reconciliation
+
+Base 70100d5; main 1925cf43. Four exact core CI workflows PASS, frame failed at M03 temporary Snapshot saved accessible label. Verify success and restoration explicitly. M05 replaced retired dual-preview fixture with 41 original input cases rendered by retained Classic controllers using read-only simulated observations, plus actual seven-field save/readback, draft/restore, camera, recording and steering-mode journeys. Evidence type explicitly separates simulated geometry from real persistence and physical safety. Source-only; exact successor qualification pending. D01–D10 unchanged; no version, merge or stable release change.

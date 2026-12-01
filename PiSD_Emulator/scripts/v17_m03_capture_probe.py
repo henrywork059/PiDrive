@@ -148,7 +148,18 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
         page.locator('#aiSaveSnapshot').click()
         expect(page.locator('#aiRecordingNotice')).to_contain_text('Snapshot saved:',timeout=15000)
         expect(page.locator('#aiRecordingNotice')).to_be_visible()
+        # Snapshot success intentionally replaces the accessible action
+        # label for 500ms. Verify acknowledgement and restoration before
+        # the ordinary capture placement cohort, not an arbitrary sleep.
+        snapshot=page.locator('#aiSaveSnapshot')
+        expect(snapshot).to_have_attribute('aria-label','Snapshot saved',timeout=500)
+        expect(snapshot).to_have_attribute('data-v17-snapshot-success','true')
+        expect(snapshot).to_have_attribute('aria-label','Capture snapshot',timeout=2000)
+        expect(snapshot).not_to_have_attribute('data-v17-snapshot-success','true')
+        expect(snapshot).to_be_enabled()
         expect(page.locator('#aiRecordingState')).to_have_attribute('data-v17-capture-state','active',timeout=15000)
+        assert status()['active_session']['session_id']==sid
+        report['checks'].append({'case':'snapshot_success_label_and_restore','session_id':sid,'recording_retained':True})
         neutral()
         placement('ai')
         report['checks'].append({'case':'stop_and_mode_transition_preserve_recording',**screenshot('v17-m03-ai.png')})
