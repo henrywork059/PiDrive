@@ -83,6 +83,8 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
         primary.click()
         wait(lambda: ai.status()["drive_output_enabled"] and not zero(runtime))
         expect(primary).to_have_attribute("aria-pressed","true",timeout=15000)
+        expect(page.locator("#aiReadyReason")).to_have_attribute("data-v17-header-warning","false")
+        expect(page.locator(".v17-readiness .pisd-readiness-reason")).to_have_css("clip-path","inset(50%)")
         return ai.status()["last_raw_prediction"]
     def stop_all():
         page.locator("#aiStopAll").click()
@@ -116,6 +118,8 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
         expect(mode_buttons).to_have_count(3)
         expect(page.locator("#v17DrivingModeDock #v17DrivingModeStatus")).to_have_count(0)
         expect(page.locator(".v17-ready-slot #v17DrivingModeStatus")).to_have_class(re.compile(r"\bv17-visually-hidden\b"))
+        expect(page.locator("#aiReadyReason")).to_have_attribute("data-v17-header-warning","false")
+        expect(page.locator(".v17-readiness .pisd-readiness-reason")).to_have_css("clip-path","inset(50%)")
         # A pending visual-only prediction has no actuator authority. Hold
         # its real server response, issue emergency STOP, then release it.
         # The old preview/config button has been intentionally retired.
@@ -556,6 +560,10 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
         assert controller.post("/api/scenarios/camera-fault",base_url=control_origin,json={"active":True}).status_code==200
         wait(lambda: ai.status()["camera_frame_fault_latched"] and zero(runtime) and not ai.status()["running"])
         expect(arm).not_to_be_checked(timeout=10000)
+        expect(page.locator("#aiReadyReason")).to_have_attribute("data-tone","danger")
+        expect(page.locator("#aiReadyReason")).to_have_attribute("data-v17-header-warning","true")
+        expect(page.locator(".v17-readiness .pisd-readiness-reason")).to_have_css("clip-path","none")
+        expect(page.locator("#aiReadyReason")).to_be_visible()
         shot("camera-fault")
         assert controller.post("/api/scenarios/camera-fault",base_url=control_origin,json={"active":False}).status_code==200
         seq=camera.get_jpeg_frame_info()[1]

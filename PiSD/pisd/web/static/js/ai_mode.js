@@ -106,6 +106,20 @@
       if (!element) continue;
       if (element.textContent !== readiness[key].text) element.textContent = readiness[key].text;
       if (element.dataset.tone !== readiness[key].tone) element.dataset.tone = readiness[key].tone;
+      if(unified&&key==='reason'){
+        // The header is for exceptions, not readiness instructions or
+        // normal virtual/idle/driving state. Keep the original live text
+        // for assistive technology and leave Classic projection unchanged.
+        const current=status?.ai_mode||status?.ai||{};
+        const reason=readiness.reason;
+        const critical=reason.tone==='danger'||
+          reason.text==='Hardware requested; physical motor adapter unavailable.'||
+          reason.text==='Motor adapter cannot be confirmed.'||
+          (current.drive_output_enabled===true&&
+            (status?.camera?.running!==true||!(Number(status?.camera?.frame_seq)>0)||current.model_ready!==true));
+        const flag=String(critical);
+        if(element.dataset.v17HeaderWarning!==flag)element.dataset.v17HeaderWarning=flag;
+      }
     }
     const ai = status?.ai_mode || status?.ai || {};
     for (const [element, value] of [

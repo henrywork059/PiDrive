@@ -68,6 +68,10 @@ class ObserverTests(unittest.TestCase):
                         self.assertFalse(ai.status()["model_ready"])
                         self.assertFalse(ai.status()["running"])
                         self.assertFalse(ai.status()["drive_output_enabled"])
+                        reason=frame.locator("#aiReadyReason")
+                        expect(reason).to_have_text("Load a compatible AI model to drive.", timeout=15000)
+                        expect(reason).to_have_attribute("data-v17-header-warning","false")
+                        expect(frame.locator(".v17-readiness .pisd-readiness-reason")).to_have_css("clip-path","inset(50%)")
                         prediction = frame.get_by_role("button", name="AI prediction only — no motor control")
                         expect(prediction).to_be_enabled(timeout=15000)
                         requests = []

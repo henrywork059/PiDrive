@@ -1295,3 +1295,13 @@ body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17DrivingModeDo
   body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17DrivingModeDock .v17-driving-mode-button:is(.v17-confirmed-glow,.v17-confirmed-off)::after {display:none}
   body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17DrivingModeDock .v17-driving-mode-button[aria-busy="true"]::after,body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17DrivingModeDock .v17-driving-mode-button.v17-refused-glow::after {animation:none!important;border-color:CanvasText;border-style:dashed;opacity:1}
 }
+
+/* V17 minimal AI header: clip the original readiness reason from first
+   paint unless the live projection identifies an exceptional warning.
+   Keep it in the accessibility tree. No change to Classic or safety state. */
+body.v17-cockpit-page[data-v17-unified="true"][data-pisd-v17="ai"] .v17-readiness .pisd-readiness-reason:not(:has(#aiReadyReason[data-v17-header-warning="true"])) {
+  position:absolute!important;width:1px!important;height:1px!important;
+  min-width:0!important;min-height:0!important;max-width:1px!important;
+  padding:0!important;margin:-1px!important;overflow:hidden!important;
+  clip-path:inset(50%)!important;white-space:nowrap!important;border:0!important;
+}

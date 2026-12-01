@@ -260,7 +260,7 @@
   const dock=document.getElementById("v17DrivingModeDock");if(!dock)return;
   const buttons=[...dock.querySelectorAll("[data-drive-mode]")],notice=document.getElementById("v17DrivingModeStatus");
   const names={steering_and_throttle:"AI throttle",steering_manual_throttle:"Manual throttle",steering_only:"Fixed throttle"};
-  let observed=null,offline=true,busy=false,errorText="";
+  let observed=null,offline=true,busy=false,errorText="",hasObservation=false;
   // Presentation-only confirmation token; never creates or retains authority.
   let glowEpoch=0,refusalEpoch=0,refusalTimer=null;
   function clearGlow(){for(const button of buttons){button.classList.remove("v17-confirmed-glow");button.classList.remove("v17-confirmed-off");}}
@@ -302,7 +302,8 @@
     }
     dock.setAttribute("aria-busy",String(busy));
     if(busy)return;
-    if(!known)message("AI state unverified · STOP available","warning");
+    if(!hasObservation)message("Checking driving mode…");
+    else if(!known)message("AI state unverified · STOP available","warning");
     else if(errorText)message(errorText,"error");
     else if(active)message(names[mode]+" active","good");
     else if(ai.running||ai.drive_output_enabled)message("AI state inconsistent · STOP available","warning");
@@ -310,7 +311,7 @@
   }
   window.PiSDV17DrivingModes={
     isConfirmed:()=>!offline&&Boolean(names[(observed?.ai_mode||observed?.ai)?.settings?.output_mode]),
-    observe(status,lost){observed=status;offline=lost;if(lost||status?.safety?.latched===true||(status?.ai_mode||status?.ai)?.camera_frame_fault_latched===true)cancelFeedback();render();}
+    observe(status,lost){hasObservation=true;observed=status;offline=lost;if(lost||status?.safety?.latched===true||(status?.ai_mode||status?.ai)?.camera_frame_fault_latched===true)cancelFeedback();render();}
   };
   for(const button of buttons)button.addEventListener("animationend",event=>{
     if(event.animationName==="v17-prediction-outward")button.classList.remove("v17-confirmed-glow");
