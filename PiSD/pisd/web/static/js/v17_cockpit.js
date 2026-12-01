@@ -597,9 +597,13 @@
     status: (state, message) => {
       document.body.dataset.pisdV17Transition = state;
       nav?.setAttribute("aria-busy", String(state === "pending"));
-      // A confirmed transition needs no banner. Pending/unconfirmed STOP
-      // remains visible until backend acknowledgement.
-      showAuthorityWarning(state === "confirmed" ? "" : message);
+      // A routine internal mode-change pause already has the button's
+      // pending animation. Never flash its progress in the header.
+      // Emergency STOP pending, failed STOP and navigation/settings
+      // transitions retain their existing visible safety feedback.
+      const routineModePause=unified&&document.body.dataset.v17AIActivationPending==="true"&&
+        state==="pending"&&message==="Pausing driving — awaiting STOP.";
+      showAuthorityWarning(state==="confirmed"||routineModePause ? "" : message);
     },
     navigate: url => window.location.assign(url),
   });

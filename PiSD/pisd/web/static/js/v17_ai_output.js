@@ -280,10 +280,11 @@
   document.getElementById("aiStopAll")?.addEventListener("click",cancelFeedback);
   function message(s,tone="neutral"){
     if(notice.textContent!==s)notice.textContent=s;notice.dataset.tone=tone;
-    // Routine active/inactive/progress text stays available to AT, not
-    // below the dock. Preserve STOP confirmation, unknown and fault warnings.
+    // No routine text at any point in a mode selection. The live region
+    // is outside the dock from first paint; only exceptional warnings
+    // appear in the header, with the existing ordinary refusal policy.
     notice.classList.toggle("v17-visually-hidden",
-      (tone==="neutral"&&s!=="Confirming STOP…")||tone==="good"||
+      tone==="neutral"||tone==="good"||
       (tone==="error"&&s==="Mode or driving readiness not confirmed"));
   }
   function render(){

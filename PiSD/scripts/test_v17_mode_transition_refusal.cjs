@@ -42,8 +42,10 @@ assert.ok(f.notice.classes.has("v17-visually-hidden"));
 const b=f.buttons[0];
 f.setAction(async(event,mode,notify)=>{
   assert.equal(b.attrs["aria-busy"],"true");
-  notify("Confirming STOP…");
-  assert.equal(f.notice.classes.has("v17-visually-hidden"),false);
+  for(const progress of ["Confirming STOP…","Saving driving mode…","Requesting driving authority…","Starting AI…"]){
+    notify(progress);
+    assert.ok(f.notice.classes.has("v17-visually-hidden"),progress);
+  }
   f.state.ai_mode.running=true;f.state.ai_mode.drive_output_enabled=true;
   f.observe();notify("AI driving active","good");
 });

@@ -114,6 +114,8 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
         expect(page.locator("#aiPreviewFrame")).to_have_attribute("data-preview-mode","live",timeout=15000)
         expect(pad).to_be_visible()
         expect(mode_buttons).to_have_count(3)
+        expect(page.locator("#v17DrivingModeDock #v17DrivingModeStatus")).to_have_count(0)
+        expect(page.locator(".v17-ready-slot #v17DrivingModeStatus")).to_have_class(re.compile(r"\bv17-visually-hidden\b"))
         # A pending visual-only prediction has no actuator authority. Hold
         # its real server response, issue emergency STOP, then release it.
         # The old preview/config button has been intentionally retired.
@@ -189,9 +191,28 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
                 return handle
             page.route("**/api/settings/apply",hold_cas)
             try:
+                # Capture transient presentation mutations throughout the
+                # genuine mode transaction, not just its final state.
+                page.evaluate("""()=>{
+                    const status=document.querySelector('#v17DrivingModeStatus');
+                    const header=document.querySelector('.v17-authority-warning');
+                    window.__v17RoutineTextLeaks=[];
+                    const check=()=>{
+                        if(!status.classList.contains('v17-visually-hidden')&&status.dataset.tone==='neutral')
+                            window.__v17RoutineTextLeaks.push(status.textContent);
+                        if(!header.hidden&&header.textContent==='Pausing driving — awaiting STOP.')
+                            window.__v17RoutineTextLeaks.push(header.textContent);
+                    };
+                    window.__v17RoutineTextObserver=new MutationObserver(check);
+                    for(const el of [status,header])window.__v17RoutineTextObserver.observe(el,{attributes:true,childList:true,characterData:true,subtree:true});
+                    check();
+                }""")
                 selected.click()
                 wait_for_route_callbacks(page,held,timeout_s=10)
                 idle()
+                expect(page.locator("#v17DrivingModeDock #v17DrivingModeStatus")).to_have_count(0)
+                expect(page.locator("#v17DrivingModeStatus")).to_have_class(re.compile(r"\bv17-visually-hidden\b"))
+                assert page.evaluate("()=>{window.__v17RoutineTextObserver.disconnect();return window.__v17RoutineTextLeaks}")==[]
                 page.on("request",observe)
                 control_handler=stop_handler("/api/control/stop")
                 ai_handler=stop_handler("/api/ai/stop")
@@ -207,6 +228,8 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
                             page.wait_for_timeout(10)
                         assert "/api/control/stop" in acknowledgements
                         expect(page.locator("body")).to_have_attribute("data-pisd-v17-transition","pending")
+                        expect(page.locator(".v17-authority-warning")).to_contain_text("waiting for neutral confirmation")
+                        expect(page.locator(".v17-authority-warning")).to_be_visible()
                         idle()
                         pending_route,pending_response=held_ai.pop()
                         pending_route.fulfill(response=pending_response)

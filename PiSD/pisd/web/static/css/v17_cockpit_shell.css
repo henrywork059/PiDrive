@@ -917,7 +917,7 @@ body.v17-cockpit-page .v17-driving-mode-button.v17-confirmed-glow[aria-pressed="
 @keyframes v17-confirmed-mode-glow {0%{box-shadow:0 0 0 #57ffed00}40%{box-shadow:0 0 15px 3px #57ffed99}100%{box-shadow:0 0 0 #57ffed00}}
 body.v17-cockpit-page .v17-driving-mode-button:disabled {opacity:.6;cursor:not-allowed}
 body.v17-cockpit-page .v17-driving-mode-button:focus-visible {outline:2px solid var(--v17-shell-teal);outline-offset:2px}
-body.v17-cockpit-page #v17DrivingModeStatus {grid-column:1/-1;font-size:.68rem;text-align:center;line-height:1.25;color:var(--v17-shell-muted,#aab3bf);max-width:156px;overflow-wrap:anywhere}
+body.v17-cockpit-page #v17DrivingModeStatus {display:block;font-size:inherit;line-height:1.25;overflow-wrap:anywhere}
 body.v17-cockpit-page #v17DrivingModeStatus[data-tone="error"] {color:#ff8c93}
 body.v17-cockpit-page #v17DrivingModeStatus[data-tone="warning"] {color:#ffbd57}
 body.v17-cockpit-page[data-v17-unified="true"] #v17JoystickDock {bottom:calc(12px + env(safe-area-inset-bottom))}
@@ -1009,10 +1009,6 @@ body.v17-cockpit-page[data-v17-unified="true"] #v17DrivingModeDock {
   transform:translateX(-50%)!important;
   width:max-content;max-width:calc(100% - 16px);
   box-sizing:border-box;grid-template-columns:repeat(3,44px);column-gap:8px;
-}
-body.v17-cockpit-page[data-v17-unified="true"] #v17DrivingModeStatus {
-  width:100%;max-width:none;min-width:0;
-  max-height:3.75em;overflow:auto;overflow-wrap:anywhere;
 }
 body.v17-cockpit-page[data-v17-unified="true"] #v17JoystickDock {
   inset:auto var(--v17-edge) var(--v17-side-bottom) auto!important;
