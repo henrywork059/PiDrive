@@ -804,43 +804,118 @@ body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage > #aiPreviewFrame
   }
 }
 
-/* A confirmed snapshot receives a single 500ms acknowledgement.
-   It never fires on a click alone, a failed save, or a status poll. */
-body.v17-cockpit-page #v17CameraStage .v17-snapshot-button[data-v17-snapshot-success="true"] {
-  --v17-capture-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12 4 4L19 6'/%3E%3C/svg%3E");
-}
+/* Owner-approved shutter feedback: 800ms confirmed success, 900ms
+   unconfirmed failure. Decorative layers never own input or change layout. */
+body.v17-cockpit-page .v17-snapshot-fx { display: none; pointer-events: none; }
 @media (forced-colors: none) {
-  body.v17-cockpit-page #v17CameraStage .v17-snapshot-button[data-v17-snapshot-success="true"] {
-    color: var(--v17-control-teal) !important;
-    background: var(--v17-control-teal-bg) !important;
-    border-color: var(--v17-control-teal) !important;
-    transition: none !important;
+  body.v17-cockpit-page #v17CameraStage .v17-snapshot-button {
+    overflow: visible !important;
+    --snapshot-teal: var(--v17-control-teal);
+    --snapshot-amber: var(--v17-control-amber);
+  }
+  body.v17-cockpit-page #v17CameraStage .v17-snapshot-button::before { z-index: 1; }
+  body.v17-cockpit-page #v17CameraStage .v17-snapshot-button[aria-busy="true"]::after {
+    border-top-color: currentColor; border-right-color: currentColor;
+  }
+  body.v17-cockpit-page #v17CameraStage .v17-snapshot-button:is([data-v17-snapshot-success="true"],[data-v17-snapshot-failure="true"])::after { display: none; }
+  body.v17-cockpit-page #v17CameraStage .v17-snapshot-button .v17-snapshot-fx {
+    position: absolute; box-sizing: border-box; opacity: 0; pointer-events: none;
+  }
+  body.v17-cockpit-page #v17CameraStage .v17-snapshot-button .v17-snapshot-surface {
+    inset: 0; border-radius: 50%; border: 1px solid var(--snapshot-teal);
+    background: var(--v17-control-teal-bg);
+  }
+  body.v17-cockpit-page #v17CameraStage .v17-snapshot-button :is(.v17-snapshot-check,.v17-snapshot-warning) {
+    left: 50%; top: 50%; width: 58%; height: 58%; transform: translate(-50%,-50%);
+    z-index: 2; background: var(--snapshot-teal);
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12 4 4L19 6'/%3E%3C/svg%3E") center / contain no-repeat;
+  }
+  body.v17-cockpit-page #v17CameraStage .v17-snapshot-button .v17-snapshot-warning {
+    background: var(--snapshot-amber);
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3L22 21H2Z M12 9v5 M12 17h.01'/%3E%3C/svg%3E") center / contain no-repeat;
+  }
+  body.v17-cockpit-page #v17CameraStage .v17-snapshot-button :is(.v17-snapshot-ring,.v17-snapshot-wave) {
+    inset: 0; border: 2px solid var(--snapshot-teal); border-radius: 50%;
+  }
+  body.v17-cockpit-page #v17CameraStage .v17-snapshot-button .v17-snapshot-rays {
+    inset: -4px; border-radius: 50%;
+    background: repeating-conic-gradient(transparent 0deg 17deg,var(--snapshot-teal) 18deg 21deg,transparent 22deg 45deg);
+    mask: radial-gradient(transparent 0 65%,black 67% 95%,transparent 97%);
   }
   body.v17-cockpit-page #v17CameraStage .v17-snapshot-button[data-v17-snapshot-success="true"]::before {
-    animation: v17-snapshot-pop 500ms cubic-bezier(.2,.7,.2,1) both;
+    animation: v17-snapshot-shutter 800ms both;
   }
-  body.v17-cockpit-page #v17CameraStage .v17-snapshot-button[data-v17-snapshot-success="true"]::after {
-    content: "";
-    position: absolute;
-    inset: 1px;
-    border: 2px solid var(--v17-control-teal);
-    border-radius: 50%;
-    pointer-events: none;
-    animation: v17-snapshot-wave 500ms ease-out both;
+  body.v17-cockpit-page #v17CameraStage .v17-snapshot-button[data-v17-snapshot-success="true"] :is(.v17-snapshot-surface,.v17-snapshot-check,.v17-snapshot-ring,.v17-snapshot-wave,.v17-snapshot-rays) { display: block; }
+  body.v17-cockpit-page #v17CameraStage .v17-snapshot-button[data-v17-snapshot-success="true"] .v17-snapshot-surface { animation: v17-snapshot-surface 800ms both; }
+  body.v17-cockpit-page #v17CameraStage .v17-snapshot-button[data-v17-snapshot-success="true"] .v17-snapshot-check { animation: v17-snapshot-check 800ms both; }
+  body.v17-cockpit-page #v17CameraStage .v17-snapshot-button[data-v17-snapshot-success="true"] .v17-snapshot-ring { animation: v17-snapshot-ring 800ms both; }
+  body.v17-cockpit-page #v17CameraStage .v17-snapshot-button[data-v17-snapshot-success="true"] .v17-snapshot-wave { animation: v17-snapshot-wave 800ms both; }
+  body.v17-cockpit-page #v17CameraStage .v17-snapshot-button[data-v17-snapshot-success="true"] .v17-snapshot-rays { animation: v17-snapshot-burst 800ms both; }
+  body.v17-cockpit-page #v17CameraStage .v17-snapshot-button[data-v17-snapshot-failure="true"]::before { animation: v17-snapshot-hide 900ms both; }
+  body.v17-cockpit-page #v17CameraStage .v17-snapshot-button[data-v17-snapshot-failure="true"] :is(.v17-snapshot-surface,.v17-snapshot-warning,.v17-snapshot-ring) { display: block; }
+  body.v17-cockpit-page #v17CameraStage .v17-snapshot-button[data-v17-snapshot-failure="true"] .v17-snapshot-surface {
+    border-color: var(--snapshot-amber); background: var(--v17-control-amber-bg);
+    animation: v17-snapshot-amber 900ms both;
   }
+  body.v17-cockpit-page #v17CameraStage .v17-snapshot-button[data-v17-snapshot-failure="true"] .v17-snapshot-warning { animation: v17-snapshot-shake 900ms both; }
+  body.v17-cockpit-page #v17CameraStage .v17-snapshot-button[data-v17-snapshot-failure="true"] .v17-snapshot-ring { border-color: var(--snapshot-amber); animation: v17-snapshot-double-pulse 900ms both; }
 }
-@keyframes v17-snapshot-pop {
-  0% { transform: translate(-50%,-50%) scale(.65); }
-  38% { transform: translate(-50%,-50%) scale(1.35); }
-  68% { transform: translate(-50%,-50%) scale(.92); }
-  100% { transform: translate(-50%,-50%) scale(1); }
+@keyframes v17-snapshot-shutter {
+  0% { transform: translate(-50%,-50%) scale(1); opacity: 1; }
+  14% { transform: translate(-50%,-50%) scale(.4); opacity: 1; }
+  22%,70% { transform: translate(-50%,-50%) rotate(-90deg) scale(.5); opacity: 0; }
+  100% { transform: translate(-50%,-50%) rotate(0deg) scale(1); opacity: 1; }
+}
+@keyframes v17-snapshot-check {
+  0%,14% { transform: translate(-50%,-50%) scale(.5); opacity: 0; }
+  30% { transform: translate(-50%,-50%) scale(1.7); opacity: 1; }
+  50%,65% { transform: translate(-50%,-50%) scale(1.12); opacity: 1; }
+  85%,100% { transform: translate(-50%,-50%) rotate(90deg) scale(.5); opacity: 0; }
+}
+@keyframes v17-snapshot-surface {
+  0%,100% { opacity: 0; box-shadow: none; }
+  24% { opacity: 1; box-shadow: 0 0 38px var(--snapshot-teal); }
+  42%,72% { opacity: 1; box-shadow: 0 0 15px color-mix(in srgb,var(--snapshot-teal) 40%,transparent); }
+}
+@keyframes v17-snapshot-ring {
+  0%,15% { opacity: 0; transform: scale(.8); }
+  28% { opacity: 1; transform: scale(1.05); }
+  72% { opacity: .8; } 100% { opacity: 0; }
 }
 @keyframes v17-snapshot-wave {
-  0% { transform: scale(.75); opacity: 1; }
-  100% { transform: scale(1.32); opacity: 0; }
+  0%,15% { opacity: 0; transform: scale(.85); }
+  24% { opacity: 1; } 75%,100% { opacity: 0; transform: scale(2.05); }
 }
-@media (prefers-reduced-motion: reduce) {
-  body.v17-cockpit-page #v17CameraStage .v17-snapshot-button[data-v17-snapshot-success="true"]::after { display: none; }
+@keyframes v17-snapshot-burst {
+  0%,16% { opacity: 0; transform: scale(.8); }
+  27% { opacity: 1; transform: scale(1.3); }
+  65%,100% { opacity: 0; transform: scale(1.8); }
+}
+@keyframes v17-snapshot-hide { 0%,100% { opacity: 1; } 15%,85% { opacity: 0; } }
+@keyframes v17-snapshot-amber {
+  0%,100% { opacity: 0; box-shadow: none; }
+  25%,65% { opacity: 1; box-shadow: 0 0 20px color-mix(in srgb,var(--snapshot-amber) 47%,transparent); }
+  45% { opacity: 1; box-shadow: 0 0 4px color-mix(in srgb,var(--snapshot-amber) 20%,transparent); }
+}
+@keyframes v17-snapshot-shake {
+  0% { opacity: 0; transform: translate(-50%,-50%); }
+  15% { opacity: 1; transform: translate(calc(-50% - 5px),-50%); }
+  25% { opacity: 1; transform: translate(calc(-50% + 5px),-50%); }
+  35% { opacity: 1; transform: translate(calc(-50% - 3px),-50%); }
+  45% { opacity: 1; transform: translate(calc(-50% + 3px),-50%); }
+  55%,80% { opacity: 1; transform: translate(-50%,-50%); }
+  100% { opacity: 0; transform: translate(-50%,-50%); }
+}
+@keyframes v17-snapshot-double-pulse {
+  0%,100% { opacity: 0; transform: scale(1); }
+  25%,65% { opacity: 1; transform: scale(1.3); }
+  45% { opacity: .2; transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) and (forced-colors: none) {
+  body.v17-cockpit-page #v17CameraStage .v17-snapshot-button:is([data-v17-snapshot-success="true"],[data-v17-snapshot-failure="true"])::before { opacity: 0; }
+  body.v17-cockpit-page #v17CameraStage .v17-snapshot-button[data-v17-snapshot-success="true"] :is(.v17-snapshot-surface,.v17-snapshot-check,.v17-snapshot-ring),
+  body.v17-cockpit-page #v17CameraStage .v17-snapshot-button[data-v17-snapshot-failure="true"] :is(.v17-snapshot-surface,.v17-snapshot-warning,.v17-snapshot-ring) { opacity: 1; }
+  body.v17-cockpit-page #v17CameraStage .v17-snapshot-button :is(.v17-snapshot-wave,.v17-snapshot-rays) { display: none !important; }
 }
 
 /* Prediction messages remain accessible and available on the button tooltip,

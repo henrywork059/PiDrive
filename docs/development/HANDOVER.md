@@ -367,3 +367,7 @@ PR #153 1.2.0 initial 237e13a571bf6eed43ce76b5f2c943fd6accce7f: 9/10 workflows P
 ### 2026-12-02 — V17-D05 translucent AI prediction surface
 
 Owner requests translucent fill. Separate source candidate from PR #153 8618a44c586200dbf725e81427f2aff95a5f5e9b; #154 remains independent. Both existing prediction SVGs reuse the production closed surface polygon, amber fill opacity .18, dashed edges and all visibility/STOP/authority guards unchanged. Version 1.2.0 unchanged. Existing real legacy and opt-in physical emulator browser assertions extended; JS syntax checked, local Git DNS blocked, no runtime or screenshot evidence yet. Mandatory exact candidate and combined release CI, visual review and owner acceptance pending. No merge, physical test, stable promotion or deployment. See PiSD/PATCH_NOTES/V17_PREDICTION_CORRIDOR_FILL_20261202.md.
+
+### 2026-12-02 — owner-approved snapshot animation
+
+V17-D06/BR-D08/BR-D14; all eight design choices approved, source implementation prepared on #155 2db3bed92bcf9c4b3debb8bb4ca786b919095dc2. Shared HUD and AI/Manual acknowledgement paths; 800ms shutter/teal 170% check/205% wave/radial burst/rotation, 900ms amber shake/double pulse, neutral pending and static reduced motion. M03 browser evidence expanded; JS syntax parsed; local checkout DNS blocked. Runtime qualification and actual design/UX evidence OPEN. No merge, promotion, deployment or physical test. See PiSD/PATCH_NOTES/V17_SNAPSHOT_ANIMATION_20261202.md.

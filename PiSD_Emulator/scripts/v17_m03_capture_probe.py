@@ -175,16 +175,54 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
         expect(page.locator("#v17DrivingModeDock [aria-pressed='true']")).to_have_count(0)
         expect(page.locator('#aiRecordingState')).to_have_attribute('data-v17-capture-state','active',timeout=15000)
         assert status()['active_session']['session_id']==sid
-        page.locator('#aiSaveSnapshot').click()
+        snapshot=page.locator('#aiSaveSnapshot')
+        report['checks'].append({'case':'snapshot_idle',**screenshot('v17-m03-snapshot-idle.png')})
+        held=[]
+        page.route('**/api/recording/capture',lambda route:held.append(route))
+        snapshot.click()
+        expect(snapshot).to_have_attribute('aria-busy','true')
+        expect(snapshot).to_be_disabled()
+        expect(snapshot).not_to_have_attribute('data-v17-snapshot-success','true')
+        expect(snapshot).not_to_have_attribute('data-v17-snapshot-failure','true')
+        wait_for_route_callbacks(page,held)
+        assert snapshot.evaluate("(el)=>getComputedStyle(el,'::after').animationName==='v17-request-spin'")
+        report['checks'].append({'case':'snapshot_pending',**screenshot('v17-m03-snapshot-pending.png')})
+        held.pop().fulfill(status=503,content_type='application/json',body=json.dumps({'ok':False,'code':'PISD-REC-002','message':'Synthetic snapshot failure.'}))
+        page.unroute('**/api/recording/capture')
+        expect(snapshot).to_have_attribute('data-v17-snapshot-failure','true',timeout=15000)
+        expect(snapshot).to_have_attribute('aria-label','Snapshot not confirmed')
+        expect(snapshot).not_to_have_attribute('data-v17-snapshot-success','true')
+        assert snapshot.evaluate("""el=>{
+            const warning=getComputedStyle(el.querySelector('.v17-snapshot-warning'));
+            const ring=getComputedStyle(el.querySelector('.v17-snapshot-ring'));
+            return warning.animationName==='v17-snapshot-shake' && ring.animationName==='v17-snapshot-double-pulse'
+                && warning.animationDuration==='0.9s' && ring.animationDuration==='0.9s';
+        }""")
+        report['checks'].append({'case':'snapshot_failure',**screenshot('v17-m03-snapshot-failure.png')})
+        expect(page.locator('#aiRecordingNotice')).to_contain_text('Snapshot not confirmed',timeout=15000)
+        expect(page.locator('#aiRecordingNotice')).to_have_attribute('data-state','error')
+        expect(snapshot).not_to_have_attribute('data-v17-snapshot-failure','true',timeout=3000)
+        expect(snapshot).to_be_enabled(timeout=15000)
+        assert status()['active_session']['session_id']==sid
+        # Real backend save after failure; no synthetic success response.
+        before=snapshot.bounding_box()
+        snapshot.click()
+        expect(snapshot).to_have_attribute('data-v17-snapshot-success','true',timeout=15000)
+        expect(snapshot).to_have_attribute('aria-label','Snapshot saved')
+        motion=snapshot.evaluate("""el=>{
+            const names=['check','wave','rays','surface','ring'];
+            const effects=names.map(n=>{const x=el.querySelector('.v17-snapshot-'+n),s=getComputedStyle(x);
+              return [s.animationName,s.animationDuration,s.pointerEvents]});
+            return {effects,shutter:getComputedStyle(el,'::before').animationName,transform:getComputedStyle(el).transform};
+        }""")
+        assert motion=={'effects':[['v17-snapshot-'+n,'0.8s','none'] for n in ('check','wave','burst','surface','ring')],
+                        'shutter':'v17-snapshot-shutter','transform':'none'},motion
+        after=snapshot.bounding_box()
+        assert before and after and all(abs(before[k]-after[k])<=1 for k in ('width','height')),(before,after)
+        report['checks'].append({'case':'snapshot_success_animation','motion':motion,**screenshot('v17-m03-snapshot-success.png')})
         expect(page.locator('#aiRecordingNotice')).to_contain_text('Snapshot saved:',timeout=15000)
         expect(page.locator('#aiRecordingNotice')).to_have_attribute('data-state','ok')
         assert page.locator('#aiRecordingNotice').evaluate("(el)=>getComputedStyle(el).clipPath!=='none' && el.getBoundingClientRect().height<=1")
-        # Snapshot success intentionally replaces the accessible action
-        # label for 500ms. Verify acknowledgement and restoration before
-        # the ordinary capture placement cohort, not an arbitrary sleep.
-        snapshot=page.locator('#aiSaveSnapshot')
-        expect(snapshot).to_have_attribute('aria-label','Snapshot saved',timeout=500)
-        expect(snapshot).to_have_attribute('data-v17-snapshot-success','true')
         expect(snapshot).to_have_attribute('aria-label','Capture snapshot',timeout=2000)
         expect(snapshot).not_to_have_attribute('data-v17-snapshot-success','true')
         expect(snapshot).to_be_enabled()
@@ -228,7 +266,19 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
         report['checks'].append({'case':'finalised_zip','frames':len(rows),'file':p.name,'sha256':hashlib.sha256(data).hexdigest()})
         # Create a snapshot in the cockpit, then use the V17 Settings > Saved Data
         # controls for the shared recording-library filter/download/delete flow.
-        page.locator('#aiSaveSnapshot').click()
+        page.emulate_media(reduced_motion='reduce')
+        snapshot=page.locator('#aiSaveSnapshot')
+        snapshot.click()
+        expect(snapshot).to_have_attribute('data-v17-snapshot-success','true',timeout=15000)
+        assert snapshot.evaluate("""el=>{
+            const s=getComputedStyle(el.querySelector('.v17-snapshot-check'));
+            return s.animationName==='none' && s.opacity==='1'
+                && getComputedStyle(el.querySelector('.v17-snapshot-wave')).display==='none'
+                && getComputedStyle(el,'::before').opacity==='0';
+        }""")
+        report['checks'].append({'case':'snapshot_reduced_motion',**screenshot('v17-m03-snapshot-reduced.png')})
+        expect(snapshot).to_have_attribute('aria-label','Capture snapshot',timeout=3000)
+        page.emulate_media(reduced_motion='no-preference')
         expect(page.locator('#aiRecordingNotice')).to_contain_text('Snapshot saved:',timeout=15000)
         expect(page.locator('#aiRecordingNotice')).to_have_attribute('data-state','ok')
         assert page.locator('#aiRecordingNotice').evaluate("(el)=>getComputedStyle(el).clipPath!=='none' && el.getBoundingClientRect().height<=1")
