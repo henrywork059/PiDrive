@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PiSD · Settings · Diagnostics</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/ai06_diagnostics.css') }}">
+<script src="{{ url_for('static', filename='js/ai06_diagnostics.js') }}" defer></script>
+</head><body><header><div><small>PiSD / Settings</small><h1>Diagnostics</h1></div><span class="tag">Driving unavailable</span></header>
+<main><section class="notice"><strong>Stationary measurement only</strong><p>Normal PiSD must be closed and motor power physically disconnected. This process has no driving routes and no physical motor adapter. Electrical isolation is your confirmation, not a measured result.</p><p>{% if physical_camera %}Physical camera requested. Simulation fallback is refused.{% else %}Hardware-disabled development measurement. Not Raspberry Pi timing evidence.{% endif %}</p></section>
+<section class="panel"><h2>AI06 workload</h2><p>Saved model and configuration · {{ duration }} seconds · camera, live preview, AI inference and isolated recording. No driving qualification is granted.</p>
+<label class="ack"><input id="ai06Ack" type="checkbox"> I confirm the normal driving process is stopped and motor power is isolated.</label>
+<div class="actions"><button id="ai06Start" disabled>Start benchmark</button><button id="ai06Cancel" disabled>Cancel benchmark</button><button id="ai06Refresh">Refresh status</button><a id="ai06Export" href="/api/diagnostics/ai06/report" hidden>Export JSON report</a></div>
+<p id="ai06Status" role="status" aria-live="polite">Checking diagnostic status…</p><progress id="ai06Progress" max="{{ duration }}" value="0"></progress>
+<dl><div><dt>Elapsed</dt><dd id="ai06Elapsed">—</dd></div><div><dt>Preview frames sent</dt><dd id="ai06Frames">—</dd></div><div><dt>Qualification</dt><dd>Not granted</dd></div></dl>
+<section id="ai06Results" hidden><h2>Measurement summary</h2><dl id="ai06Metrics"></dl><p>Preview FPS is server-emitted, not browser-decoded. Frame age uses camera publication time. Missing resource readings remain unknown.</p></section>
+<div class="preview"><img id="ai06Preview" alt="Diagnostic live camera preview" hidden><p id="ai06Idle">Preview appears during the benchmark.</p></div>
+</section></main></body></html>
