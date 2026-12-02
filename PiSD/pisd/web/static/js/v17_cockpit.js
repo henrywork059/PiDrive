@@ -133,16 +133,33 @@
       for(const d of branches)make("path",{d,pathLength:1},trace);
       const signal=make("g",{class:"v17-prediction-signal"},icon);
       branches.forEach((d,i)=>make("path",{d,pathLength:1,style:"animation-delay:"+(-i*.5)+"s"},signal));
+      // Keep the pending signal and activation trace separate. Confirmed
+      // continuous light follows the existing brain folds as well as branches.
+      const continuous=make("g",{class:"v17-prediction-continuous"},icon);
+      // Exact approved trace treatment: diffuse stroke plus pale core.
+      [brain,...branches].forEach((d,i)=>{
+        for(const [cls,width] of [["soft",7.8],["core",3.38]])
+          make("path",{d,pathLength:1,"stroke-width":width,class:"v17-trace-"+cls,style:"--v17-trace-delay:"+(-i*.35)+"s"},continuous);
+      });
+      const halos=make("g",{class:"v17-prediction-halos"},icon);
+      nodes.forEach(([cx,cy],i)=>make("ellipse",{cx,cy,rx:10.4,ry:10.4,stroke:"none",class:"v17-node-halo",style:"--v17-trace-delay:"+(-(i+1)*.35)+"s"},halos));
+      for(const cls of ["v17-prediction-active-core","v17-secondary-light-face"]){
+        const layer=document.createElement("span");layer.className=cls;
+        layer.setAttribute("aria-hidden","true");predict.append(layer);
+      }
       predict.setAttribute("aria-busy","false");
     }
     svg.setAttribute("viewBox","0 0 100 100");svg.setAttribute("preserveAspectRatio","none");
     svg.setAttribute("aria-hidden","true");svg.classList.add("v17-manual-prediction-guide");
     svg.setAttribute("hidden","");
-    for(const part of ["leftPath","rightPath","centerPath"]){
+    for(const part of ["surfacePath","leftPath","rightPath","centerPath"]){
       const p=document.createElementNS(ns,"path");p.dataset.part=part;svg.append(p);
     }
     // Same image box, but independent of the actual-command toggle.
     frame.querySelector(".mdrv-drive-overlay").after(svg);
+    const visualLighting=unified?window.PiSDV17CorridorLighting?.attach(svg,{
+      surface:svg.querySelector('[data-part="surfacePath"]'),left:svg.querySelector('[data-part="leftPath"]'),right:svg.querySelector('[data-part="rightPath"]'),center:svg.querySelector('[data-part="centerPath"]')
+    },"visual"):null;
     const notice=document.createElement("span");notice.className="v17-manual-prediction-status"+(unified?" v17-visually-hidden":"");
     notice.id="v17ManualPredictionNotice";
     notice.setAttribute("role","status");notice.setAttribute("aria-live","polite");notice.hidden=true;
@@ -177,7 +194,8 @@
       }
       generation++;active=false;clearTimeout(nextTimer);clearTimeout(requestTimer);clearTimeout(expiryTimer);
       controller?.abort();controller=null;lastSeq=0;
-      svg.setAttribute("hidden","");for(const p of svg.querySelectorAll("path"))p.setAttribute("d","");predict.dataset.v17ManualPrediction="off";
+      svg.setAttribute("hidden","");visualLighting?.hide();
+      for(const p of svg.querySelectorAll("path"))p.setAttribute("d","");predict.dataset.v17ManualPrediction="off";
       predict.setAttribute("aria-pressed","false");message(reason);
     }
     function confirmPrediction(){
@@ -193,6 +211,7 @@
       guideVisible=Boolean(value);
       const hasPath=[...svg.querySelectorAll("path")].some(p=>Boolean(p.getAttribute("d")));
       svg.toggleAttribute("hidden",!active||!guideVisible||!hasPath||movingReverse);
+      if(svg.hasAttribute("hidden"))visualLighting?.hide();
     },observe(status,offline){
       const ai=status?.ai_mode||status?.ai||{};
       latestMotor=status?.motor||{};latestStatus=status;online=!offline;
@@ -240,6 +259,7 @@
             p.style.opacity=String(g.opacity);
           }
           svg.toggleAttribute("hidden",!guideVisible||movingReverse||g.opacity===0);
+          visualLighting?.update({color:"amber",visible:!svg.hasAttribute("hidden"),forward:g.state==="forward"&&g.previewKind!=="reference",opacity:g.opacity,surfaceAlpha:g.opacity*.18});
           confirmPrediction();
           message(g.previewKind==="unavailable"?"AI prediction: trajectory outside camera view.":movingReverse?"AI prediction: reverse guide hidden.":g.previewKind==="reference"?"AI prediction reference, not motor command.":"AI prediction (raw model, not motor command).");
         }else{
@@ -248,6 +268,7 @@
           movingReverse=g.movingReverse===true;
           for(const p of svg.querySelectorAll("path"))p.setAttribute("d",g[p.dataset.part]);
           svg.toggleAttribute("hidden",!guideVisible||movingReverse);
+          visualLighting?.update({color:"amber",visible:!svg.hasAttribute("hidden"),forward:raw.throttle>=.02&&freshPhysicalCamera(latestStatus),opacity:1,surfaceAlpha:.18});
           confirmPrediction();
           message(g.movingReverse?"AI prediction: reverse guide hidden.":"AI prediction (raw model, not motor command).");
         }
@@ -310,7 +331,7 @@
     rawGuide.setAttribute("viewBox","0 0 100 100");rawGuide.setAttribute("preserveAspectRatio","none");
     rawGuide.setAttribute("aria-hidden","true");rawGuide.setAttribute("hidden","");
     rawGuide.classList.add("v17-ai-raw-guide");
-    for(const part of ["leftPath","rightPath","centerPath"]){const p=document.createElementNS(ns,"path");p.dataset.part=part;rawGuide.append(p);}
+    for(const part of ["surfacePath","leftPath","rightPath","centerPath"]){const p=document.createElementNS(ns,"path");p.dataset.part=part;rawGuide.append(p);}
     // Sibling of the original overlay: raw prediction remains independent of
     // the actual guide's existing overlay visibility toggle.
     overlay.after(rawGuide);
@@ -322,6 +343,12 @@
     physicalGuide.classList.add("v17-live-physical-guide");
     for(const key of ["surface","left","right","center"]){const p=document.createElementNS(ns,"path");p.dataset.physical=key;physicalGuide.append(p);}
     overlay.after(physicalGuide);
+    const physicalLighting=unified?window.PiSDV17CorridorLighting?.attach(physicalGuide,{
+      surface:physicalGuide.querySelector('[data-physical="surface"]'),left:physicalGuide.querySelector('[data-physical="left"]'),right:physicalGuide.querySelector('[data-physical="right"]'),center:physicalGuide.querySelector('[data-physical="center"]')
+    },"physical"):null;
+    const rawLighting=unified?window.PiSDV17CorridorLighting?.attach(rawGuide,{
+      surface:rawGuide.querySelector('[data-part="surfacePath"]'),left:rawGuide.querySelector('[data-part="leftPath"]'),right:rawGuide.querySelector('[data-part="rightPath"]'),center:rawGuide.querySelector('[data-part="centerPath"]')
+    },"raw"):null;
     const physicalNotice=document.createElement("span");
     physicalNotice.className="v17-live-physical-note";physicalNotice.setAttribute("role","status");physicalNotice.hidden=true;
     corridorControls.append(physicalNotice);
@@ -332,10 +359,10 @@
       // occupy the camera view. Actual projection failures remain visible.
       physicalNotice.classList.toggle("v17-visually-hidden",tone==="neutral");
     }
-    function hidePhysical(){physicalGuide.setAttribute("hidden","");for(const p of physicalGuide.querySelectorAll("path"))p.setAttribute("d","");}
+    function hidePhysical(){physicalGuide.setAttribute("hidden","");physicalLighting?.hide();for(const p of physicalGuide.querySelectorAll("path"))p.setAttribute("d","");}
     let physicalKey=null,physicalResult=null;
     function renderPhysical(command){
-      actual?.setAttribute("visibility","hidden");frame.dataset.v17GuideVisible="false";
+      actual?.setAttribute("visibility","hidden");legacyLighting?.hide();frame.dataset.v17GuideVisible="false";
       const engine=window.PiSDV17LivePhysical,w=image.naturalWidth,h=image.naturalHeight;
       const key=engine.key(last,w,h,command,true,hardwarePreview);
       if(key!==physicalKey){physicalResult=engine.project(last,w,h,command,true,hardwarePreview);physicalKey=key;}
@@ -351,10 +378,12 @@
         if(p.style.opacity!==alpha)p.style.opacity=alpha;
       }
       physicalGuide.toggleAttribute("hidden",!visible);
+      physicalLighting?.update({color:window.PiSDV17CorridorLighting.actualTone(last,command),visible,forward:motion==="forward"&&g.previewKind!=="reference",opacity:g.opacity,surfaceAlpha:g.opacity*.18});
       physicalMessage(g.previewKind==="unavailable"?(g.referenceReason||"No visible forward ground"):g.previewKind==="reference"&&visible?"Reference corridor: "+g.referenceReason:g.truncated&&visible?"90° path limit":"",g.previewKind==="unavailable"?"warning":"neutral");
     }
     toggle?.addEventListener("click",()=>queueMicrotask(render));
     const paths={surfacePath:byId("aiOverlaySurface"),leftPath:byId("aiOverlayPathWide"),rightPath:byId("aiOverlayPathGuide"),centerPath:byId("aiOverlayPath")};
+    const legacyLighting=unified?window.PiSDV17CorridorLighting?.attach(actual,{surface:paths.surfacePath,left:paths.leftPath,right:paths.rightPath,center:paths.centerPath},"legacy"):null;
     const fixed={path_length_scale:1,curve_strength:3.35,opacity:.94,path_width_scale:.34,turn_rate_visual_scale:2.2};
     let last=null,offline=true,showRaw=!unified,stopBarrier=false,previewFailed=false;
     function confirmedNeutral(status){
@@ -372,14 +401,14 @@
     }
     function renderRawToggle(){
       const state=showRaw?"On":"Off";
-      rawToggle.textContent="AI guide: "+state;
+      (rawToggle.querySelector("[data-v17-guide-label]")||rawToggle).textContent="AI guide: "+state;
       rawToggle.setAttribute("aria-label","AI guide: "+state+". Raw AI prediction corridor, not a motor command.");
     }
     renderRawToggle();
     function valid(c){return [c?.steering,c?.throttle].every(x=>typeof x==="number"&&Number.isFinite(x)&&Math.abs(x)<=1);}
     const curveLabel=byId("aiOverlayCurveLabel"),modeLabel=byId("aiOverlayMode");
     function label(text,mode){if(curveLabel&&curveLabel.textContent!==text)curveLabel.textContent=text;if(modeLabel&&modeLabel.textContent!==mode)modeLabel.textContent=mode;}
-    function hide(){rawGuide.setAttribute("hidden","");for(const p of rawGuide.querySelectorAll("path"))p.setAttribute("d","");hidePhysical();physicalMessage("");actual?.setAttribute("visibility","hidden");frame.dataset.v17GuideVisible="false";label("Command unavailable","—");}
+    function hide(){rawGuide.setAttribute("hidden","");rawLighting?.hide();legacyLighting?.hide();for(const p of rawGuide.querySelectorAll("path"))p.setAttribute("d","");hidePhysical();physicalMessage("");actual?.setAttribute("visibility","hidden");frame.dataset.v17GuideVisible="false";label("Command unavailable","—");}
     function render(){
       const ai=last?.ai_mode||last?.ai||{},command=guideCommand(last),raw=ai.last_raw_prediction;
       if(offline||stopBarrier||previewFailed||document.hidden||frame.dataset.previewMode!=="live"||last?.camera?.running!==true){hide();return;}
@@ -390,7 +419,7 @@
       if(usesPhysical(last)){
         if(!freshPhysicalCamera(last)){hide();physicalMessage("Camera frame unavailable or stale","warning");return;}
         renderPhysical(command);
-        rawGuide.setAttribute("hidden","");
+        rawGuide.setAttribute("hidden","");rawLighting?.hide();
         return;
       }
       hidePhysical();physicalMessage("");
@@ -409,15 +438,17 @@
         for(const [id,point] of [["aiOverlayStartPoint",g.start],["aiOverlayEndpoint",g.end]]){const e=byId(id);if(e){e.setAttribute("cx",point.x);e.setAttribute("cy",point.y);e.style.opacity=String(opacity*(neutral?.65:1));}}
         actual?.removeAttribute("visibility");
         frame.dataset.v17GuideVisible="true";
+        legacyLighting?.update({color:window.PiSDV17CorridorLighting.actualTone(last,command),visible:toggle?.getAttribute("aria-pressed")==="true",forward:forward&&freshPhysicalCamera(last),opacity,surfaceAlpha:opacity*(neutral?.012:.025)});
       }else {
-        actual?.setAttribute("visibility","hidden");
+        actual?.setAttribute("visibility","hidden");legacyLighting?.hide();
         frame.dataset.v17GuideVisible="false";
       }
       const fresh=ai.running===true&&ai.model_ready===true&&Boolean(ai.last_prediction_at_utc)&&typeof ai.camera_frame_age_s==="number"&&ai.camera_frame_age_s<=ai.camera_frame_timeout_s&&!ai.camera_frame_fault_latched;
-      if(!showRaw||!fresh||!valid(raw)||raw.throttle<-.02){rawGuide.setAttribute("hidden","");return;}
+      if(!showRaw||!fresh||!valid(raw)||raw.throttle<-.02){rawGuide.setAttribute("hidden","");rawLighting?.hide();return;}
       const g=window.PiSDOverlayGeometry.roadGuideGeometry({...raw,settings:fixed,defaults:fixed,motorSettings:last.motor});
       for(const p of rawGuide.querySelectorAll("path"))p.setAttribute("d",g[p.dataset.part]);
       rawGuide.removeAttribute("hidden");
+      rawLighting?.update({color:"amber",visible:true,forward:raw.throttle>=.02,opacity:1,surfaceAlpha:.18});
     }
     let lastMotorTimestamp=null,paintRequest=null;
     function schedulePaint(){
@@ -766,6 +797,77 @@
   // RS01–RS10: one presentation owner, measured inside the iframe.
   // Classify the available viewport, not a device name or the host screen.
   const modeDock=byId("v17DrivingModeDock");
+  // Decoration only. The existing driving-mode controller owns readback,
+  // admission, pending/refusal/STOP and all input. Reuse the layout measure.
+  // Use actual glyph coordinates from the existing corridor masks; the
+  // original mask remains the static icon for idle/reduced-motion/contrast.
+  // The overlay is decorative, never a second guide or input control.
+  const guideShapes={
+    actual:{paths:["M6 22 10 2","M18 22 14 2","M12 20V4"],nodes:[[10,2],[14,2],[12,4]],stroke:2,node:.8},
+    raw:{paths:["M10 3H7L4 6V9L2 11V15L5 18V20L9 22L12 19L15 22L19 20V18L22 15V11L20 9V6L17 3H14L12 5Z","M12 5V19","M7 3V9L9 11V14.9","M17 3V9L15 11V14.9","M2 12H4.9","M22 12H19.1"],nodes:[[6,12],[18,12],[9,16],[15,16]],stroke:1.35,node:1.1}
+  };
+  if(unified)for(const button of stage.querySelectorAll(".v17-command-guide-toggle,.v17-raw-guide-toggle:not(.v17-predict-button)")){
+    const shape=guideShapes[button.classList.contains("v17-command-guide-toggle")?"actual":"raw"];
+    // Controllers write only this label, never replace the decorative SVG.
+    const label=document.createElement("span");label.dataset.v17GuideLabel="";
+    label.className="v17-visually-hidden";label.textContent=button.textContent;
+    button.textContent="";button.append(label);
+    const energy=document.createElement("span");energy.className="v17-guide-energy";
+    energy.setAttribute("aria-hidden","true");button.append(energy);
+    const make=(tag,attrs,parent)=>{
+      const el=document.createElementNS("http://www.w3.org/2000/svg",tag);
+      for(const [k,v] of Object.entries(attrs))el.setAttribute(k,String(v));
+      parent.append(el);return el;
+    };
+    const icon=make("svg",{viewBox:"0 0 24 24","aria-hidden":"true",focusable:"false",class:"v17-guide-active-trace",fill:"none",stroke:"currentColor","stroke-width":shape.stroke,"stroke-linecap":"round","stroke-linejoin":"round"},button);
+    shape.paths.forEach((d,i)=>{
+      for(const [cls,width] of [["soft",3],["core",1.3]])
+        make("path",{d,pathLength:1,"stroke-width":width,class:"v17-trace-"+cls,style:"--v17-trace-delay:"+(-i*.35)+"s"},icon);
+    });
+    shape.nodes.forEach(([cx,cy],i)=>{
+      const style="--v17-trace-delay:"+(-(i+1)*.35)+"s";
+      make("ellipse",{cx,cy,rx:shape.node*2.6,ry:shape.node*2.6,stroke:"none",class:"v17-node-halo",style},icon);
+      make("circle",{cx,cy,r:shape.node,stroke:"none",fill:"currentColor",class:"v17-guide-terminal",style},icon);
+    });
+  }
+  const lightButtons=unified&&modeDock?[...modeDock.querySelectorAll("[data-drive-mode]")]:[];
+  for(const button of lightButtons){
+    for(const cls of ["v17-mode-light-face","v17-mode-light-bloom","v17-mode-particle v17-mode-particle-teal","v17-mode-particle v17-mode-particle-amber"]){
+      const layer=document.createElement("span");
+      layer.className=cls;layer.setAttribute("aria-hidden","true");button.append(layer);
+    }
+    // The approved second light layer is clipped to the exact border.
+    const rim=document.createElement("span");rim.className="v17-mode-rim";
+    rim.setAttribute("aria-hidden","true");button.append(rim);
+    for(const color of ["teal","amber"]){
+      const light=document.createElement("span");
+      light.className="v17-mode-rim-particle v17-mode-rim-"+color;rim.append(light);
+    }
+  }
+  function measureModeLighting(){
+    for(const button of lightButtons){
+      const rect=button.getBoundingClientRect(),style=getComputedStyle(button);
+      const w=rect.width,h=rect.height,left=parseFloat(style.borderLeftWidth),top=parseFloat(style.borderTopWidth);
+      const right=parseFloat(style.borderRightWidth),bottom=parseFloat(style.borderBottomWidth);
+      const radius=style.borderTopLeftRadius.split(/\s+/)[0];
+      const outerRadius=radius.endsWith("%")?Math.min(w,h)*parseFloat(radius)/100:parseFloat(radius);
+      if(![w,h,left,top,right,bottom,outerRadius].every(Number.isFinite)||w<=0||h<=0||
+         Math.abs(w-h)>.5||Math.max(left,top,right,bottom)-Math.min(left,top,right,bottom)>.01){
+        button.removeAttribute("data-v17-light-path-ready");continue;
+      }
+      // Coordinates are in the actual border box, not an enlarged overlay.
+      // The decorative particle origin compensates for the padding-box origin.
+      const x=left/2,y=top/2,X=w-right/2,Y=h-bottom/2;
+      const r=Math.max(0,Math.min(outerRadius-left/2,(X-x)/2,(Y-y)/2));
+      const path=r>0
+        ? `M${x+r} ${y}H${X-r}A${r} ${r} 0 0 1 ${X} ${y+r}V${Y-r}A${r} ${r} 0 0 1 ${X-r} ${Y}H${x+r}A${r} ${r} 0 0 1 ${x} ${Y-r}V${y+r}A${r} ${r} 0 0 1 ${x+r} ${y}Z`
+        : `M${x} ${y}H${X}V${Y}H${x}Z`;
+      const mask=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}"><rect x="${x}" y="${y}" width="${X-x}" height="${Y-y}" rx="${r}" fill="none" stroke="white" stroke-width="2"/></svg>`;
+      const values={"--v17-light-path":`path("${path}")`,"--v17-light-left":`${-left}px`,"--v17-light-top":`${-top}px`,"--v17-light-diameter":`${w*36/66}px`,"--v17-rim-diameter":`${w*24/66}px`,"--v17-light-width":`${w}px`,"--v17-light-height":`${h}px`,"--v17-rim-mask":`url("data:image/svg+xml,${encodeURIComponent(mask)}")`};
+      for(const [name,value] of Object.entries(values))if(button.style.getPropertyValue(name)!==value)button.style.setProperty(name,value);
+      if(button.dataset.v17LightPathReady!=="true")button.dataset.v17LightPathReady="true";
+    }
+  }
   if(unified){
     for(const notice of stage.querySelectorAll("#v17CorridorControls .v17-manual-prediction-status,#v17CorridorControls .v17-live-physical-note")){
       notice.classList.add("v17-responsive-guide-notice");
@@ -886,6 +988,7 @@
     // sticky STOP, whether the body or viewport owns the scroll.
     if(unified)px(document.documentElement,"--v17-responsive-scroll-top",headerHeight);
     if(modeDock)px(stage,"--v17-mode-dock-height",Math.ceil(modeDock.getBoundingClientRect().height));
+    if(unified){measureModeLighting();window.PiSDV17CorridorLighting?.measure();}
     for(const el of gestures.keys())cancelChangedGesture(el);
   };
   measure();

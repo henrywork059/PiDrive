@@ -235,3 +235,104 @@ for(const camera of [{...hardware.camera,hflip:true},{...hardware.camera,vflip:t
 }
 assert.equal(Live.project(hardware,640,480,other,true,true).ok,false);
 console.log("Experimental physical observation parity and fail-closed cases:",refusals.length);
+
+// D05 source attribution: only acknowledged AI motor output is dual.
+// This is purely visual; no authorization, motion, or network call.
+require("../pisd/web/static/js/v17_corridor_lighting.js");
+const tone=globalThis.PiSDV17CorridorLighting.actualTone;
+const observedManual={...hardware,ai_mode:{...hardware.ai_mode,running:false,drive_output_enabled:false,camera_frame_fault_latched:false}};
+const controlled={...observedManual,ai_mode:{...observedManual.ai_mode,running:true,drive_output_enabled:true,settings:{output_mode:"steering_and_throttle"}}};
+assert.equal(tone(observedManual,{control_source:"manual"}),"teal");
+assert.equal(tone(observedManual,{control_source:"stopped"}),"teal");
+assert.equal(tone({...observedManual,ai_mode:{...observedManual.ai_mode,running:true}},{control_source:"manual"}),"teal");
+for(const mode of ["steering_and_throttle","steering_manual_throttle","steering_only"])
+  assert.equal(tone({...controlled,ai_mode:{...controlled.ai_mode,settings:{output_mode:mode}}},{control_source:"ai"}),"dual");
+assert.equal(tone(observedManual,{control_source:"ai"}),"unknown");
+assert.equal(tone(controlled,{control_source:"manual"}),"unknown");
+assert.equal(tone(controlled,{}),"unknown");
+assert.equal(tone(controlled,{control_source:"other"}),"unknown");
+assert.equal(tone({...controlled,ai_mode:{...controlled.ai_mode,running:false}},{control_source:"ai"}),"unknown");
+assert.equal(tone({...controlled,ai_mode:{...controlled.ai_mode,settings:{output_mode:"unknown"}}},{control_source:"ai"}),"unknown");
+assert.equal(tone({...controlled,safety:{latched:true}},{control_source:"ai"}),"unknown");
+for(const [field,value] of [["adapter_output_confirmed",false],["neutral_unconfirmed",true],["actuator_fault_latched",true],["actuator_lifecycle_fault",true]])
+  assert.equal(tone({...controlled,motor:{...controlled.motor,[field]:value}},{control_source:"ai"}),"unknown");
+assert.equal(tone({...controlled,ai_mode:{...controlled.ai_mode,camera_frame_fault_latched:true}},{control_source:"ai"}),"unknown");
+console.log("D05 manual/AI-control attribution and fail-closed colour cases passed");
+
+// Curved A+B+C band and both edge highlights follow paired sampled
+// boundaries (near-to-far, including a lateral bend). A flat vertical
+// sweep or constant geometry cannot pass these reference checks.
+const curved=globalThis.PiSDV17CorridorLighting.curvedFrames;
+const nearLeft=[{x:20,y:90},{x:35,y:60},{x:75,y:25}];
+const nearRight=[{x:65,y:90},{x:75,y:65},{x:90,y:30}];
+const sequence=curved(nearLeft,nearRight);
+for(const [key,frames] of Object.entries(sequence)){
+  assert.equal(frames.length,25,key);
+  assert.equal(frames[0].offset,0);
+  assert.equal(frames[24].offset,1);
+  assert.ok(frames[0].d!==frames[12].d&&frames[12].d!==frames[24].d,key);
+  assert.ok(frames.every(f=>!/(NaN|Infinity)/.test(f.d)));
+}
+assert.ok(sequence.wave[0].d.includes("20.0000 90.0000"));
+assert.ok(sequence.wave[0].d.includes("65.0000 90.0000"));
+assert.ok(sequence.wave[12].d.includes("35.0000 60.0000"));
+assert.ok(sequence.wave[12].d.includes("75.0000 65.0000"));
+assert.ok(sequence.wave[24].d.includes("75.0000 25.0000"));
+assert.ok(sequence.wave[24].d.includes("90.0000 30.0000"));
+assert.ok(sequence.wave.every(f=>f.d.endsWith(' Z")')));
+assert.notEqual(sequence.wave[12].d,sequence.waveCore[12].d);
+assert.equal(curved(null,nearRight),null);
+console.log("D05 curved ribbon/edge phase geometry cases passed");
+
+// Independent clippedChains-edge effects: do not bridge missing pieces or
+// suppress the other visible boundary / centerline-clippedChains energy band.
+const Lights=globalThis.PiSDV17CorridorLighting;
+const clippedChains=Lights.chainsFromSegments("M 10 90 L 20 80 M 20 80 L 25 70 M 40 50 L 50 40");
+assert.equal(clippedChains.length,2);
+assert.equal(clippedChains[0].length,3);
+assert.equal(Lights.chainsFromSegments("M 1 2 Q 3 4 5 6"),null);
+const sampled=clippedChains.map(Lights.resampleChain);
+const splitFrames=Lights.segmentedFrames(sampled);
+assert.equal(splitFrames.length,25);
+assert.ok(splitFrames.every(k=>k.d.split("M ").length===3));
+assert.ok(splitFrames[0].d.includes("10.0000 90.0000"));
+assert.ok(splitFrames[24].d.includes("50.0000 40.0000"));
+assert.notEqual(splitFrames[4].d,splitFrames[20].d);
+const fallback=Lights.centerRibbonFrames(sampled);
+assert.equal(fallback.wave.length,25);
+assert.notEqual(fallback.wave[4].d,fallback.wave[20].d);
+assert.notEqual(fallback.wave[12].d,fallback.waveCore[12].d);
+assert.equal(Lights.centerRibbonFrames([]),null);
+assert.equal(Lights.segmentedFrames([]),null);
+console.log("D05 independent clippedChains-edge and centerline ribbon cases passed");
+
+// D05 owner revision: synchronized 2500ms paired particles, quarter
+// length trailing fade, 4000ms breathing, 5000ms curved wave.
+assert.deepEqual(Lights.timing,{particle:2500,breath:4000,wave:5000,trail:.25,pairs:3});
+const particleLeft=Lights.resampleChain([{x:20,y:100},{x:20,y:0}]);
+const particleRight=Lights.resampleChain([{x:80,y:100},{x:80,y:0}]);
+const leftParticle=Lights.particleFrames([particleLeft]),rightParticle=Lights.particleFrames([particleRight]);
+assert.equal(leftParticle.head.length,49);
+assert.equal(leftParticle.trails.length,4);
+assert.equal(leftParticle.head[0].opacity,0);
+assert.equal(leftParticle.head[48].opacity,0);
+for(let k=0;k<49;k++){
+  assert.equal(leftParticle.head[k].offset,rightParticle.head[k].offset);
+  assert.equal(leftParticle.head[k].opacity,rightParticle.head[k].opacity);
+  const coordinates=d=>[...d.matchAll(/([-\d.]+) ([-\d.]+)/g)].map(m=>[Number(m[1]),Number(m[2])]);
+  const l=coordinates(leftParticle.head[k].d),r=coordinates(rightParticle.head[k].d);
+  assert.deepEqual(l.map(p=>p[1]),r.map(p=>p[1]));
+  assert.ok(l.every(p=>p[0]===20)&&r.every(p=>p[0]===80));
+}
+assert.ok(leftParticle.head[24].d.endsWith('20.0000 50.0000")'));
+assert.ok(leftParticle.trails[3][24].d.includes("20.0000 75.0000"));
+assert.ok(leftParticle.trails[0][24].d.endsWith('20.0000 50.0000")'));
+assert.deepEqual(leftParticle.trails.map(k=>k[24].opacity),[.92,.55,.28,.09]);
+assert.ok(Lights.pairDelay(0)===0);
+assert.equal(Lights.pairDelay(1),-2500/3);
+assert.equal(Lights.pairDelay(2),-5000/3);
+assert.equal(Lights.particleFrames([]),null);
+const splitParticle=Lights.particleFrames(sampled);
+assert.ok(splitParticle.head.every(k=>k.d.split("M ").length===3));
+assert.ok(splitParticle.trails.every(b=>b.every(k=>k.d.split("M ").length===3)));
+console.log("D05 synchronized particle, trail and independent timing cases passed");

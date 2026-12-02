@@ -803,7 +803,8 @@
     if (!previewFrame || !overlayToggle) return;
     previewFrame.classList.toggle('mdrv-overlay-enabled', overlaySettings.enabled);
     const guideLabel = document.body.dataset.pisdV17 === 'manual' ? 'Command guide: ' : 'Overlay: ';
-    overlayToggle.textContent = guideLabel + (overlaySettings.enabled ? 'On' : 'Off');
+    const label = overlayToggle.querySelector?.('[data-v17-guide-label]') || overlayToggle;
+    label.textContent = guideLabel + (overlaySettings.enabled ? 'On' : 'Off');
     overlayToggle.setAttribute('aria-pressed', overlaySettings.enabled ? 'true' : 'false');
     overlayToggle.dataset.state = overlaySettings.enabled ? 'on' : 'off';
     if (persist) persistOverlaySettingsSoon();
@@ -1450,10 +1451,12 @@
         v17Capture?.snapshotSaved();
       } else {
         const code = !payload?.code || isOk(payload.code) ? 'PISD-REC-002' : payload.code;
+        v17Capture?.snapshotFailed();
         showCaptureNotice(`Capture failed: ${code}`, code);
       }
     } catch (err) {
       v17Capture?.unverified();
+      v17Capture?.snapshotFailed();
       showCaptureNotice(`Capture not confirmed: ${String(err)}`, 'PISD-REC-002');
       writeLog('capture frame failed', { ok: false, code: 'PISD-REC-002', message: String(err) });
     } finally { recordingGate.finish(); v17Capture?.finish(); }
