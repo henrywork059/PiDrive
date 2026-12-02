@@ -157,6 +157,9 @@
     }
     // Same image box, but independent of the actual-command toggle.
     frame.querySelector(".mdrv-drive-overlay").after(svg);
+    const visualLighting=unified?window.PiSDV17CorridorLighting?.attach(svg,{
+      surface:svg.querySelector('[data-part="surfacePath"]'),left:svg.querySelector('[data-part="leftPath"]'),right:svg.querySelector('[data-part="rightPath"]')
+    },"visual"):null;
     const notice=document.createElement("span");notice.className="v17-manual-prediction-status"+(unified?" v17-visually-hidden":"");
     notice.id="v17ManualPredictionNotice";
     notice.setAttribute("role","status");notice.setAttribute("aria-live","polite");notice.hidden=true;
@@ -191,7 +194,8 @@
       }
       generation++;active=false;clearTimeout(nextTimer);clearTimeout(requestTimer);clearTimeout(expiryTimer);
       controller?.abort();controller=null;lastSeq=0;
-      svg.setAttribute("hidden","");for(const p of svg.querySelectorAll("path"))p.setAttribute("d","");predict.dataset.v17ManualPrediction="off";
+      svg.setAttribute("hidden","");visualLighting?.hide();
+      for(const p of svg.querySelectorAll("path"))p.setAttribute("d","");predict.dataset.v17ManualPrediction="off";
       predict.setAttribute("aria-pressed","false");message(reason);
     }
     function confirmPrediction(){
@@ -207,6 +211,7 @@
       guideVisible=Boolean(value);
       const hasPath=[...svg.querySelectorAll("path")].some(p=>Boolean(p.getAttribute("d")));
       svg.toggleAttribute("hidden",!active||!guideVisible||!hasPath||movingReverse);
+      if(svg.hasAttribute("hidden"))visualLighting?.hide();
     },observe(status,offline){
       const ai=status?.ai_mode||status?.ai||{};
       latestMotor=status?.motor||{};latestStatus=status;online=!offline;
@@ -254,6 +259,7 @@
             p.style.opacity=String(g.opacity);
           }
           svg.toggleAttribute("hidden",!guideVisible||movingReverse||g.opacity===0);
+          visualLighting?.update({color:"amber",visible:!svg.hasAttribute("hidden"),forward:g.state==="forward"&&g.previewKind!=="reference",opacity:g.opacity,surfaceAlpha:g.opacity*.18});
           confirmPrediction();
           message(g.previewKind==="unavailable"?"AI prediction: trajectory outside camera view.":movingReverse?"AI prediction: reverse guide hidden.":g.previewKind==="reference"?"AI prediction reference, not motor command.":"AI prediction (raw model, not motor command).");
         }else{
@@ -262,6 +268,7 @@
           movingReverse=g.movingReverse===true;
           for(const p of svg.querySelectorAll("path"))p.setAttribute("d",g[p.dataset.part]);
           svg.toggleAttribute("hidden",!guideVisible||movingReverse);
+          visualLighting?.update({color:"amber",visible:!svg.hasAttribute("hidden"),forward:raw.throttle>=.02&&freshPhysicalCamera(latestStatus),opacity:1,surfaceAlpha:.18});
           confirmPrediction();
           message(g.movingReverse?"AI prediction: reverse guide hidden.":"AI prediction (raw model, not motor command).");
         }
@@ -336,6 +343,12 @@
     physicalGuide.classList.add("v17-live-physical-guide");
     for(const key of ["surface","left","right","center"]){const p=document.createElementNS(ns,"path");p.dataset.physical=key;physicalGuide.append(p);}
     overlay.after(physicalGuide);
+    const physicalLighting=unified?window.PiSDV17CorridorLighting?.attach(physicalGuide,{
+      surface:physicalGuide.querySelector('[data-physical="surface"]'),left:physicalGuide.querySelector('[data-physical="left"]'),right:physicalGuide.querySelector('[data-physical="right"]')
+    },"physical"):null;
+    const rawLighting=unified?window.PiSDV17CorridorLighting?.attach(rawGuide,{
+      surface:rawGuide.querySelector('[data-part="surfacePath"]'),left:rawGuide.querySelector('[data-part="leftPath"]'),right:rawGuide.querySelector('[data-part="rightPath"]')
+    },"raw"):null;
     const physicalNotice=document.createElement("span");
     physicalNotice.className="v17-live-physical-note";physicalNotice.setAttribute("role","status");physicalNotice.hidden=true;
     corridorControls.append(physicalNotice);
@@ -346,10 +359,10 @@
       // occupy the camera view. Actual projection failures remain visible.
       physicalNotice.classList.toggle("v17-visually-hidden",tone==="neutral");
     }
-    function hidePhysical(){physicalGuide.setAttribute("hidden","");for(const p of physicalGuide.querySelectorAll("path"))p.setAttribute("d","");}
+    function hidePhysical(){physicalGuide.setAttribute("hidden","");physicalLighting?.hide();for(const p of physicalGuide.querySelectorAll("path"))p.setAttribute("d","");}
     let physicalKey=null,physicalResult=null;
     function renderPhysical(command){
-      actual?.setAttribute("visibility","hidden");frame.dataset.v17GuideVisible="false";
+      actual?.setAttribute("visibility","hidden");legacyLighting?.hide();frame.dataset.v17GuideVisible="false";
       const engine=window.PiSDV17LivePhysical,w=image.naturalWidth,h=image.naturalHeight;
       const key=engine.key(last,w,h,command,true,hardwarePreview);
       if(key!==physicalKey){physicalResult=engine.project(last,w,h,command,true,hardwarePreview);physicalKey=key;}
@@ -365,10 +378,12 @@
         if(p.style.opacity!==alpha)p.style.opacity=alpha;
       }
       physicalGuide.toggleAttribute("hidden",!visible);
+      physicalLighting?.update({color:window.PiSDV17CorridorLighting.actualTone(last,command),visible,forward:motion==="forward"&&g.previewKind!=="reference",opacity:g.opacity,surfaceAlpha:g.opacity*.18});
       physicalMessage(g.previewKind==="unavailable"?(g.referenceReason||"No visible forward ground"):g.previewKind==="reference"&&visible?"Reference corridor: "+g.referenceReason:g.truncated&&visible?"90° path limit":"",g.previewKind==="unavailable"?"warning":"neutral");
     }
     toggle?.addEventListener("click",()=>queueMicrotask(render));
     const paths={surfacePath:byId("aiOverlaySurface"),leftPath:byId("aiOverlayPathWide"),rightPath:byId("aiOverlayPathGuide"),centerPath:byId("aiOverlayPath")};
+    const legacyLighting=unified?window.PiSDV17CorridorLighting?.attach(actual,{surface:paths.surfacePath,left:paths.leftPath,right:paths.rightPath},"legacy"):null;
     const fixed={path_length_scale:1,curve_strength:3.35,opacity:.94,path_width_scale:.34,turn_rate_visual_scale:2.2};
     let last=null,offline=true,showRaw=!unified,stopBarrier=false,previewFailed=false;
     function confirmedNeutral(status){
@@ -393,7 +408,7 @@
     function valid(c){return [c?.steering,c?.throttle].every(x=>typeof x==="number"&&Number.isFinite(x)&&Math.abs(x)<=1);}
     const curveLabel=byId("aiOverlayCurveLabel"),modeLabel=byId("aiOverlayMode");
     function label(text,mode){if(curveLabel&&curveLabel.textContent!==text)curveLabel.textContent=text;if(modeLabel&&modeLabel.textContent!==mode)modeLabel.textContent=mode;}
-    function hide(){rawGuide.setAttribute("hidden","");for(const p of rawGuide.querySelectorAll("path"))p.setAttribute("d","");hidePhysical();physicalMessage("");actual?.setAttribute("visibility","hidden");frame.dataset.v17GuideVisible="false";label("Command unavailable","—");}
+    function hide(){rawGuide.setAttribute("hidden","");rawLighting?.hide();legacyLighting?.hide();for(const p of rawGuide.querySelectorAll("path"))p.setAttribute("d","");hidePhysical();physicalMessage("");actual?.setAttribute("visibility","hidden");frame.dataset.v17GuideVisible="false";label("Command unavailable","—");}
     function render(){
       const ai=last?.ai_mode||last?.ai||{},command=guideCommand(last),raw=ai.last_raw_prediction;
       if(offline||stopBarrier||previewFailed||document.hidden||frame.dataset.previewMode!=="live"||last?.camera?.running!==true){hide();return;}
@@ -404,7 +419,7 @@
       if(usesPhysical(last)){
         if(!freshPhysicalCamera(last)){hide();physicalMessage("Camera frame unavailable or stale","warning");return;}
         renderPhysical(command);
-        rawGuide.setAttribute("hidden","");
+        rawGuide.setAttribute("hidden","");rawLighting?.hide();
         return;
       }
       hidePhysical();physicalMessage("");
@@ -423,15 +438,17 @@
         for(const [id,point] of [["aiOverlayStartPoint",g.start],["aiOverlayEndpoint",g.end]]){const e=byId(id);if(e){e.setAttribute("cx",point.x);e.setAttribute("cy",point.y);e.style.opacity=String(opacity*(neutral?.65:1));}}
         actual?.removeAttribute("visibility");
         frame.dataset.v17GuideVisible="true";
+        legacyLighting?.update({color:window.PiSDV17CorridorLighting.actualTone(last,command),visible:toggle?.getAttribute("aria-pressed")==="true",forward:forward&&freshPhysicalCamera(last),opacity,surfaceAlpha:opacity*(neutral?.012:.025)});
       }else {
-        actual?.setAttribute("visibility","hidden");
+        actual?.setAttribute("visibility","hidden");legacyLighting?.hide();
         frame.dataset.v17GuideVisible="false";
       }
       const fresh=ai.running===true&&ai.model_ready===true&&Boolean(ai.last_prediction_at_utc)&&typeof ai.camera_frame_age_s==="number"&&ai.camera_frame_age_s<=ai.camera_frame_timeout_s&&!ai.camera_frame_fault_latched;
-      if(!showRaw||!fresh||!valid(raw)||raw.throttle<-.02){rawGuide.setAttribute("hidden","");return;}
+      if(!showRaw||!fresh||!valid(raw)||raw.throttle<-.02){rawGuide.setAttribute("hidden","");rawLighting?.hide();return;}
       const g=window.PiSDOverlayGeometry.roadGuideGeometry({...raw,settings:fixed,defaults:fixed,motorSettings:last.motor});
       for(const p of rawGuide.querySelectorAll("path"))p.setAttribute("d",g[p.dataset.part]);
       rawGuide.removeAttribute("hidden");
+      rawLighting?.update({color:"amber",visible:true,forward:raw.throttle>=.02,opacity:1,surfaceAlpha:.18});
     }
     let lastMotorTimestamp=null,paintRequest=null;
     function schedulePaint(){

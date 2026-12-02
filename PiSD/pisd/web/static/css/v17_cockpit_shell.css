@@ -1750,3 +1750,54 @@ body.v17-cockpit-page :is(.v17-guide-active-trace,.v17-prediction-continuous,.v1
 }
 @keyframes v17-active-drive-bloom {0%,100%{opacity:.15;transform:scale(.96)}50%{opacity:1;transform:scale(1.16)}}
 @keyframes v17-active-drive-glyph {0%,100%{filter:brightness(1)}50%{filter:brightness(1.4) drop-shadow(0 0 5px #57ffed)}}
+
+/* V17-D05: A+B+C, 50% / 2500ms. Separate, non-interactive SVG sibling:
+   retain original geometry/opacity and dashed AI boundaries. */
+body.v17-cockpit-page .v17-corridor-lighting {
+  position:absolute;inset:0;width:100%;height:100%;z-index:2;
+  pointer-events:none;overflow:hidden;display:none;
+}
+body.v17-cockpit-page .v17-corridor-lighting-legacy {overflow:visible}
+body.v17-cockpit-page .v17-corridor-lighting[hidden] {display:none!important}
+body.v17-cockpit-page .v17-corridor-lighting path {vector-effect:non-scaling-stroke;stroke-linecap:round;stroke-linejoin:round}
+body.v17-cockpit-page .v17-corridor-lighting .v17-corridor-channel {display:none}
+body.v17-cockpit-page .v17-corridor-lighting[data-corridor-tone="dual"] .v17-corridor-channel,
+body.v17-cockpit-page .v17-corridor-lighting[data-corridor-tone="teal"] [data-color="teal"],
+body.v17-cockpit-page .v17-corridor-lighting[data-corridor-tone="amber"] [data-color="amber"] {display:block}
+body.v17-cockpit-page .v17-corridor-lighting [data-color="amber"] {--v17-corridor-phase:-1250ms}
+body.v17-cockpit-page .v17-corridor-lighting [data-color="teal"] {--v17-corridor-phase:0ms}
+body.v17-cockpit-page .v17-corridor-lighting[data-corridor-wave="unavailable"] .v17-corridor-wave {display:none}
+@media (forced-colors:none) {
+  /* A confirmed AI motor command has both colours in ONE actual corridor.
+     Static base remains visible in reduced-motion mode. */
+  body.v17-cockpit-page .v17-live-physical-guide[data-v17-corridor-tone="dual"] path:not([data-physical="surface"]) {stroke:var(--v17-corridor-dual-stroke)}
+  body.v17-cockpit-page .v17-live-physical-guide[data-v17-corridor-tone="dual"] [data-physical="surface"] {fill:var(--v17-corridor-dual-fill)}
+  body.v17-cockpit-page #aiPreviewFrame #aiOverlayPathSvg[data-v17-corridor-tone="dual"] :is(.mdrv-overlay-path,.mdrv-overlay-path-guide,.mdrv-overlay-path-wide) {stroke:var(--v17-corridor-dual-stroke)!important}
+  body.v17-cockpit-page #aiPreviewFrame #aiOverlayPathSvg[data-v17-corridor-tone="dual"] .mdrv-overlay-path-surface {fill:var(--v17-corridor-dual-fill)!important}
+}
+@media (forced-colors:none) and (prefers-reduced-motion:no-preference) {
+  body.v17-cockpit-page .v17-corridor-lighting[data-corridor-state="active"]:not([hidden]) {display:block}
+  body.v17-cockpit-page .v17-corridor-lighting .v17-corridor-surface-pulse {opacity:0;animation:v17-corridor-breathe 2500ms ease-in-out infinite}
+  body.v17-cockpit-page .v17-corridor-lighting :is(.v17-corridor-edge-ambient,.v17-corridor-edge-core) {
+    stroke-dasharray:.16 .84;opacity:var(--v17-corridor-strength,0);
+    animation:v17-corridor-travel 2500ms linear infinite;animation-delay:var(--v17-corridor-phase,0ms);
+  }
+  body.v17-cockpit-page .v17-corridor-lighting .v17-corridor-edge-ambient {stroke-width:7;filter:blur(3.2px)}
+  body.v17-cockpit-page .v17-corridor-lighting .v17-corridor-edge-core {stroke-width:1.5;filter:blur(1.1px)}
+  body.v17-cockpit-page .v17-corridor-lighting .v17-corridor-edge-breath {
+    stroke-width:2;filter:blur(3px);opacity:0;
+    animation:v17-corridor-edge-breathe 2500ms ease-in-out infinite;animation-delay:var(--v17-corridor-phase,0ms);
+  }
+  body.v17-cockpit-page .v17-corridor-lighting .v17-corridor-wave {
+    opacity:0;animation:v17-corridor-wave 2500ms ease-in-out infinite;animation-delay:var(--v17-corridor-phase,0ms);
+  }
+  body.v17-cockpit-page .v17-corridor-lighting[data-corridor-tone="amber"] .v17-corridor-surface-pulse {animation-delay:-1250ms}
+}
+@keyframes v17-corridor-travel {from{stroke-dashoffset:0}to{stroke-dashoffset:-1}}
+@keyframes v17-corridor-breathe {0%,100%{opacity:0}50%{opacity:var(--v17-corridor-fill-pulse,0)}}
+@keyframes v17-corridor-edge-breathe {0%,100%{opacity:0}50%{opacity:var(--v17-corridor-strength,0)}}
+@keyframes v17-corridor-wave {
+  0%{transform:translateY(var(--v17-wave-near,100px));opacity:0}
+  18%,80%{opacity:var(--v17-corridor-strength,0)}
+  100%{transform:translateY(var(--v17-wave-far,0px));opacity:0}
+}

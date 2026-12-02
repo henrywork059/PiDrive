@@ -110,6 +110,31 @@ class AIBrowserScenario(unittest.TestCase):
                         # altered existing timing thresholds.
                         configured = page.request.post(url+"/api/ai/config",data={"update_hz":20.0})
                         self.assertTrue(configured.ok,configured.json())
+                        command_guide=page.locator("#aiOverlayToggle")
+                        if command_guide.get_attribute("aria-pressed")!="true":
+                            command_guide.click()
+                        expect(command_guide).to_have_attribute("aria-pressed","true")
+                        corridor=page.locator('.v17-corridor-lighting[data-corridor-kind="physical"]')
+                        def check_driving_corridor():
+                            expect(corridor).to_have_attribute("data-corridor-tone","dual",timeout=15000)
+                            expect(corridor).to_have_attribute("data-corridor-state","active")
+                            expect(corridor).to_have_attribute("data-corridor-wave","ready")
+                            if not page.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches || matchMedia('(forced-colors: active)').matches"):
+                                expect(corridor).to_be_visible()
+                                self.assertTrue(corridor.evaluate("""el=>{
+                                    const base=el.previousElementSibling;
+                                    const a=base.getBoundingClientRect(),b=el.getBoundingClientRect();
+                                    const c=el.querySelector('[data-color="teal"]'),d=el.querySelector('[data-color="amber"]');
+                                    return ['x','y','width','height'].every(k=>Math.abs(a[k]-b[k])<1)&&
+                                        Math.abs(parseFloat(el.style.getPropertyValue('--v17-corridor-strength'))-
+                                        Number(base.querySelector('[data-physical="left"]').style.opacity)*.5)<.001&&
+                                        [c,d].every(g=>getComputedStyle(g).display!=='none'&&
+                                          ['left','right'].every(side=>[...g.querySelectorAll('path[data-side="'+side+'"]')].every(p=>p.getAttribute('d')===base.querySelector('[data-physical="'+side+'"]').getAttribute('d'))))&&
+                                        getComputedStyle(c.querySelector('.v17-corridor-edge-core')).animationDuration==='2.5s'&&
+                                        getComputedStyle(d.querySelector('.v17-corridor-edge-core')).animationDelay==='-1.25s'&&
+                                        getComputedStyle(c.querySelector('.v17-corridor-wave')).animationName==='v17-corridor-wave'&&
+                                        getComputedStyle(el.querySelector('.v17-corridor-surface-pulse')).animationName==='v17-corridor-breathe';
+                                }"""))
                         for mode in ("steering_and_throttle","steering_only","steering_manual_throttle"):
                             selected = page.locator('[data-drive-mode="'+mode+'"]')
                             expect(selected).to_be_enabled(timeout=15000)
@@ -140,17 +165,20 @@ class AIBrowserScenario(unittest.TestCase):
                                 page.keyboard.down("ArrowUp")
                                 try:
                                     wait(lambda:not zero(runtime))
+                                    check_driving_corridor()
                                 finally:
                                     page.keyboard.up("ArrowUp")
                                 wait(lambda:zero(runtime))
                                 self.assertTrue(status()["ai"]["drive_output_enabled"])
                             else:
                                 wait(lambda:not zero(runtime))
+                                check_driving_corridor()
                             shot("active-light-"+mode)
                             record("isolated_mode",mode=mode)
                         shot("manual-release")
                         page.locator("#aiStopAll").click()
                         expect(page.locator("#v17DrivingModeDock [aria-pressed='true']")).to_have_count(0,timeout=15000)
+                        expect(corridor).to_be_hidden()
                         self.assertTrue(page.locator("#v17DrivingModeDock .v17-mode-particle").evaluate_all(
                             "els=>els.length===6&&els.every(el=>getComputedStyle(el).animationName==='none'&&getComputedStyle(el).opacity==='0')"))
                         self.assertTrue(page.locator("#v17DrivingModeDock .v17-mode-rim-particle").evaluate_all(
@@ -494,6 +522,19 @@ class AIBrowserScenario(unittest.TestCase):
                             expect(icon.locator('.v17-prediction-continuous path').first).to_have_css('animation-duration','2.5s')
                         guide=page.locator(".v17-manual-prediction-guide")
                         expect(guide).to_be_visible()
+                        visual_light=page.locator('.v17-corridor-lighting[data-corridor-kind="visual"]')
+                        expect(visual_light).to_have_attribute("data-corridor-tone","amber")
+                        expect(visual_light).to_have_attribute("data-corridor-state","active")
+                        if not page.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches || matchMedia('(forced-colors: active)').matches"):
+                            expect(visual_light).to_be_visible()
+                            self.assertTrue(visual_light.evaluate("""el=>{
+                                const base=el.previousElementSibling,a=base.getBoundingClientRect(),b=el.getBoundingClientRect();
+                                return ['x','y','width','height'].every(k=>Math.abs(a[k]-b[k])<1)&&
+                                    getComputedStyle(el.querySelector('[data-color="teal"]')).display==='none'&&
+                                    getComputedStyle(el.querySelector('[data-color="amber"]')).display!=='none'&&
+                                    el.querySelector('clipPath path').getAttribute('d')===base.querySelector('[data-part="surfacePath"]').getAttribute('d')&&
+                                    getComputedStyle(el.querySelector('[data-color="amber"] .v17-corridor-edge-core')).animationDuration==='2.5s';
+                            }"""))
                         self.assertTrue(all(guide.locator("path").evaluate_all("els=>els.map(e=>e.getAttribute('d'))")))
                         fill=guide.locator('[data-part="surfacePath"]')
                         expect(fill).to_have_count(1)
@@ -546,6 +587,7 @@ class AIBrowserScenario(unittest.TestCase):
                             reverse=reverse_response.value.json()
                             self.assertAlmostEqual(reverse["raw_prediction"]["throttle"],-.8,places=5)
                             expect(guide).to_be_hidden()
+                            expect(visual_light).to_be_hidden()
                             # The former independent raw-visibility switch
                             # was replaced by the prediction activation icon.
                             # The actual-command switch must not reveal a
@@ -572,12 +614,14 @@ class AIBrowserScenario(unittest.TestCase):
                         page.locator("#aiOverlayToggle").click()
                         expect(page.locator("#aiOverlayToggle")).to_have_attribute("aria-pressed","false")
                         expect(guide).to_be_visible()
+                        expect(visual_light).to_have_attribute("data-corridor-tone","amber")
                         page.locator("#aiOverlayToggle").click()
                         shot(page,"v17-m07-manual-prediction")
                         button.focus()
                         button.press("Space")
                         expect(button).to_have_attribute("aria-pressed","false")
                         expect(guide).to_be_hidden()
+                        expect(visual_light).to_be_hidden()
                         idle_requests=[]
                         def observe(req):
                             if req.method=="POST" and req.url.endswith("/api/ai/predict-once"):idle_requests.append(req.url)

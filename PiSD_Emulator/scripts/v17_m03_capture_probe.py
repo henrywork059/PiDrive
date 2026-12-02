@@ -50,6 +50,10 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
                 for element in page.locator(frame+' '+selector).all():
                     expect(element).to_be_hidden()
             command=page.locator('#aiOverlayToggle')
+            lighting=page.locator('.v17-corridor-lighting[data-corridor-kind="physical"]')
+            expect(lighting).to_have_count(1)
+            # Stationary actual reference is never animated.
+            expect(lighting).to_be_hidden()
             expect(command).to_have_attribute('aria-label', 'Show or hide the confirmed-command corridor; this is not measured motion.')
             initial=command.get_attribute('aria-pressed')
             normal_motion=not page.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches || matchMedia('(forced-colors: active)').matches")
@@ -93,6 +97,7 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
                     }""")
             command.click()
             expect(command).to_have_attribute('aria-pressed','false' if initial=='true' else 'true')
+            expect(lighting).to_be_hidden()
             if normal_motion:
                 assert command.evaluate("""el=>{
                     const icon=el.querySelector('.v17-guide-active-trace'),on=el.getAttribute('aria-pressed')==='true';

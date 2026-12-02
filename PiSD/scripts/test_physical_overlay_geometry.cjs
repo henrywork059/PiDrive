@@ -235,3 +235,26 @@ for(const camera of [{...hardware.camera,hflip:true},{...hardware.camera,vflip:t
 }
 assert.equal(Live.project(hardware,640,480,other,true,true).ok,false);
 console.log("Experimental physical observation parity and fail-closed cases:",refusals.length);
+
+// D05 source attribution: only acknowledged AI motor output is dual.
+// This is purely visual; no authorization, motion, or network call.
+require("../pisd/web/static/js/v17_corridor_lighting.js");
+const tone=globalThis.PiSDV17CorridorLighting.actualTone;
+const observedManual={...hardware,ai_mode:{...hardware.ai_mode,running:false,drive_output_enabled:false,camera_frame_fault_latched:false}};
+const controlled={...observedManual,ai_mode:{...observedManual.ai_mode,running:true,drive_output_enabled:true,settings:{output_mode:"steering_and_throttle"}}};
+assert.equal(tone(observedManual,{control_source:"manual"}),"teal");
+assert.equal(tone(observedManual,{control_source:"stopped"}),"teal");
+assert.equal(tone({...observedManual,ai_mode:{...observedManual.ai_mode,running:true}},{control_source:"manual"}),"teal");
+for(const mode of ["steering_and_throttle","steering_manual_throttle","steering_only"])
+  assert.equal(tone({...controlled,ai_mode:{...controlled.ai_mode,settings:{output_mode:mode}}},{control_source:"ai"}),"dual");
+assert.equal(tone(observedManual,{control_source:"ai"}),"unknown");
+assert.equal(tone(controlled,{control_source:"manual"}),"unknown");
+assert.equal(tone(controlled,{}),"unknown");
+assert.equal(tone(controlled,{control_source:"other"}),"unknown");
+assert.equal(tone({...controlled,ai_mode:{...controlled.ai_mode,running:false}},{control_source:"ai"}),"unknown");
+assert.equal(tone({...controlled,ai_mode:{...controlled.ai_mode,settings:{output_mode:"unknown"}}},{control_source:"ai"}),"unknown");
+assert.equal(tone({...controlled,safety:{latched:true}},{control_source:"ai"}),"unknown");
+for(const [field,value] of [["adapter_output_confirmed",false],["neutral_unconfirmed",true],["actuator_fault_latched",true],["actuator_lifecycle_fault",true]])
+  assert.equal(tone({...controlled,motor:{...controlled.motor,[field]:value}},{control_source:"ai"}),"unknown");
+assert.equal(tone({...controlled,ai_mode:{...controlled.ai_mode,camera_frame_fault_latched:true}},{control_source:"ai"}),"unknown");
+console.log("D05 manual/AI-control attribution and fail-closed colour cases passed");
