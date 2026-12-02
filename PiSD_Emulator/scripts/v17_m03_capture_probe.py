@@ -60,6 +60,15 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
             expect(prediction).to_have_attribute('aria-pressed','false')
             expect(prediction).to_have_class(re.compile(r'\bv17-refused-glow\b'))
             expect(prediction).to_have_attribute('aria-busy','false')
+            # The responsive header reparents this notice. Verify actual
+            # rendered geometry, not merely its visually-hidden class.
+            notice=page.locator('#v17ManualPredictionNotice')
+            expect(notice).to_contain_text('no AI model deployed')
+            expect(notice).to_have_css('clip-path','inset(50%)')
+            hidden=notice.evaluate("""el=>{const r=el.getBoundingClientRect();return {width:r.width,height:r.height,overflow:getComputedStyle(el).overflow}}""")
+            assert hidden['width']<=1 and hidden['height']<=1 and hidden['overflow']=='hidden',hidden
+            expect(prediction).to_have_attribute('title',re.compile('no AI model deployed'))
+            report['checks'].append({'case':'prediction_refusal_text_clipped','viewport':[w,h],'geometry':hidden,'accessible_notice':True,'refusal_animation':True})
             expect(prediction.locator('.v17-prediction-icon circle')).to_have_count(4)
             if not page.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches || matchMedia('(forced-colors: active)').matches"):
                 feedback=prediction.evaluate("""el=>({
@@ -222,6 +231,7 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
         page.locator('#v17RefreshFiles').click()
         expect(page.locator('#v17FileSelect')).to_have_value(latest['id'],timeout=15000)
         expect(page.locator('#v17DownloadZip')).to_be_enabled(timeout=15000)
+        report['checks'].append({'case':'latest_snapshot_discovery','collection':latest,'initial_selected':True,'refresh_preserved':True,'download_enabled':True})
         page.locator('#v17FileKind').select_option('recording')
         expect(page.locator('#v17FileSelect option[value="'+item['id']+'"]')).to_have_count(1,timeout=15000)
         page.locator('#v17FileSelect').select_option(item['id'])

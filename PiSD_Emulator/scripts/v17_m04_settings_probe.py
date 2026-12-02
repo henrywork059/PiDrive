@@ -181,6 +181,11 @@ def capture_v17_settings(browser,runtime,origin,output,revision):
         assert api.post(origin+"/api/recording/stop",data={}).json()["ok"]
         item=next(x for x in api.get(origin+"/api/recording/items").json()["collections"]["recordings"] if x["id"].endswith(sid))
         select("Saved Data")
+        # Entering from another category must populate the actual inventory
+        # without requiring a second explicit Refresh action.
+        expect(page.locator("#v17FileSelect option[value='"+item["id"]+"']")).to_have_count(1,timeout=15000)
+        expect(page.locator("#v17DownloadZip")).to_be_enabled(timeout=15000)
+        report["checks"].append({"case":"saved_data_sidebar_entry_refresh","collection":item["id"],"automatic_inventory":True})
         page.locator("#v17RefreshFiles").click()
         expect(page.locator("#v17FileSelect option[value='"+item["id"]+"']")).to_have_count(1)
         page.locator("#v17FileSelect").select_option(item["id"])
