@@ -132,26 +132,7 @@ class RecordingStorageTests(unittest.TestCase):
         root=self.root/'recordings'
         relative=image.relative_to(root)
         self.assertEqual(relative.parts[0],'single_captures')
-        self.assertRegex(relative.parts[1],r'^\d{4}-\d{2}-\d{2}
-        with patch.object(Path,'iterdir',side_effect=PermissionError(errno.EACCES,'Recording root unreadable')):
-            result=self.svc.list_collections()
-        self.assertFalse(result['ok'])
-        self.assertIn('unreadable',result['message'])
-        self.assertEqual(self.motor.moves,[])
-
-    def test_successful_capture_reports_size_and_preserves_labels(self):
-        result=self.svc.capture_once(self.cam,self.motor,label='safe')
-        self.assertTrue(result['ok'])
-        record=result['record']
-        labels=Path(record['file']).parent.parent/'labels.jsonl'
-        self.assertTrue(labels.exists())
-        self.assertEqual(json.loads(labels.read_text().splitlines()[0])['steering'],0.17)
-        state=self.svc.status()['storage']
-        self.assertGreater(state['session_size_bytes'],0)
-        self.assertEqual(self.motor.moves,[])
-
-if __name__=='__main__':unittest.main()
-)
+        self.assertRegex(relative.parts[1],r'\A\d{4}-\d{2}-\d{2}\Z')
         self.assertEqual(relative.parts[2],'frames')
         self.assertEqual(len(relative.parts),4)
         self.assertEqual(record['relative_file'],image.relative_to(self.root).as_posix())
