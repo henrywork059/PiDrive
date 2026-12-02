@@ -1674,7 +1674,7 @@ body.v17-cockpit-page :is(.v17-mode-light-face,.v17-mode-light-bloom,.v17-mode-p
     animation:v17-active-guide-trace 2500ms ease-in-out infinite;
   }
   body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17CorridorControls .v17-predict-button .v17-prediction-active-core {
-    display:block;inset:0;border-radius:inherit;
+    display:block;inset:0;border-radius:inherit;z-index:0;
     background:radial-gradient(ellipse,color-mix(in srgb,var(--v17-active-light) 30%,transparent),transparent 72%);
   }
   body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17CorridorControls .v17-predict-button[data-v17-manual-prediction="shown"]:not(:disabled,[aria-busy="true"],.v17-refused-glow) .v17-prediction-active-core {
@@ -1693,6 +1693,7 @@ body.v17-cockpit-page :is(.v17-mode-light-face,.v17-mode-light-bloom,.v17-mode-p
   body.v17-cockpit-page .v17-prediction-terminal:nth-of-type(2) {animation-delay:-.35s!important}
   body.v17-cockpit-page .v17-prediction-terminal:nth-of-type(3) {animation-delay:-.7s!important}
   body.v17-cockpit-page .v17-prediction-terminal:nth-of-type(4) {animation-delay:-1.05s!important}
+  body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17CorridorControls .v17-predict-button .v17-prediction-icon {z-index:1}
   /* Premium driving modes only. Shared geometry and smooth 2.5s orbit,
      one teal and one amber light half a cycle apart. No orbit in secondary. */
   body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17DrivingModeDock .v17-driving-mode-button {

@@ -136,7 +136,7 @@
       const core=document.createElement("span");
       core.className="v17-prediction-active-core";
       core.setAttribute("aria-hidden","true");
-      predict.prepend(core);
+      predict.append(core);
       predict.setAttribute("aria-busy","false");
     }
     svg.setAttribute("viewBox","0 0 100 100");svg.setAttribute("preserveAspectRatio","none");
