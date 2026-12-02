@@ -178,6 +178,7 @@
   let correctionKeyboardLoopHandle = 0;
   let correctionKeyboardLastFrameAt = 0;
   let manualDriveDragging = false;
+  let manualDrivePointerId = null;
   let manualDriveSteering = 0;
   let manualDriveThrottle = 0;
   let manualDriveLastSentAt = 0;
@@ -673,6 +674,8 @@
 
   function renderRecording(recording = {}) {
     const incoming = recording;
+    const previouslyActive=confirmedRecording?.running===true;
+    const previousWriteErrors=JSON.stringify(confirmedRecording?.storage?.recent_write_errors||[]);
     recording = window.PiSDRecordingReader.retainConfirmedRecording(confirmedRecording, recording);
     if (typeof recording.running === 'boolean') confirmedRecording = recording;
     recordingRunning = recording?.running === true;
@@ -688,6 +691,11 @@
       els.aiRecordToggle.classList.toggle('mdrv-recording-on', recordingRunning);
     }
     v17Capture?.observe(incoming);
+    if(unified && previouslyActive && incoming?.running===false &&
+       incoming.last_error_code && incoming.last_error_code!=='PISD-OK-000' &&
+       (incoming.finalising===true || JSON.stringify(incoming.storage?.recent_write_errors||[])!==previousWriteErrors)) {
+      showRecordingNotice('Recording failed — check Files.');
+    }
   }
 
   async function refreshStatus(modeTransaction=false) {
@@ -1112,32 +1120,41 @@
   }
 
   let virtualNeutralReleasePending = false;
+  function clearManualDrivePointer() {
+    const id=manualDrivePointerId;
+    manualDrivePointerId=null;
+    manualDriveDragging=false;
+    if(unified && id!==null) {
+      try {
+        if(els.aiManualDrivePad.hasPointerCapture(id))els.aiManualDrivePad.releasePointerCapture(id);
+      } catch (_) {}
+    }
+  }
   async function stopFullManualDrive(reason = 'ai-manual-stop', routineRelease = false) {
     manualLease.cancel();
-    manualDriveDragging = false;
+    clearManualDrivePointer();
     manualDriveKeyboardSteering = 0;
     manualDriveKeyboardThrottle = 0;
     manualDriveKeyboardLeftHeld = false;
     manualDriveKeyboardRightHeld = false;
     stopManualDriveKeyboardLoop();
     setManualDriveKnob(0, 0);
-    if (routineRelease && window.PiSDV17DriveAuthority?.hasVirtualAuthority()) {
+    const releaseKind=routineRelease?window.PiSDV17DriveAuthority?.releaseKind(lastReadinessStatus,readinessOffline):null;
+    if (releaseKind) {
       virtualNeutralReleasePending = true;
       try {
         const data = await api('/api/control/manual', { method: 'POST', body: {
-          steering: 0, throttle: 0, safety_ack: true, enable_motor_output: true, source: 'v17-virtual-pad-release'
+          steering: 0, throttle: 0, safety_ack: true, enable_motor_output: true,
+          source: releaseKind==='physical'?'v17-physical-pad-release':'v17-virtual-pad-release'
         } });
-        const motor = data.motor;
-        if (data.ok === true && motor?.manual_lease_active === false &&
-            ['last_left','last_right','last_intended_left','last_intended_right'].every(k =>
-              typeof motor[k] === 'number' && Math.abs(motor[k]) <= 1e-6) &&
-            data.ai?.drive_output_enabled === false) {
+        if (window.PiSDV17Transition?.hasAuthority() &&
+            window.PiSDV17TransitionFactory.manualNeutralAck(data,releaseKind==='physical')) {
           publishManualGuideFeedback(data);
           renderAI(data.ai);
           updateManualDriveStatus('Manual input released.', 'ready');
           return;
         }
-      } catch (err) { log('Virtual neutral release unconfirmed; requesting STOP.', err.payload || {}); }
+      } catch (err) { log('Neutral release unconfirmed; requesting STOP.', err.payload || {}); }
       finally { virtualNeutralReleasePending = false; }
     }
     try {
@@ -1748,6 +1765,9 @@
   }
 
   function refreshAIRecordingFiles() {
+    // Unified cockpit has no visible Classic library. Do not scan the
+    // entire SD-card store on entry or after every capture/stop.
+    if(unified)return Promise.resolve(null);
     return window.PiSDRecordingDownloadPanels?.ai?.refresh?.() || Promise.resolve(null);
   }
 
@@ -1862,6 +1882,9 @@
     if (els.aiManualDrivePad) {
       els.aiManualDrivePad.addEventListener('pointerdown', (event) => {
         if (!manualDrivePanelActive() || virtualNeutralReleasePending) return;
+        // Only a trusted primary fresh pointer can take ownership of a drag.
+        if(unified && (event.isTrusted!==true || event.isPrimary!==true ||
+            event.button!==0 || manualDriveDragging))return;
         if (document.body.dataset.pisdV17 === 'ai' && !fullManualOutputEnabled()) {
           event.preventDefault();
           setManualDriveKnob(0, 0);
@@ -1870,24 +1893,40 @@
           return;
         }
         event.preventDefault();
-        manualDriveDragging = true;
-        els.aiManualDrivePad.setPointerCapture(event.pointerId);
+        if(unified) {
+          try {els.aiManualDrivePad.setPointerCapture(event.pointerId);}
+          catch (_) {return;}
+          manualDrivePointerId=event.pointerId;
+          manualDriveDragging=true;
+        } else {
+          manualDriveDragging=true;
+          els.aiManualDrivePad.setPointerCapture(event.pointerId);
+        }
         pointerToManualDrive(event);
         sendFullManualDrive(true, 'ai-manual-drag');
       });
       els.aiManualDrivePad.addEventListener('pointermove', (event) => {
         if (!manualDriveDragging || !manualDrivePanelActive()) return;
+        if(unified && (event.isTrusted!==true || event.pointerId!==manualDrivePointerId))return;
         event.preventDefault();
         pointerToManualDrive(event);
         sendFullManualDrive(false, 'ai-manual-drag');
       });
       const manualRelease = (event) => {
         if (!manualDriveDragging) return;
-        try { els.aiManualDrivePad.releasePointerCapture(event.pointerId); } catch (_err) {}
-        stopFullManualDrive('ai-manual-drag-release', event.type === 'pointerup');
+        if(unified && event.pointerId!==manualDrivePointerId)return;
+        // Resize-generated pointercancel is accepted as STOP, never as
+        // authorization or a routine keep-authority release.
+        if(unified)clearManualDrivePointer();
+        else try { els.aiManualDrivePad.releasePointerCapture(event.pointerId); } catch (_err) {}
+        stopFullManualDrive('ai-manual-drag-release', event.type === 'pointerup' && (!unified || event.isTrusted===true));
       };
       els.aiManualDrivePad.addEventListener('pointerup', manualRelease);
       els.aiManualDrivePad.addEventListener('pointercancel', manualRelease);
+      if(unified)els.aiManualDrivePad.addEventListener('lostpointercapture',event=>{
+        if(manualDriveDragging && event.pointerId===manualDrivePointerId)
+          stopFullManualDrive('ai-manual-pointer-capture-lost');
+      });
       els.aiManualDrivePad.addEventListener('mouseleave', () => {
         if (!manualDriveDragging) return;
         stopFullManualDrive('ai-manual-drag-leave');
@@ -2182,7 +2221,7 @@
       stopCorrectionKeyboardLoop();
       setCorrectionKnob(0, 0);
       updateCorrectionStatus('Space STOP sent. Correction centred.', 'ready');
-      manualDriveDragging = false;
+      clearManualDrivePointer();
       manualDriveKeyboardSteering = 0;
       manualDriveKeyboardThrottle = 0;
       manualDriveKeyboardLeftHeld = false;
@@ -2205,7 +2244,8 @@
     });
     window.addEventListener('pisd:v17-reset-input', () => {
       manualLease.cancel();
-      correctionDragging = manualDriveDragging = assistDragging = false;
+      clearManualDrivePointer();
+      correctionDragging = assistDragging = false;
       correctionKeyboardSteering = correctionKeyboardThrottle = 0;
       manualDriveKeyboardSteering = manualDriveKeyboardThrottle = 0;
       assistKeyboardSteering = assistKeyboardThrottle = 0;

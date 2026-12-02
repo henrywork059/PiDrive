@@ -22,6 +22,20 @@
         typeof motor[k] === "number" && Number.isFinite(motor[k]) && Math.abs(motor[k]) <= 1e-6) &&
       ai?.running === false && ai?.drive_output_enabled === false;
   }
+  function physicalMotorVerified(motor) {
+    return motor?.adapter==="rpigpio" && motor.hardware_requested===true &&
+      motor.hardware_enabled===true && motor.adapter_output_confirmed===true &&
+      motor.neutral_unconfirmed===false && motor.actuator_fault_latched===false &&
+      motor.actuator_lifecycle_fault===false && motor.manual_command_timed_out===false;
+  }
+  function manualNeutralAck(data, physical=false) {
+    const motor=data?.motor, ai=data?.ai;
+    return data?.ok===true && motor?.manual_lease_active===false &&
+      ["last_left","last_right","last_intended_left","last_intended_right"].every(k=>
+        typeof motor[k]==="number" && Number.isFinite(motor[k]) && Math.abs(motor[k])<=1e-6) &&
+      ai?.drive_output_enabled===false &&
+      (!physical || (physicalMotorVerified(motor) && ai.camera_frame_fault_latched===false));
+  }
   function create({fetchImpl, disarm, status, navigate, fenced = false, onAuthorityLost = () => {}, motionDrainTimeoutMs = MOTION_DRAIN_TIMEOUT_MS}) {
     let locked = false, switching = false, uncertain = false, spaceStopInFlight = null;
     let token = null, seq = 0, generation = 0, transitionGeneration = 0, heartbeat = null, renewing = false;
@@ -250,9 +264,10 @@
       loseAuthority("Authority released; verify backend motor state.");
     }
     return {request, switchTo, pause, spaceStop, claim, abandon, clearAuthority, generation:()=>generation,
+      hasAuthority:()=>Boolean(token && !locked && !switching && !spaceStopInFlight),
       hasVirtualAuthority:()=>Boolean(token && virtualAuthority && !locked && !switching && !spaceStopInFlight)};
   }
-  const exported = {create, neutralAck};
+  const exported = {create, neutralAck, manualNeutralAck, physicalMotorVerified};
   if (typeof module !== "undefined" && module.exports) module.exports = exported;
   else root.PiSDV17TransitionFactory = exported;
 })(typeof window !== "undefined" ? window : globalThis);

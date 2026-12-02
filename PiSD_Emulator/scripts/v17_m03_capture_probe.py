@@ -24,6 +24,8 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
     ctx=browser.new_context(viewport={'width':1440,'height':900},accept_downloads=True)
     page=ctx.new_page()
     errors=[]; page.on('pageerror',lambda e:errors.append(str(e)))
+    hidden_scans=[]
+    page.on('request',lambda req:hidden_scans.append(req.url) if req.url.endswith('/api/recording/items') else None)
     api=ctx.request
     def status():
         r=api.get(origin+'/api/recording/status'); assert r.ok
@@ -60,6 +62,15 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
             expect(prediction).to_have_attribute('aria-pressed','false')
             expect(prediction).to_have_class(re.compile(r'\bv17-refused-glow\b'))
             expect(prediction).to_have_attribute('aria-busy','false')
+            # The responsive header reparents this notice. Verify actual
+            # rendered geometry, not merely its visually-hidden class.
+            notice=page.locator('#v17ManualPredictionNotice')
+            expect(notice).to_contain_text('no AI model deployed')
+            expect(notice).to_have_css('clip-path','inset(50%)')
+            hidden=notice.evaluate("""el=>{const r=el.getBoundingClientRect();return {width:r.width,height:r.height,overflow:getComputedStyle(el).overflow}}""")
+            assert hidden['width']<=1 and hidden['height']<=1 and hidden['overflow']=='hidden',hidden
+            expect(prediction).to_have_attribute('title',re.compile('no AI model deployed'))
+            report['checks'].append({'case':'prediction_refusal_text_clipped','viewport':[w,h],'geometry':hidden,'accessible_notice':True,'refusal_animation':True})
             expect(prediction.locator('.v17-prediction-icon circle')).to_have_count(4)
             if not page.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches || matchMedia('(forced-colors: active)').matches"):
                 feedback=prediction.evaluate("""el=>({
@@ -86,6 +97,13 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
             # image/adjacent-rail-relative. Preserve actual containment,
             # hit testing, non-overlap, order and keyboard accessibility.
             f=info['frame'];r=info['record'];s=info['snapshot'];i=info['indicator'];d=info['dock'];stage=info['stage']
+            # Floating controls must not reserve a full icon-height strip.
+            # Width/height remain tied to the decoded aspect ratio.
+            camera_space=page.evaluate("""()=>{const s=document.querySelector('#v17CameraStage'),i=document.querySelector('#aiPreviewFrame img'),c=getComputedStyle(s);return {layout:s.dataset.v17ControlLayout,top:parseFloat(c.paddingTop),edge:parseFloat(c.getPropertyValue('--v17-edge')),bottom:parseFloat(c.paddingBottom),width:s.clientWidth-parseFloat(c.paddingLeft)-parseFloat(c.paddingRight),height:s.clientHeight-parseFloat(c.paddingTop)-parseFloat(c.paddingBottom),image:[i.clientWidth,i.clientHeight],ratio:i.naturalWidth/i.naturalHeight}}""")
+            assert camera_space['top']<=camera_space['edge']+1,camera_space
+            desired=camera_space['width'] if camera_space['layout']=='flow' else min(camera_space['width'],camera_space['height']*camera_space['ratio'])
+            assert camera_space['image'][0]>=desired-4,camera_space
+            report['checks'].append({'case':'maximized_live_frame','viewport':[w,h],'geometry':camera_space})
             def overlaps(a,b):
                 return min(a[0]+a[2],b[0]+b[2])>max(a[0],b[0])+1 and min(a[1]+a[3],b[1]+b[3])>max(a[1],b[1])+1
             # Match the approved responsive dock: horizontal in the
@@ -120,17 +138,20 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
         page.route('**/api/recording/start',lambda route:held.append(route))
         page.locator('#aiRecordToggle').click()
         expect(page.locator('#aiRecordingState')).to_have_attribute('data-v17-capture-state','pending')
+        assert page.locator('#aiRecordingState').evaluate("(el)=>getComputedStyle(el).clipPath!=='none' && el.getBoundingClientRect().height<=1")
         wait_for_route_callbacks(page,held)
         assert len(held)==1
         held.pop().fulfill(status=503,content_type='application/json',body=json.dumps({'ok':False,'code':'PISD-REC-002','message':'Synthetic capture failure.'}))
         page.unroute('**/api/recording/start')
         expect(page.locator('#aiRecordingNotice')).to_contain_text('not confirmed',timeout=15000)
         expect(page.locator('#aiRecordingNotice')).to_have_attribute('data-state','error')
+        assert page.locator('#aiRecordingNotice').evaluate("(el)=>getComputedStyle(el).clipPath==='none' && el.getBoundingClientRect().height>1")
         expect(page.locator('#aiRecordingState')).to_have_attribute('data-v17-capture-state','off',timeout=15000)
         report['checks'].append({'case':'capture_pending_error_recovery'})
         page.locator('#aiRecordToggle').click()
         expect(page.locator('#aiRecordingState')).to_have_attribute('data-v17-capture-state','active',timeout=15000)
-        expect(page.locator('#aiRecordingNotice')).to_be_visible()
+        expect(page.locator('#aiRecordingNotice')).to_have_attribute('data-state','ok')
+        assert page.locator('#aiRecordingNotice').evaluate("(el)=>getComputedStyle(el).clipPath!=='none' && el.getBoundingClientRect().height<=1")
         expect(page.locator('#aiRecordingNotice')).to_contain_text('Recording start acknowledged.')
         state=status();sid=state['active_session']['session_id']
         page.wait_for_function("/REC [0-9]+:[0-9]{2}/.test(document.querySelector('#aiRecordingState').textContent) && document.querySelector('#aiRecordingState').textContent !== 'REC 00:00'",timeout=15000)
@@ -156,7 +177,8 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
         assert status()['active_session']['session_id']==sid
         page.locator('#aiSaveSnapshot').click()
         expect(page.locator('#aiRecordingNotice')).to_contain_text('Snapshot saved:',timeout=15000)
-        expect(page.locator('#aiRecordingNotice')).to_be_visible()
+        expect(page.locator('#aiRecordingNotice')).to_have_attribute('data-state','ok')
+        assert page.locator('#aiRecordingNotice').evaluate("(el)=>getComputedStyle(el).clipPath!=='none' && el.getBoundingClientRect().height<=1")
         # Snapshot success intentionally replaces the accessible action
         # label for 500ms. Verify acknowledgement and restoration before
         # the ordinary capture placement cohort, not an arbitrary sleep.
@@ -177,6 +199,12 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
         state=status();assert not state['running'] and not state['active_session']
         folders=api.get(origin+'/api/recording/items').json()['collections']['recordings']
         item=next(x for x in folders if x['id'].endswith(sid))
+        root=Path(state['root_dir'])
+        folder=Path(item['path'])
+        relative=folder.relative_to(root)
+        assert len(relative.parts)==2 and relative.parts[1]==sid and root.name=='recordings',item
+        assert re.fullmatch(r'\d{4}-\d{2}-\d{2}',relative.parts[0]),relative
+        assert (folder/'frames').is_dir() and all((folder/n).is_file() for n in ('manifest.json','records.jsonl','labels.jsonl'))
         result=api.get(origin+'/api/recording/download.zip',params={'kind':'recording','id':item['id']})
         assert result.ok
         data=result.body();p=output/'v17-m03-recording.zip';p.write_bytes(data)
@@ -187,6 +215,9 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
             rows=[json.loads(x) for x in z.read(labels_name).splitlines()]
             assert rows and len(rows)==manifest['frame_count'] and not manifest['running']
             prefix=labels_name.rsplit('/',1)[0]
+            for name in z.namelist():
+                if not name.endswith('/'):
+                    assert z.read(name)==(folder/name.split('/',1)[1]).read_bytes(),name
             saved_physical=api.get(origin+'/api/settings').json()['settings']['manual_drive']['physical_overlay']
             assert manifest['overlay_settings']['physical_overlay']==saved_physical
             for row in rows:
@@ -199,19 +230,39 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
         # controls for the shared recording-library filter/download/delete flow.
         page.locator('#aiSaveSnapshot').click()
         expect(page.locator('#aiRecordingNotice')).to_contain_text('Snapshot saved:',timeout=15000)
-        expect(page.locator('#aiRecordingNotice')).to_be_visible()
+        expect(page.locator('#aiRecordingNotice')).to_have_attribute('data-state','ok')
+        assert page.locator('#aiRecordingNotice').evaluate("(el)=>getComputedStyle(el).clipPath!=='none' && el.getBoundingClientRect().height<=1")
         expect(page.locator('#aiRecordingNotice')).to_contain_text('Snapshot saved:')
-        assert page.locator('#aiRecordingNotice').evaluate("(el)=>getComputedStyle(el).clipPath==='none' && el.getBoundingClientRect().height>1")
-        page.get_by_role('link',name='Saved recordings and snapshots').click()
+        assert not hidden_scans, hidden_scans
+        report['checks'].append({'case':'no_hidden_classic_inventory_scan','requests':len(hidden_scans)})
+        with page.expect_response(lambda r:r.url.endswith('/api/recording/items?view=catalog'),timeout=15000) as catalog_response:
+            page.get_by_role('link',name='Saved recordings and snapshots').click()
+        assert catalog_response.value.ok and catalog_response.value.json()['catalog_only'] is True
         expect(page.locator('#v17SettingsStatus')).to_contain_text('Saved settings loaded.',timeout=15000)
         expect(page.locator('#v17FilesPanel')).to_be_visible()
-        expect(page.locator('#v17FileSelect option[value="'+item['id']+'"]')).to_have_count(1,timeout=15000)
+        inventory=api.get(origin+'/api/recording/items').json()
+        expect(page.locator('#v17FileRoot')).to_have_text(inventory['root_dir'],timeout=15000)
+        expect(page.locator('#v17FileCounts')).to_have_text(f"{len(inventory['collections']['recordings'])} recordings · {len(inventory['collections']['snapshots'])} snapshot folders")
+        latest=inventory['last_saved_collection']
+        assert latest and latest['kind']=='snapshot',inventory
+        saved=next(x for x in inventory['collections']['snapshots'] if x['id']==latest['id'])
+        saved_folder=Path(saved['path'])
+        rel=saved_folder.relative_to(root)
+        assert len(rel.parts)==2 and rel.parts[0]=='single_captures' and re.fullmatch(r'\d{4}-\d{2}-\d{2}',rel.parts[1]),saved
+        assert any((saved_folder/'frames').glob('*.jpg'))
+        report['checks'].append({'case':'approved_storage_layout','recording_id':relative.as_posix(),'snapshot_id':rel.as_posix(),'root':str(root),'zip_matches_files':True})
+        expect(page.locator('#v17FileKind')).to_have_value('snapshot',timeout=15000)
+        expect(page.locator('#v17FileSelect')).to_have_value(latest['id'])
+        expect(page.locator('#v17FileSummarySize')).not_to_have_text('Not scanned',timeout=15000)
         page.get_by_role('navigation',name='Settings categories').get_by_role('button',name='Saved Data',exact=True).click()
         expect(page.locator('#v17FilesPanel')).to_be_visible()
         # Exercise the existing saved-data UI, not merely the download API.
         page.locator('#v17RefreshFiles').click()
-        expect(page.locator('#v17FileSelect option[value="'+item['id']+'"]')).to_have_count(1,timeout=15000)
+        expect(page.locator('#v17FileSelect')).to_have_value(latest['id'],timeout=15000)
+        expect(page.locator('#v17DownloadZip')).to_be_enabled(timeout=15000)
+        report['checks'].append({'case':'latest_snapshot_discovery','collection':latest,'initial_selected':True,'refresh_preserved':True,'download_enabled':True})
         page.locator('#v17FileKind').select_option('recording')
+        expect(page.locator('#v17FileSelect option[value="'+item['id']+'"]')).to_have_count(1,timeout=15000)
         page.locator('#v17FileSelect').select_option(item['id'])
         expect(page.locator('#v17DownloadZip')).to_be_enabled()
         with page.expect_download(timeout=15000) as event:
@@ -224,6 +275,18 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
         page.locator('#v17FileKind').select_option('snapshot')
         page.locator('#v17RefreshFiles').click()
         expect(page.locator('#v17FileSelect option').first).not_to_have_attribute('value','',timeout=15000)
+        expect(page.locator('#v17DownloadZip')).to_be_enabled()
+        with page.expect_download(timeout=15000) as snapshot_event:
+            page.locator('#v17DownloadZip').click()
+        snapshot_zip=output/'v17-m03-snapshot-download.zip'
+        snapshot_event.value.save_as(str(snapshot_zip))
+        with zipfile.ZipFile(snapshot_zip) as archive:
+            assert archive.testzip() is None
+            images=[n for n in archive.namelist() if n.endswith('.jpg')]
+            assert images, 'Snapshot archive contained no JPEG files'
+            for name in images:
+                with Image.open(io.BytesIO(archive.read(name))) as im: im.verify()
+        report['checks'].append({'case':'snapshot_browser_zip','file':snapshot_zip.name,'sha256':hashlib.sha256(snapshot_zip.read_bytes()).hexdigest()})
         page.locator('#v17FileKind').select_option('recording')
         page.locator('#v17FileSelect').select_option(item['id'])
         expect(page.locator('#v17DeleteFolder')).to_be_enabled()

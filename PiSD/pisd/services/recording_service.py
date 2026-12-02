@@ -371,29 +371,63 @@ class RecordingService:
             )
             return report_payload(False, report, recording=self.status())
 
-    def list_collections(self) -> dict[str, Any]:
-        """List downloadable/deletable recording and single-capture folders."""
+    def list_collections(self, *, catalog: bool = False) -> dict[str, Any]:
+        """List folders; catalog mode avoids reading every frame and JSONL row."""
         try:
             recordings: list[dict[str, Any]] = []
             snapshots: list[dict[str, Any]] = []
-            if self.root_dir.exists():
-                for date_dir in sorted(self.root_dir.iterdir(), reverse=True):
+            with self._lock:
+                last_file = self._last_saved_record.get("file")
+            # Only a genuinely absent root is an empty library. Do not
+            # turn unreadable or invalid storage into a successful empty list.
+            try:
+                dates = sorted(self.root_dir.iterdir(), reverse=True)
+                root_exists = True
+            except FileNotFoundError:
+                dates = []
+                root_exists = False
+            if root_exists:
+                for date_dir in dates:
                     if not date_dir.is_dir():
                         continue
                     if date_dir.name == "single_captures":
                         continue
                     for session_dir in sorted(date_dir.iterdir(), reverse=True):
                         if session_dir.is_dir():
-                            recordings.append(self._collection_summary("recording", session_dir))
+                            recordings.append(self._collection_summary("recording", session_dir, catalog=catalog))
                 single_root = self.root_dir / "single_captures"
-                if single_root.exists():
-                    for date_dir in sorted(single_root.iterdir(), reverse=True):
-                        if date_dir.is_dir():
-                            snapshots.append(self._collection_summary("snapshot", date_dir))
+                try:
+                    single_dates = sorted(single_root.iterdir(), reverse=True)
+                except FileNotFoundError:
+                    single_dates = []
+                for date_dir in single_dates:
+                    if date_dir.is_dir():
+                        snapshots.append(self._collection_summary("snapshot", date_dir, catalog=catalog))
+            # Prefer the exact saved record, but only when its file and
+            # collection still exist in this verified inventory. Restart
+            # fallback is handled from persisted collection timestamps.
+            latest = None
+            if last_file:
+                last_path = Path(last_file)
+                try:
+                    folder_id = last_path.parent.parent.relative_to(self.root_dir).as_posix()
+                except ValueError:
+                    folder_id = None
+                if folder_id is not None and last_path.is_file():
+                    for item in recordings + snapshots:
+                        if item["id"] == folder_id and (catalog or item["frame_count"] > 0):
+                            latest = {"kind": item["kind"], "id": item["id"]}
+                            break
             return ok_payload(
                 "Recording folders loaded.",
                 collections={"recordings": recordings, "snapshots": snapshots},
+                last_saved_collection=latest,
                 root_dir=str(self.root_dir),
+                root_exists=root_exists,
+                catalog_only=catalog,
+                storage=self.storage.check(),
+                last_recording_error=self._last_error,
+                last_recording_error_code=self._last_error_code,
             )
         except Exception as exc:
             report = self._record_error(
@@ -403,7 +437,21 @@ class RecordingService:
             )
             return report_payload(False, report, recording=self.status())
 
-    def delete_collection(self, kind: Any, collection_id: Any) -> dict[str, Any]:
+    def collection_detail(self, kind: Any, collection_id: Any) -> dict[str, Any]:
+        """Verify the selected folder only, using the existing path guard."""
+        try:
+            path, _, safe_kind, report = self._resolve_collection(kind, collection_id)
+            if report is not None:
+                return report_payload(False, report)
+            return ok_payload("Selected folder loaded.", item=self._collection_summary(safe_kind, path))
+        except Exception as exc:
+            report = self._record_error(
+                PiSDErrorCodes.RECORDING_INVALID_CONFIG,
+                f"Failed to read selected recording folder: {exc}", exc=exc,
+            )
+            return report_payload(False, report)
+
+    def delete_collection(self, kind: Any, collection_id: Any, *, catalog: bool = False) -> dict[str, Any]:
         """Delete a saved recording session folder or daily snapshot folder."""
         try:
             path, safe_id, safe_kind, report = self._resolve_collection(kind, collection_id)
@@ -422,7 +470,7 @@ class RecordingService:
             return ok_payload(
                 "Recording folder deleted.",
                 deleted={"kind": safe_kind, "id": safe_id, "path": str(path)},
-                collections=(self.list_collections().get("collections") or {}),
+                collections=(self.list_collections(catalog=catalog).get("collections") or {}),
             )
         except Exception as exc:
             report = self._record_error(
@@ -523,23 +571,26 @@ class RecordingService:
             return path, raw_id, safe_kind, report
         return path, str(path.relative_to(root)).replace("\\", "/"), safe_kind, None
 
-    def _collection_summary(self, kind: str, folder: Path) -> dict[str, Any]:
+    def _collection_summary(self, kind: str, folder: Path, *, catalog: bool = False) -> dict[str, Any]:
         relative_id = str(folder.relative_to(self.root_dir)).replace("\\", "/")
         records_file = folder / "records.jsonl"
         manifest_file = folder / "manifest.json"
-        frame_count = self._count_jsonl_records(records_file)
-        if frame_count <= 0:
-            frame_count = sum(1 for item in (folder / "frames").glob("*.jpg")) if (folder / "frames").exists() else 0
-        byte_count = 0
+        frame_count = None
+        byte_count = None
         latest_mtime = folder.stat().st_mtime
-        for item in folder.rglob("*"):
-            if item.is_file():
-                try:
-                    stat = item.stat()
-                    byte_count += int(stat.st_size)
-                    latest_mtime = max(latest_mtime, stat.st_mtime)
-                except OSError:
-                    continue
+        if not catalog:
+            frame_count = self._count_jsonl_records(records_file)
+            if frame_count <= 0:
+                frame_count = sum(1 for item in (folder / "frames").glob("*.jpg")) if (folder / "frames").exists() else 0
+            byte_count = 0
+            for item in folder.rglob("*"):
+                if item.is_file():
+                    try:
+                        stat = item.stat()
+                        byte_count += int(stat.st_size)
+                        latest_mtime = max(latest_mtime, stat.st_mtime)
+                    except OSError:
+                        continue
         label = folder.name
         started_at = ""
         running = False
@@ -549,8 +600,18 @@ class RecordingService:
                 label = str(manifest.get("label") or label)
                 started_at = str(manifest.get("started_at_utc") or manifest.get("updated_at_utc") or "")
                 running = bool(manifest.get("running", False))
+                if catalog:
+                    count = manifest.get("frame_count")
+                    if type(count) is int and count >= 0:
+                        frame_count = count
+                    latest_mtime = max(latest_mtime, manifest_file.stat().st_mtime)
             except Exception:
                 pass
+        # Never describe a currently active session as deletable merely
+        # because its manifest was unavailable or being replaced.
+        with self._lock:
+            active_dir = (self._active_session or {}).get("session_dir")
+        running = running or (bool(active_dir) and Path(active_dir) == folder)
         safe_name = f"PiSD_{kind}_{relative_id.replace('/', '_')}.zip"
         return {
             "kind": kind,
@@ -564,8 +625,9 @@ class RecordingService:
             "manifest_file": str(manifest_file.relative_to(self.project_root)).replace("\\", "/") if manifest_file.exists() else "",
             "overlay_settings_file": str((folder / OVERLAY_SETTINGS_FILENAME).relative_to(self.project_root)).replace("\\", "/") if (folder / OVERLAY_SETTINGS_FILENAME).exists() else "",
             "overlay_settings_history_file": str((folder / OVERLAY_SETTINGS_HISTORY_FILENAME).relative_to(self.project_root)).replace("\\", "/") if (folder / OVERLAY_SETTINGS_HISTORY_FILENAME).exists() else "",
-            "frame_count": int(frame_count),
-            "bytes": int(byte_count),
+            "frame_count": frame_count,
+            "bytes": byte_count,
+            "summary_state": "catalog" if catalog else "scanned",
             "modified_at_utc": datetime.fromtimestamp(latest_mtime, timezone.utc).isoformat(),
             "started_at_utc": started_at,
             "running": running,

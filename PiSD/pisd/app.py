@@ -898,7 +898,11 @@ def create_app(
     @app.get("/api/recording/items")
     def api_recording_items():
         try:
-            result = recording_service.list_collections()
+            view = request.args.get("view")
+            if view == "detail":
+                result = recording_service.collection_detail(request.args.get("kind"), request.args.get("id"))
+            else:
+                result = recording_service.list_collections(catalog=view == "catalog")
             return jsonify(result), 200 if result.get("ok") else 500
         except Exception as exc:
             report = APP_ERRORS.report(PiSDErrorCodes.API_SERVICE_EXCEPTION, f"Recording items API failed: {exc}", exc=exc)
@@ -935,7 +939,7 @@ def create_app(
                     "Explicit deletion confirmation required; no recording files were removed.",
                 )
                 return jsonify(report_payload(False, report)), 400
-            result = recording_service.delete_collection(data.get("kind", ""), data.get("id", ""))
+            result = recording_service.delete_collection(data.get("kind", ""), data.get("id", ""), catalog=data.get("view") == "catalog")
             if result.get("ok"):
                 return jsonify(result), 200
             code = result.get("code")
@@ -952,6 +956,7 @@ def create_app(
             **ai_admission_readback(),
             runtime_mode=app.config["pisd_runtime_mode"],
             hardware_requested=bool(hardware_enabled),
+            emulator=emulator.status() if emulator is not None else None,
             ai=ai_drive_service.status(),
             safety=ai_drive_service.safety_status(),
             motor=motor_service.status(),

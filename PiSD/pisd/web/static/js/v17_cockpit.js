@@ -42,6 +42,7 @@
   function cameraMessage(message, state) {
     cameraNotice.textContent = message;
     cameraNotice.dataset.state = state;
+    cameraNotice.classList.toggle("v17-visually-hidden", unified && state === "pending");
     cameraNotice.hidden = !message;
   }
   let cameraStarted = false;
@@ -142,7 +143,7 @@
     }
     // Same image box, but independent of the actual-command toggle.
     frame.querySelector(".mdrv-drive-overlay").after(svg);
-    const notice=document.createElement("span");notice.className="v17-manual-prediction-status";
+    const notice=document.createElement("span");notice.className="v17-manual-prediction-status"+(unified?" v17-visually-hidden":"");
     notice.id="v17ManualPredictionNotice";
     notice.setAttribute("role","status");notice.setAttribute("aria-live","polite");notice.hidden=true;
     predict.setAttribute("aria-describedby",notice.id);
@@ -619,7 +620,8 @@
       if(unified&&!manual)stopButton?.setAttribute("aria-busy",String(emergencyPending));
       const routineModePause=unified&&document.body.dataset.v17AIActivationPending==="true"&&
         state==="pending"&&message==="Pausing driving — awaiting STOP.";
-      showAuthorityWarning(state==="confirmed"||routineModePause ? "" : message,emergencyPending);
+      showAuthorityWarning(state==="confirmed"||routineModePause ? "" : message,
+        emergencyPending||(unified&&state==="pending"));
     },
     navigate: url => window.location.assign(url),
   });
@@ -637,7 +639,7 @@
   // action. A native confirm dialog steals focus and triggers our STOP
   // handlers; use the deliberate action itself, never automatic consent.
   const physicalIntent=document.createElement("span");
-  physicalIntent.className="v17-physical-intent";
+  physicalIntent.className="v17-physical-intent"+(unified?" v17-visually-hidden":"");
   physicalIntent.textContent="Motors disabled · touch joystick to enable, then release and use fresh input. AI mode buttons explicitly activate driving.";
   physicalIntent.hidden=true;
   readiness.append(physicalIntent);
@@ -694,6 +696,18 @@
   window.PiSDV17DriveAuthority = {
     canRequest,
     hasVirtualAuthority: transition.hasVirtualAuthority,
+    // Ordinary pointer release may preserve a previously explicit claim.
+    // Never use this predicate to create authority or authorize a new input.
+    releaseKind(status, offline=false) {
+      if(!unified || !arm?.checked || !transition.hasAuthority() || offline || document.hidden) return null;
+      if(transition.hasVirtualAuthority())return "virtual";
+      const ai=status?.ai_mode||status?.ai;
+      if(status?.runtime_mode==="hardware" && status.hardware_requested===true &&
+         status.emulator===null && status.safety?.latched===false &&
+         ai?.camera_frame_fault_latched===false && ai.drive_output_enabled===false &&
+         window.PiSDV17TransitionFactory.physicalMotorVerified(status.motor))return "physical";
+      return null;
+    },
     observe(status, offline = false) {
       const physical=status?.runtime_mode==="hardware"&&status.hardware_requested===true;
       const available=physical&&canRequest(status,offline)&&!arm?.checked;
@@ -813,8 +827,8 @@
         const preferred=Math.max(44,Math.round(Math.min(w,h)*ratio));
         const preferredJoy=Math.max(88,Math.round(h*.45));
         const corridor=byId("v17CorridorControls"),authority=byId("v17AuthorityControls");
-        const visibleWarning=!!corridor?.querySelector('.v17-manual-prediction-status[data-tone="warning"]:not([hidden]),.v17-live-physical-note[data-tone="warning"]:not([hidden]):not(.v17-visually-hidden)');
-        const cameraWarning=!cameraNotice.hidden&&!!cameraNotice.textContent.trim();
+        const visibleWarning=!!corridor?.querySelector('.v17-manual-prediction-status[data-tone="warning"]:not([hidden]):not(.v17-visually-hidden),.v17-live-physical-note[data-tone="warning"]:not([hidden]):not(.v17-visually-hidden)');
+        const cameraWarning=!cameraNotice.hidden&&cameraNotice.dataset.state==="error"&&!!cameraNotice.textContent.trim();
         const recoveryVisible=!!authority&&[...authority.children].some(el=>!el.hidden&&getComputedStyle(el).display!=="none");
         const corridorCount=Math.max(1,corridor?.querySelectorAll("button:not([hidden])").length||0);
         const safeBottom=Math.max(0,parseFloat(getComputedStyle(stage).getPropertyValue("--v17-safe-bottom"))||0);
@@ -854,8 +868,7 @@
         stage.dataset.v17ControlLayout=flow?"flow":stacked?"stacked":"aligned";
         stage.dataset.v17FlowColumns=flowSingle?"single":"pair";
         stage.dataset.v17CaptureLayout=(flow?flowHorizontal:horizontal)?"horizontal":"vertical";
-        px(stage,"--v17-flow-camera-height",Math.max(140,Math.round(h*.48)));
-        stage.dataset.v17AuthorityPlacement=availableHeight-size>=b+2*gap?"side":"top";
+         stage.dataset.v17AuthorityPlacement=availableHeight-size>=b+2*gap?"side":"top";
         stage.dataset.v17SizingProfile=ratio>=.1799?"compact":ratio<=.1401?"large":"transition";
         px(stage,"--v17-icon-size",b);
         px(stage,"--v17-icon-gap",gap);

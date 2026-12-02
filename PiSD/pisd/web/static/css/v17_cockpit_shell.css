@@ -624,6 +624,14 @@ body.v17-cockpit-page #v17CameraStage > :is(#mdrvPreviewFrame, #aiPreviewFrame) 
 }
 body.v17-cockpit-page .v17-capture-indicator[hidden] { display: none !important; }
 
+/* Routine pending capture is already represented by the action's busy
+   icon. Keep its live-region text accessible without another visible line.
+   Confirmed REC clock, unknown and failed finalisation remain distinct. */
+body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage > #aiPreviewFrame > .v17-capture-indicator[data-v17-capture-state="pending"] {
+  width:1px!important;height:1px!important;min-height:0!important;min-width:0!important;
+  padding:0!important;border:0!important;overflow:hidden!important;clip-path:inset(50%)!important;
+}
+
 /* Owner-selected Graphite interaction language. Only visible V17 controls;
    keep Classic, settings, layout, joystick and motor handlers independent. */
 @media (forced-colors: none) {
@@ -924,7 +932,7 @@ body.v17-cockpit-page[data-v17-unified="true"] #v17JoystickDock {bottom:calc(12p
 @media(prefers-reduced-motion:reduce){body.v17-cockpit-page .v17-driving-mode-button,body.v17-cockpit-page .v17-driving-mode-button.v17-confirmed-glow[aria-pressed="true"]{transition:none!important;animation:none!important}body.v17-cockpit-page .v17-driving-mode-button:active svg{transform:none}}
 @media(forced-colors:active){body.v17-cockpit-page .v17-driving-mode-button[aria-pressed="true"]{outline:2px solid Highlight}}
 
-body.v17-cockpit-page[data-v17-unified="true"] #v17CorridorControls .v17-manual-prediction-status[data-tone="warning"]:not([hidden]) {position:absolute;top:100%;left:0;margin-top:4px;width:min(250px,70vw);height:auto;overflow-wrap:anywhere;clip-path:none;padding:5px 8px;border-radius:6px;background:var(--v17-shell-bg,#17191d);color:var(--v17-shell-amber,#ffbd57);font-size:.72rem;}
+body.v17-cockpit-page[data-v17-unified="true"] #v17CorridorControls .v17-manual-prediction-status[data-tone="warning"]:not([hidden]):not(.v17-visually-hidden) {position:absolute;top:100%;left:0;margin-top:4px;width:min(250px,70vw);height:auto;overflow-wrap:anywhere;clip-path:none;padding:5px 8px;border-radius:6px;background:var(--v17-shell-bg,#17191d);color:var(--v17-shell-amber,#ffbd57);font-size:.72rem;}
 
 /* Middle icons are activation toggles, not saved-preference indicators. */
 body.v17-cockpit-page #v17DrivingModeStatus[data-tone="good"]{color:var(--v17-shell-teal,#57ffed)}
@@ -1319,14 +1327,10 @@ body.v17-cockpit-page[data-v17-unified="true"][data-pisd-v17="ai"] .v17-topbar #
 /* Explicit physical preview only: never hide the unvalidated estimate warning. */
 body.v17-cockpit-page .v17-physical-experiment-warning {display:block; color:var(--v17-shell-amber,#ffbd57); overflow-wrap:anywhere; font-weight:600; line-height:1.25;}
 
-/* Owner follow-up: expose actual saved-file acknowledgements and a direct
-   library link in the unified cockpit. Legacy success treatment unchanged. */
-body.v17-cockpit-page[data-v17-unified="true"] #v17UnifiedCaptureDock .v17-capture-status[data-state="ok"]{
-  position:static!important;width:auto!important;height:auto!important;min-width:0!important;
-  min-height:0!important;padding:2px 3px!important;margin:0!important;border:0!important;
-  clip-path:none!important;white-space:normal!important;overflow:auto!important;overflow-wrap:anywhere;
-  color:var(--v17-shell-text,#edf1f7);font-size:.72rem;line-height:1.25;
-}
+/* Owner correction: routine capture success stays accessible but uses
+   the existing icon/clock feedback, not a visible descriptive line.
+   The base success rule above remains the sole visual owner.
+   Physical enable instructions remain in the accessible joystick label. */
 body.v17-cockpit-page .v17-physical-intent:not([hidden]){display:block;font-size:.72rem;overflow-wrap:anywhere;color:var(--v17-shell-amber,#ffbd57)}
 body.v17-cockpit-page .v17-physical-intent[hidden]{display:none!important}
 
@@ -1384,7 +1388,7 @@ body.v17-cockpit-page[data-v17-unified="true"] #v17AIOutputOpen svg {
 }
 body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage {
   --v17-bottom-edge:calc(var(--v17-edge) + env(safe-area-inset-bottom));
-  --v17-camera-top:calc(var(--v17-icon-size) + 2 * var(--v17-edge));
+  --v17-camera-top:var(--v17-edge);
   --v17-camera-bottom:var(--v17-bottom-edge);
   --v17-icon-glyph:calc(var(--v17-icon-size) * .55);
 }
@@ -1483,7 +1487,7 @@ body.v17-cockpit-page[data-v17-unified="true"] {scrollbar-gutter:stable;}
 body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage {--v17-safe-bottom:env(safe-area-inset-bottom,0px);}
 body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17UnifiedCaptureDock .v17-capture-readout {max-width:100%;box-sizing:border-box;white-space:normal;overflow-wrap:anywhere;flex-shrink:0;}
 body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17UnifiedCaptureDock .v17-capture-status {max-width:100%;flex:0 1 auto;min-height:0;overflow:auto;pointer-events:auto;}
-body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17CorridorControls .v17-manual-prediction-status[data-tone="warning"]:not([hidden]) {
+body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17CorridorControls .v17-manual-prediction-status[data-tone="warning"]:not([hidden]):not(.v17-visually-hidden) {
   position:static!important;width:100%!important;height:auto!important;max-width:100%;
   margin:0!important;padding:5px 8px!important;clip-path:none!important;
   white-space:normal!important;overflow:visible!important;overflow-wrap:anywhere;
@@ -1515,7 +1519,9 @@ body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage[data-v17-control-
 body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage[data-v17-control-layout="flow"] #v17CameraActions {grid-area:notice;justify-self:stretch;width:auto;max-width:100%;overflow-wrap:anywhere;}
 body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage[data-v17-control-layout="flow"] > :is(#mdrvPreviewFrame,#aiPreviewFrame) {
   grid-area:camera;justify-self:center;
-  width:min(100%,calc(var(--v17-flow-camera-height,140px) * var(--cockpit-camera-ratio,1.77777778) + 2px))!important;
+  /* In scrollable flow the camera gets the full content width, not a
+     fixed fraction of the viewport height. Natural aspect and overlays stay aligned. */
+  width:100%!important;
 }
 body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage[data-v17-control-layout="flow"] #v17AuthorityControls {grid-area:recovery;justify-self:stretch;width:auto;justify-content:flex-end;flex-wrap:wrap;}
 body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage[data-v17-control-layout="flow"] #v17UnifiedCaptureDock {grid-area:capture;justify-self:start;align-self:end;max-height:none;width:max-content;overflow-wrap:anywhere;}
@@ -1528,7 +1534,7 @@ body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage[data-v17-control-
 }
 
 /* RS05: exceptional guide feedback uses the existing readiness area. */
-body.v17-cockpit-page[data-v17-unified="true"] .v17-ready-slot .v17-responsive-guide-notice[data-tone="warning"]:not([hidden]) {
+body.v17-cockpit-page[data-v17-unified="true"] .v17-ready-slot .v17-responsive-guide-notice[data-tone="warning"]:not([hidden]):not(.v17-visually-hidden) {
   display:block;position:static!important;width:auto!important;height:auto!important;
   min-width:0!important;max-width:100%!important;padding:2px 0!important;
   margin:0!important;clip-path:none!important;white-space:normal!important;
@@ -1536,7 +1542,7 @@ body.v17-cockpit-page[data-v17-unified="true"] .v17-ready-slot .v17-responsive-g
   color:var(--v17-shell-amber);font-size:.75rem;line-height:1.25;
 }
 body.v17-cockpit-page[data-v17-unified="true"] .v17-ready-slot .v17-responsive-guide-notice[hidden] {display:none!important;}
-body.v17-cockpit-page[data-v17-unified="true"] .v17-ready-slot .v17-responsive-guide-notice[data-tone="neutral"] {
+body.v17-cockpit-page[data-v17-unified="true"] .v17-ready-slot .v17-responsive-guide-notice:is([data-tone="neutral"],.v17-visually-hidden) {
   position:absolute!important;width:1px!important;height:1px!important;
   clip-path:inset(50%)!important;overflow:hidden!important;
 }

@@ -62,6 +62,10 @@ class AuthorityTests(unittest.TestCase):
                     self.assertEqual(page.status_code,200)
                     self.assertIn(b'data-v17-physical-hardware-preview="true"',page.data)
                     self.assertIn(b'data-v17-physical-candidate="true"',page.data)
+                status=client.get("/api/ai/status").get_json()
+                self.assertIn("emulator",status)
+                self.assertIsNone(status["emulator"])
+                self.assertTrue(status["hardware_requested"])
                 state=app.config["pisd_services"]["motor"].status()
                 self.assertFalse(state["hardware_enabled"])
                 self.assertFalse(state["manual_lease_active"])
@@ -72,6 +76,20 @@ class AuthorityTests(unittest.TestCase):
                 services["ai_drive"].close()
                 services["camera"].stop()
                 services["motor"].close()
+
+    def test_explicit_claim_survives_acknowledged_manual_neutral_then_fresh_input(self):
+        token=self.claim()
+        self.assertEqual(self.send(token,1).status_code,200)
+        release=self.send(token,2,throttle=0)
+        self.assertEqual(release.status_code,200)
+        state=release.get_json()["motor"]
+        self.assertFalse(state["manual_lease_active"])
+        for key in ("last_left","last_right","last_intended_left","last_intended_right"):
+            self.assertEqual(state[key],0)
+        self.assertEqual(self.send(token,2).status_code,409)
+        self.assertEqual(self.send(token,3).status_code,200)
+        self.client.post("/api/control/stop",json={})
+        self.assertNotEqual(self.send(token,4).status_code,200)
 
     def test_manual_throttle_unfenced_and_non_emulator_refused(self):
         self.assertEqual(self.client.post("/api/ai/manual-throttle", json={"throttle": .5}).status_code,403)

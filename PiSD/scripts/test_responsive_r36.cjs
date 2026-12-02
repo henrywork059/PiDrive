@@ -52,11 +52,26 @@ test('missing recording status cannot clear a confirmed active session',()=>{
   const end=js.indexOf('  async function refreshStatus(',start);
   assert.ok(start>=0&&end>start);
   const session={},state={dataset:{}},button={classList:{toggle(){}}};
-  const run=new Function('window','document','els','let recordingRunning=false,confirmedRecording=null,v17Capture=null;'+js.slice(start,end)+';return renderRecording;')(
-    {PiSDRecordingReader:globalThis.PiSDRecordingReader},{getElementById:()=>session},{aiRecordingState:state,aiRecordToggle:button});
+  const run=new Function('window','document','els','unified','showRecordingNotice','let recordingRunning=false,confirmedRecording=null,v17Capture=null;'+js.slice(start,end)+';return renderRecording;')(
+    {PiSDRecordingReader:globalThis.PiSDRecordingReader},{getElementById:()=>session},{aiRecordingState:state,aiRecordToggle:button},false,()=>assert.fail('Classic must not emit unified notices'));
   run({running:true,frame_count:7,active_session:{session_id:'test'}});
   run({});assert.equal(state.textContent,'REC on · Frames: 7');assert.equal(session.textContent,'Session: test');
   run({running:false});assert.equal(state.textContent,'REC off');
+});
+test('unified recording failure notice detects newly appended errors, not old or missing status',()=>{
+  const js=fs.readFileSync(path.join(__dirname,'../pisd/web/static/js/ai_mode.js'),'utf8');
+  const start=js.indexOf('  function renderRecording('),end=js.indexOf('  async function refreshStatus(',start);
+  assert.ok(start>=0&&end>start);
+  const notices=[],oldError={operation:'capture',message:'old'},newError={operation:'record_frame',message:'new'};
+  const run=new Function('window','document','els','unified','showRecordingNotice','let recordingRunning=false,confirmedRecording=null,v17Capture=null;'+js.slice(start,end)+';return renderRecording;')(
+    {PiSDRecordingReader:globalThis.PiSDRecordingReader},{getElementById:()=>null},{},true,m=>notices.push(m));
+  const active={running:true,frame_count:7,active_session:{session_id:'test'},storage:{recent_write_errors:[oldError]}};
+  run(active);run({});run({running:false,last_error_code:'PISD-REC-002',storage:{recent_write_errors:[oldError]}});
+  assert.deepEqual(notices,[]);
+  run(active);run({running:false,last_error_code:'PISD-REC-002',storage:{recent_write_errors:[oldError,newError]}});
+  assert.deepEqual(notices,['Recording failed — check Files.']);
+  run({running:false,last_error_code:'PISD-REC-002',storage:{recent_write_errors:[oldError,newError]}});
+  assert.equal(notices.length,1);
 });
 test('shared recording projection retains confirmed state only for incomplete responses',()=>{
   const retain=globalThis.PiSDRecordingReader.retainConfirmedRecording;
@@ -91,4 +106,4 @@ test('touch recording and Apply/Close targets retain 44px hit area',()=>{
   assert.match(rule[1],/min-width:\s*44px !important/);
   assert.match(rule[1],/transform:\s*none !important/);
 });
-console.log(n+'/18 PiSD R36 responsive checks passed');
+console.log(n+'/19 PiSD R36 responsive checks passed');
