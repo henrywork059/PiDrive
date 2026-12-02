@@ -19,6 +19,8 @@
   }
   const finiteAlpha=x=>typeof x==="number"&&Number.isFinite(x)?Math.min(1,Math.max(0,x)):0;
   const measurements=[];
+  const timing=Object.freeze({particle:2500,breath:4000,wave:5000,trail:.25,pairs:3});
+  const pairDelay=index=>-timing.particle*index/timing.pairs;
   const clamp=t=>Math.max(0,Math.min(1,t));
   const pointAt=(a,t)=>{
     const n=clamp(t)*(a.length-1),i=Math.min(a.length-2,Math.floor(n)),f=n-i;
@@ -75,6 +77,33 @@
       }).join(" ");
       return frame(offset,d);
     });
+  }
+  // Three synchronized pairs. The same normalized travel progress and phase
+  // are used on each edge, even when their projected lengths differ. Each
+  // trailing band occupies one quarter of the 25% tail. Separate subpaths
+  // preserve clipped gaps, with no visible jump across an invisible section.
+  function particleFrames(chains){
+    if(!chains.length)return null;
+    const total=chains.reduce((n,c)=>n+c.length,0);
+    if(total<=.001)return null;
+    const span=(a,b)=>{
+      let start=0;
+      return chains.map(chain=>{
+        const points=Array.from({length:5},(_,k)=>pointAt(chain.points,((a+(b-a)*k/4)*total-start)/chain.length));
+        start+=chain.length;return encode(points);
+      }).join(" ");
+    };
+    const out={head:[],trails:Array.from({length:4},()=>[])};
+    for(let i=0;i<=48;i++){
+      const t=i/48,fade=Math.min(1,t/.025,(1-t)/.025);
+      out.head.push({...frame(t,span(t-.009,t)),opacity:fade});
+      for(let k=0;k<4;k++){
+        const near=timing.trail*k/4,far=timing.trail*(k+1)/4;
+        const opacity=[.92,.55,.28,.09][k]*Math.min(1,Math.max(0,(t-near)/.025),(1-t)/.025);
+        out.trails[k].push({...frame(t,span(t-far,t-near)),opacity});
+      }
+    }
+    return out;
   }
   // When a boundary is clipped, derive the ribbon from the actual visible
   // centerline tangent instead; the exact source polygon clips its width.
@@ -186,9 +215,16 @@
       const edgePaths=[];
       for(const side of ["left","right"]){
         const glow=create("path",{class:"v17-corridor-edge-breath",fill:"none",stroke:ink,"data-side":side,filter:blur("breath")},group);
-        const ambient=create("path",{class:"v17-corridor-edge-ambient",fill:"none",stroke:ink,pathLength:1,"data-side":side,filter:blur("ambient")},group);
-        const core=create("path",{class:"v17-corridor-edge-core",fill:"none",stroke:color==="amber"?"#ffdfae":"#fff7e4",pathLength:1,"data-side":side,filter:blur("core")},group);
-        edgePaths.push([side,glow,ambient,core]);
+        const particles=[];
+        for(let index=0;index<timing.pairs;index++){
+          const particle=create("g",{class:"v17-corridor-particle","data-side":side,"data-pair":index},group);
+          const trailsGroup=create("g",{filter:blur("core")},particle);
+          const trails=Array.from({length:4},(_,band)=>create("path",{class:"v17-corridor-particle-trail",fill:"none",stroke:ink,"data-side":side,"data-band":band,"stroke-width":[5,3.8,2.6,1.5][band]},trailsGroup));
+          const ambient=create("path",{class:"v17-corridor-edge-ambient",fill:"none",stroke:ink,"data-side":side,filter:blur("ambient")},particle);
+          const core=create("path",{class:"v17-corridor-edge-core",fill:"none",stroke:color==="amber"?"#ffdfae":"#fff7e4","data-side":side,filter:blur("core")},particle);
+          particles.push({index,particle,trails,ambient,core});
+        }
+        edgePaths.push({side,glow,particles});
       }
       layers.push({color,group,wave,waveCore,edgePaths});
     }
@@ -198,11 +234,11 @@
       for(const animation of animations.values())animation.cancel();
       animations.clear();clock=null;
     };
-    const bindMotion=(element,keys,delay)=>{
+    const bindMotion=(element,keys,delay,duration)=>{
       const existing=animations.get(element);
       if(!keys){existing?.cancel();animations.delete(element);return;}
       if(existing){existing.effect.setKeyframes(keys);return;}
-      const animation=element.animate(keys,{duration:2500,iterations:Infinity,delay,easing:"linear"});
+      const animation=element.animate(keys,{duration,iterations:Infinity,delay,easing:"linear"});
       if(clock===null)clock=document.timeline.currentTime;
       if(clock!==null)animation.startTime=clock;
       animations.set(element,animation);
@@ -212,12 +248,22 @@
          !root.CSS?.supports("d",'path("M0 0 L1 1")')){stopMotion();return;}
       for(const layer of layers){
         const enabled=color==="dual"||layer.color===color;
-        const targets=[layer.wave,layer.waveCore,...layer.edgePaths.flatMap(([side,glow,ambient,core])=>[ambient,core])];
-        if(!enabled){for(const target of targets){animations.get(target)?.cancel();animations.delete(target);}continue;}
-        const delay=layer.color==="amber"?-1250:0;
-        bindMotion(layer.wave,frames.wave,delay);bindMotion(layer.waveCore,frames.waveCore,delay);
-        for(const [side,glow,ambient,core] of layer.edgePaths){
-          bindMotion(ambient,frames[side],delay);bindMotion(core,frames[side],delay);
+        const waveDelay=layer.color==="amber"?-timing.wave/2:0;
+        bindMotion(layer.wave,enabled?frames.wave:null,waveDelay,timing.wave);
+        bindMotion(layer.waveCore,enabled?frames.waveCore:null,waveDelay,timing.wave);
+        for(const {side,particles} of layer.edgePaths){
+          // In dual mode the paired heads use teal on the left and amber
+          // on the right, like the owner-approved preview. Both start
+          // together; only the independent waves keep colour phase offset.
+          const use=enabled&&(color!=="dual"||layer.color===(side==="left"?"teal":"amber"));
+          const keys=use?frames[side]:null;
+          for(const {index,particle,ambient,core,trails} of particles){
+            const delay=pairDelay(index);
+            particle.toggleAttribute("hidden",!keys);
+            bindMotion(ambient,keys?.head,delay,timing.particle);
+            bindMotion(core,keys?.head,delay,timing.particle);
+            trails.forEach((el,k)=>bindMotion(el,keys?.trails[k],delay,timing.particle));
+          }
         }
       }
     }
@@ -227,7 +273,13 @@
       stopMotion();host.setAttribute("hidden","");host.dataset.corridorState="hidden";host.dataset.corridorTone="unknown";host.dataset.corridorWave="unavailable";tone("unknown");
       // Clear geometry to prevent an old path from reappearing after loss.
       set(outline,"d","");set(pulse,"d","");
-      for(const layer of layers)for(const [side,...edges] of layer.edgePaths)for(const edge of edges)set(edge,"d","");
+      for(const layer of layers)for(const {glow,particles} of layer.edgePaths){
+        set(glow,"d","");
+        for(const {particle,ambient,core,trails} of particles){
+          particle.setAttribute("hidden","");
+          for(const edge of [ambient,core,...trails])set(edge,"d","");
+        }
+      }
       for(const layer of layers){set(layer.wave,"d","");set(layer.waveCore,"d","");}
       previousSurface="";previousEdges=["","",""];frames=null;
     }
@@ -255,10 +307,14 @@
         const l=edgeSamples(parts.left,left),r=edgeSamples(parts.right,right),c=edgeSamples(parts.center,center);
         const paired=l.length===1&&r.length===1?curvedFrames(l[0].points,r[0].points):null;
         const ribbon=paired||centerRibbonFrames(c);
-        frames={left:paired?.left||segmentedFrames(l),right:paired?.right||segmentedFrames(r),wave:ribbon?.wave||null,waveCore:ribbon?.waveCore||null};
-        for(const layer of layers)for(const [side,...edges] of layer.edgePaths){
-          for(const edge of edges)set(edge,"d",side==="left"?left:right);
-          for(const edge of edges.slice(1))edge.classList.toggle("v17-fragmented-edge",(side==="left"?l:r).length>1);
+        frames={left:particleFrames(l),right:particleFrames(r),wave:ribbon?.wave||null,waveCore:ribbon?.waveCore||null};
+        for(const layer of layers)for(const {side,glow,particles} of layer.edgePaths){
+          const source=side==="left"?left:right;
+          set(glow,"d",source);
+          for(const {ambient,core,trails} of particles)for(const edge of [ambient,core,...trails]){
+            set(edge,"d",source);
+            edge.classList.toggle("v17-fragmented-edge",(side==="left"?l:r).length>1);
+          }
         }
         previousEdges=[left,right,center];
         // Base attributes retain the source geometry. Only the decorative
@@ -279,5 +335,5 @@
     }
     return {update,hide};
   }
-  root.PiSDV17CorridorLighting={attach,actualTone,curvedFrames,chainsFromSegments,resampleChain,segmentedFrames,centerRibbonFrames,measure:()=>measurements.forEach(f=>f())};
+  root.PiSDV17CorridorLighting={attach,actualTone,curvedFrames,chainsFromSegments,resampleChain,segmentedFrames,centerRibbonFrames,particleFrames,timing,pairDelay,measure:()=>measurements.forEach(f=>f())};
 })(typeof window!=="undefined"?window:globalThis);

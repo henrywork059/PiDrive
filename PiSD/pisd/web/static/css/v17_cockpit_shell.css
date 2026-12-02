@@ -1751,7 +1751,8 @@ body.v17-cockpit-page :is(.v17-guide-active-trace,.v17-prediction-continuous,.v1
 @keyframes v17-active-drive-bloom {0%,100%{opacity:.15;transform:scale(.96)}50%{opacity:1;transform:scale(1.16)}}
 @keyframes v17-active-drive-glyph {0%,100%{filter:brightness(1)}50%{filter:brightness(1.4) drop-shadow(0 0 5px #57ffed)}}
 
-/* V17-D05: owner-selected A+B+C at 50%, 2500ms. The existing
+/* V17-D05: owner-selected A+B+C at 50%: synchronized paired particles
+   2500ms, breathing 4000ms, curved wave 5000ms. The existing
    guide owns geometry and visibility; all moving layers are decorative. */
 body.v17-cockpit-page .v17-corridor-lighting {
   position:absolute;inset:0;width:100%;height:100%;z-index:2;
@@ -1764,11 +1765,14 @@ body.v17-cockpit-page .v17-corridor-lighting .v17-corridor-channel {display:none
 body.v17-cockpit-page .v17-corridor-lighting[data-corridor-tone="dual"] .v17-corridor-channel,
 body.v17-cockpit-page .v17-corridor-lighting[data-corridor-tone="teal"] [data-color="teal"],
 body.v17-cockpit-page .v17-corridor-lighting[data-corridor-tone="amber"] [data-color="amber"] {display:block}
-body.v17-cockpit-page .v17-corridor-lighting [data-color="amber"] {--v17-corridor-phase:-1250ms}
-body.v17-cockpit-page .v17-corridor-lighting [data-color="teal"] {--v17-corridor-phase:0ms}
+body.v17-cockpit-page .v17-corridor-lighting [data-color="amber"] {--v17-corridor-wave-phase:-2500ms}
+body.v17-cockpit-page .v17-corridor-lighting [data-color="teal"] {--v17-corridor-wave-phase:0ms}
 body.v17-cockpit-page .v17-corridor-lighting[data-corridor-wave="unavailable"] :is(.v17-corridor-wave,.v17-corridor-wave-core),
-body.v17-cockpit-page .v17-corridor-lighting[data-corridor-left="unavailable"] :is(.v17-corridor-edge-ambient,.v17-corridor-edge-core)[data-side="left"],
-body.v17-cockpit-page .v17-corridor-lighting[data-corridor-right="unavailable"] :is(.v17-corridor-edge-ambient,.v17-corridor-edge-core)[data-side="right"] {display:none}
+body.v17-cockpit-page .v17-corridor-lighting[data-corridor-left="unavailable"] .v17-corridor-particle[data-side="left"],
+body.v17-cockpit-page .v17-corridor-lighting[data-corridor-right="unavailable"] .v17-corridor-particle[data-side="right"],
+body.v17-cockpit-page .v17-corridor-lighting .v17-corridor-particle[hidden],
+body.v17-cockpit-page .v17-corridor-lighting[data-corridor-tone="dual"] [data-color="amber"] .v17-corridor-edge-breath[data-side="left"],
+body.v17-cockpit-page .v17-corridor-lighting[data-corridor-tone="dual"] [data-color="teal"] .v17-corridor-edge-breath[data-side="right"] {display:none!important}
 body.v17-cockpit-page .v17-corridor-lighting path.v17-fragmented-edge {stroke-linecap:butt}
 @media (forced-colors:none) {
   body.v17-cockpit-page .v17-live-physical-guide[data-v17-corridor-tone="dual"] path:not([data-physical="surface"]) {stroke:var(--v17-corridor-dual-stroke)}
@@ -1778,31 +1782,31 @@ body.v17-cockpit-page .v17-corridor-lighting path.v17-fragmented-edge {stroke-li
 }
 @media (forced-colors:none) and (prefers-reduced-motion:no-preference) {
   body.v17-cockpit-page .v17-corridor-lighting[data-corridor-state="active"]:not([hidden]) {display:block}
-  body.v17-cockpit-page .v17-corridor-lighting .v17-corridor-surface-pulse {opacity:0;animation:v17-corridor-breathe 2500ms ease-in-out infinite}
-  /* A: path geometry is interpolated by WAAPI. No fragmented SVG dash
-     pattern, no hard particle. Broad ambient halo and luminous inner core. */
-  body.v17-cockpit-page .v17-corridor-lighting :is(.v17-corridor-edge-ambient,.v17-corridor-edge-core) {
+  body.v17-cockpit-page .v17-corridor-lighting .v17-corridor-surface-pulse {opacity:0;animation:v17-corridor-breathe 4000ms ease-in-out infinite}
+  /* A: one common clock; three matched near-to-far particle pairs with
+     four tapered trailing bands. WAAPI owns geometry and fade, not a CSS
+     dash or a second conflicting opacity cycle. Group scales by saved
+     opacity times the approved .5 intensity. */
+  body.v17-cockpit-page .v17-corridor-lighting .v17-corridor-particle {opacity:var(--v17-corridor-strength,0)}
+  body.v17-cockpit-page .v17-corridor-lighting :is(.v17-corridor-edge-ambient,.v17-corridor-edge-core,.v17-corridor-particle-trail) {
     stroke-dasharray:none;opacity:0;
-    animation:v17-corridor-travel 2500ms linear infinite;animation-delay:var(--v17-corridor-phase,0ms);
   }
   body.v17-cockpit-page .v17-corridor-lighting .v17-corridor-edge-ambient {stroke-width:10}
-  body.v17-cockpit-page .v17-corridor-lighting .v17-corridor-edge-core {stroke-width:2.2}
+  body.v17-cockpit-page .v17-corridor-lighting .v17-corridor-edge-core {stroke-width:3.6}
   /* B: full-edge halo breathes with the translucent surface, independently
      of the travelling highlight. Existing static boundaries remain. */
   body.v17-cockpit-page .v17-corridor-lighting .v17-corridor-edge-breath {
     stroke-width:6;opacity:0;
-    animation:v17-corridor-edge-breathe 2500ms ease-in-out infinite;animation-delay:var(--v17-corridor-phase,0ms);
+    animation:v17-corridor-edge-breathe 4000ms ease-in-out infinite;
   }
   /* C: both soft ribbon layers are clipped to the projected polygon.
      Their animated d values contain seven paired cross sections, so the
      band rotates, tapers and bends as it moves along the actual edges. */
   body.v17-cockpit-page .v17-corridor-lighting :is(.v17-corridor-wave,.v17-corridor-wave-core) {
-    opacity:0;animation:v17-corridor-wave 2500ms linear infinite;animation-delay:var(--v17-corridor-phase,0ms);
+    opacity:0;animation:v17-corridor-wave 5000ms linear infinite;animation-delay:var(--v17-corridor-wave-phase,0ms);
   }
   body.v17-cockpit-page .v17-corridor-lighting .v17-corridor-wave-core {animation-name:v17-corridor-wave-core}
-  body.v17-cockpit-page .v17-corridor-lighting[data-corridor-tone="amber"] .v17-corridor-surface-pulse {animation-delay:-1250ms}
 }
-@keyframes v17-corridor-travel {0%,100%{opacity:0}12%,88%{opacity:var(--v17-corridor-strength,0)}}
 @keyframes v17-corridor-breathe {0%,100%{opacity:0}50%{opacity:var(--v17-corridor-fill-pulse,0)}}
 @keyframes v17-corridor-edge-breathe {0%,100%{opacity:calc(var(--v17-corridor-strength,0)*.12)}50%{opacity:var(--v17-corridor-strength,0)}}
 @keyframes v17-corridor-wave {0%,100%{opacity:0}15%,85%{opacity:calc(var(--v17-corridor-strength,0)*.55)}}

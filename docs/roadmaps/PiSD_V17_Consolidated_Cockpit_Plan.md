@@ -162,3 +162,7 @@ Future authorized implementation must map each confirmed decision to existing DO
 ### V17-D05 owner-approved camera corridor animation — 2026-12-02
 
 A+B+C at 50%, 2500ms, teal actual/manual, amber visual-only prediction, combined teal/amber for confirmed AI controlling (1250ms phase separation). Exact existing calibrated paths, saved opacity, independent visibility, no animation for stationary reference or invalid guidance, reduced motion static; no duplicated UI or change to authority. See PiSD/PATCH_NOTES/V17_CORRIDOR_ANIMATION_20261202.md for implementation/evidence and outstanding visual acceptance. Original D01–D10 and M00–M07 retained. D05 implementation partial until actual qualification; no physical rollout or merge implied.
+
+### V17-D05 owner timing refinement — 2026-12-02
+
+Supersedes previous common 2500ms corridor animation: owner approves synchronized equal-speed particle pairs (2500ms; 25% fading trails), synchronized surface/edge breathing (4000ms), curved wave (5000ms), 50% intensity. Three matching left/right pairs, evenly spaced, no cross-edge particle offset; teal actual, amber visual AI, combined teal/amber confirmed AI driving; retained half-cycle wave offset. See current component note for evidence, decisions and outstanding gates. Original requirements/denominator unchanged; implementation does not establish design acceptance or physical deployment.

@@ -148,19 +148,41 @@ class AIBrowserScenario(unittest.TestCase):
                                         Number(base.querySelector('[data-physical="left"]').style.opacity)*.5)<.001&&
                                         [c,d].every(g=>getComputedStyle(g).display!=='none'&&
                                           ['left','right'].every(side=>[...g.querySelectorAll('path[data-side="'+side+'"]')].every(p=>p.getAttribute('d')===base.querySelector('[data-physical="'+side+'"]').getAttribute('d'))))&&
-                                        getComputedStyle(c.querySelector('.v17-corridor-edge-core')).animationDuration==='2.5s'&&
-                                        getComputedStyle(d.querySelector('.v17-corridor-edge-core')).animationDelay==='-1.25s'&&
                                         getComputedStyle(c.querySelector('.v17-corridor-wave')).animationName==='v17-corridor-wave'&&
+                                        getComputedStyle(c.querySelector('.v17-corridor-wave')).animationDuration==='5s'&&
+                                        getComputedStyle(d.querySelector('.v17-corridor-wave')).animationDelay==='-2.5s'&&
                                         getComputedStyle(el.querySelector('.v17-corridor-surface-pulse')).animationName==='v17-corridor-breathe'&&
+                                        getComputedStyle(el.querySelector('.v17-corridor-surface-pulse')).animationDuration==='4s'&&
+                                        [c,d].every(g=>[...g.querySelectorAll('.v17-corridor-edge-breath')].every(e=>getComputedStyle(e).animationDuration==='4s'||getComputedStyle(e).display==='none'))&&
                                         [c,d].every(g=>{
                                             const wave=g.querySelector('.v17-corridor-wave');
-                                            const moving=[wave,g.querySelector('.v17-corridor-wave-core'),...g.querySelectorAll('.v17-corridor-edge-core,.v17-corridor-edge-ambient')];
-                                            return wave.localName==='path'&&moving.every(e=>e.getAnimations().some(animation=>{
+                                            return wave.localName==='path'&&[wave,g.querySelector('.v17-corridor-wave-core')].every(e=>e.getAnimations().some(animation=>{
                                                 const keys=animation.effect.getKeyframes(),timing=animation.effect.getTiming();
                                                 return keys.length===25&&keys.every(k=>typeof k.d==='string')&&keys[0].d!==keys[12].d&&keys[12].d!==keys[24].d&&
-                                                    timing.duration===2500&&timing.delay===(g.dataset.color==='amber'?-1250:0);
+                                                    timing.duration===5000&&timing.delay===(g.dataset.color==='amber'?-2500:0);
                                             }));
-                                        });
+                                        })&&(()=>{
+                                            const active=[...el.querySelectorAll('.v17-corridor-particle:not([hidden])')];
+                                            if(active.length!==6)return false;
+                                            const starts=[];
+                                            for(let k=0;k<3;k++){
+                                                const left=c.querySelector('.v17-corridor-particle[data-side="left"][data-pair="'+k+'"]');
+                                                const right=d.querySelector('.v17-corridor-particle[data-side="right"][data-pair="'+k+'"]');
+                                                if(left.hasAttribute('hidden')||right.hasAttribute('hidden'))return false;
+                                                for(const particle of [left,right]){
+                                                    if(particle.querySelectorAll('.v17-corridor-particle-trail').length!==4)return false;
+                                                    for(const path of particle.querySelectorAll('path')){
+                                                        const animation=path.getAnimations().find(a=>a.effect.getKeyframes().some(f=>f.d));
+                                                        if(!animation)return false;
+                                                        const keys=animation.effect.getKeyframes(),t=animation.effect.getTiming();
+                                                        if(keys.length!==49||keys[0].d===keys[24].d||keys[24].d===keys[48].d||
+                                                           t.duration!==2500||Math.abs(t.delay+2500*k/3)>.01||t.easing!=='linear')return false;
+                                                        starts.push(animation.startTime);
+                                                    }
+                                                }
+                                            }
+                                            return starts.every(s=>s!==null&&Math.abs(s-starts[0])<.1);
+                                        })();
                                 }"""))
                         for mode in ("steering_and_throttle","steering_only","steering_manual_throttle"):
                             selected = page.locator('[data-drive-mode="'+mode+'"]')
@@ -566,9 +588,14 @@ class AIBrowserScenario(unittest.TestCase):
                                     getComputedStyle(el.querySelector('[data-color="teal"]')).display==='none'&&
                                     getComputedStyle(el.querySelector('[data-color="amber"]')).display!=='none'&&
                                     el.querySelector('clipPath path').getAttribute('d')===base.querySelector('[data-part="surfacePath"]').getAttribute('d')&&
-                                    getComputedStyle(el.querySelector('[data-color="amber"] .v17-corridor-edge-core')).animationDuration==='2.5s'&&
+                                    getComputedStyle(el.querySelector('.v17-corridor-surface-pulse')).animationDuration==='4s'&&
+                                    [...el.querySelectorAll('[data-color="amber"] .v17-corridor-particle:not([hidden])')].length===6&&
+                                    [...el.querySelectorAll('[data-color="amber"] .v17-corridor-particle:not([hidden])')].every(p=>{
+                                        const core=p.querySelector('.v17-corridor-edge-core'),a=core.getAnimations().find(a=>a.effect.getKeyframes().some(k=>k.d));
+                                        return a&&a.effect.getTiming().duration===2500&&Math.abs(a.effect.getTiming().delay+2500*Number(p.dataset.pair)/3)<.01;
+                                    })&&
                                     el.querySelector('[data-color="amber"] .v17-corridor-wave').getAnimations().some(a=>{
-                                        const k=a.effect.getKeyframes();return k.length===25&&k[0].d!==k[12].d&&k[12].d!==k[24].d;
+                                        const k=a.effect.getKeyframes();return k.length===25&&k[0].d!==k[12].d&&k[12].d!==k[24].d&&a.effect.getTiming().duration===5000;
                                     });
                             }"""))
                         self.assertTrue(all(guide.locator("path").evaluate_all("els=>els.map(e=>e.getAttribute('d'))")))

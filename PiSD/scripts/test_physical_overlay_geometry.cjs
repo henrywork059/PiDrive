@@ -284,14 +284,14 @@ assert.notEqual(sequence.wave[12].d,sequence.waveCore[12].d);
 assert.equal(curved(null,nearRight),null);
 console.log("D05 curved ribbon/edge phase geometry cases passed");
 
-// Independent clipped-edge effects: do not bridge missing pieces or
-// suppress the other visible boundary / centerline-clipped energy band.
+// Independent clippedChains-edge effects: do not bridge missing pieces or
+// suppress the other visible boundary / centerline-clippedChains energy band.
 const Lights=globalThis.PiSDV17CorridorLighting;
-const clipped=Lights.chainsFromSegments("M 10 90 L 20 80 M 20 80 L 25 70 M 40 50 L 50 40");
-assert.equal(clipped.length,2);
-assert.equal(clipped[0].length,3);
+const clippedChains=Lights.chainsFromSegments("M 10 90 L 20 80 M 20 80 L 25 70 M 40 50 L 50 40");
+assert.equal(clippedChains.length,2);
+assert.equal(clippedChains[0].length,3);
 assert.equal(Lights.chainsFromSegments("M 1 2 Q 3 4 5 6"),null);
-const sampled=clipped.map(Lights.resampleChain);
+const sampled=clippedChains.map(Lights.resampleChain);
 const splitFrames=Lights.segmentedFrames(sampled);
 assert.equal(splitFrames.length,25);
 assert.ok(splitFrames.every(k=>k.d.split("M ").length===3));
@@ -304,4 +304,35 @@ assert.notEqual(fallback.wave[4].d,fallback.wave[20].d);
 assert.notEqual(fallback.wave[12].d,fallback.waveCore[12].d);
 assert.equal(Lights.centerRibbonFrames([]),null);
 assert.equal(Lights.segmentedFrames([]),null);
-console.log("D05 independent clipped-edge and centerline ribbon cases passed");
+console.log("D05 independent clippedChains-edge and centerline ribbon cases passed");
+
+// D05 owner revision: synchronized 2500ms paired particles, quarter
+// length trailing fade, 4000ms breathing, 5000ms curved wave.
+assert.deepEqual(Lights.timing,{particle:2500,breath:4000,wave:5000,trail:.25,pairs:3});
+const particleLeft=Lights.resampleChain([{x:20,y:100},{x:20,y:0}]);
+const particleRight=Lights.resampleChain([{x:80,y:100},{x:80,y:0}]);
+const leftParticle=Lights.particleFrames([particleLeft]),rightParticle=Lights.particleFrames([particleRight]);
+assert.equal(leftParticle.head.length,49);
+assert.equal(leftParticle.trails.length,4);
+assert.equal(leftParticle.head[0].opacity,0);
+assert.equal(leftParticle.head[48].opacity,0);
+for(let k=0;k<49;k++){
+  assert.equal(leftParticle.head[k].offset,rightParticle.head[k].offset);
+  assert.equal(leftParticle.head[k].opacity,rightParticle.head[k].opacity);
+  const coordinates=d=>[...d.matchAll(/([-\d.]+) ([-\d.]+)/g)].map(m=>[Number(m[1]),Number(m[2])]);
+  const l=coordinates(leftParticle.head[k].d),r=coordinates(rightParticle.head[k].d);
+  assert.deepEqual(l.map(p=>p[1]),r.map(p=>p[1]));
+  assert.ok(l.every(p=>p[0]===20)&&r.every(p=>p[0]===80));
+}
+assert.ok(leftParticle.head[24].d.endsWith('20.0000 50.0000")'));
+assert.ok(leftParticle.trails[3][24].d.includes("20.0000 75.0000"));
+assert.ok(leftParticle.trails[0][24].d.endsWith('20.0000 50.0000")'));
+assert.deepEqual(leftParticle.trails.map(k=>k[24].opacity),[.92,.55,.28,.09]);
+assert.ok(Lights.pairDelay(0)===0);
+assert.equal(Lights.pairDelay(1),-2500/3);
+assert.equal(Lights.pairDelay(2),-5000/3);
+assert.equal(Lights.particleFrames([]),null);
+const splitParticle=Lights.particleFrames(sampled);
+assert.ok(splitParticle.head.every(k=>k.d.split("M ").length===3));
+assert.ok(splitParticle.trails.every(b=>b.every(k=>k.d.split("M ").length===3)));
+console.log("D05 synchronized particle, trail and independent timing cases passed");
