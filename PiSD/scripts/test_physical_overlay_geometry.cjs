@@ -258,3 +258,28 @@ for(const [field,value] of [["adapter_output_confirmed",false],["neutral_unconfi
   assert.equal(tone({...controlled,motor:{...controlled.motor,[field]:value}},{control_source:"ai"}),"unknown");
 assert.equal(tone({...controlled,ai_mode:{...controlled.ai_mode,camera_frame_fault_latched:true}},{control_source:"ai"}),"unknown");
 console.log("D05 manual/AI-control attribution and fail-closed colour cases passed");
+
+// Curved A+B+C band and both edge highlights follow paired sampled
+// boundaries (near-to-far, including a lateral bend). A flat vertical
+// sweep or constant geometry cannot pass these reference checks.
+const curved=globalThis.PiSDV17CorridorLighting.curvedFrames;
+const nearLeft=[{x:20,y:90},{x:35,y:60},{x:75,y:25}];
+const nearRight=[{x:65,y:90},{x:75,y:65},{x:90,y:30}];
+const sequence=curved(nearLeft,nearRight);
+for(const [key,frames] of Object.entries(sequence)){
+  assert.equal(frames.length,25,key);
+  assert.equal(frames[0].offset,0);
+  assert.equal(frames[24].offset,1);
+  assert.ok(frames[0].d!==frames[12].d&&frames[12].d!==frames[24].d,key);
+  assert.ok(frames.every(f=>!/(NaN|Infinity)/.test(f.d)));
+}
+assert.ok(sequence.wave[0].d.includes("20.0000 90.0000"));
+assert.ok(sequence.wave[0].d.includes("65.0000 90.0000"));
+assert.ok(sequence.wave[12].d.includes("35.0000 60.0000"));
+assert.ok(sequence.wave[12].d.includes("75.0000 65.0000"));
+assert.ok(sequence.wave[24].d.includes("75.0000 25.0000"));
+assert.ok(sequence.wave[24].d.includes("90.0000 30.0000"));
+assert.ok(sequence.wave.every(f=>f.d.endsWith(' Z")')));
+assert.notEqual(sequence.wave[12].d,sequence.waveCore[12].d);
+assert.equal(curved(null,nearRight),null);
+console.log("D05 curved ribbon/edge phase geometry cases passed");

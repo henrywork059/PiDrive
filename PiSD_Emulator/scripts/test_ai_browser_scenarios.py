@@ -110,6 +110,15 @@ class AIBrowserScenario(unittest.TestCase):
                         # altered existing timing thresholds.
                         configured = page.request.post(url+"/api/ai/config",data={"update_hz":20.0})
                         self.assertTrue(configured.ok,configured.json())
+                        # The prior candidate correctly hid the short .22-throttle
+                        # trajectory outside the default camera frustum. Use a
+                        # visible calibration ONLY for this isolated visual check;
+                        # retain the pinned model, motor profile and watchdog.
+                        original_physical=status()["settings"]["manual_drive"]["physical_overlay"]
+                        visible_physical={**original_physical,"camera_height":.12,"pitch":30.0,"forward_offset":0.0,"lookahead":6.0}
+                        saved=page.request.post(url+"/api/settings",data={"manual_drive":{"physical_overlay":visible_physical}})
+                        self.assertTrue(saved.ok,saved.json())
+                        self.assertEqual(saved.json()["settings"]["manual_drive"]["physical_overlay"],visible_physical)
                         command_guide=page.locator("#aiOverlayToggle")
                         if command_guide.get_attribute("aria-pressed")!="true":
                             command_guide.click()
@@ -133,7 +142,16 @@ class AIBrowserScenario(unittest.TestCase):
                                         getComputedStyle(c.querySelector('.v17-corridor-edge-core')).animationDuration==='2.5s'&&
                                         getComputedStyle(d.querySelector('.v17-corridor-edge-core')).animationDelay==='-1.25s'&&
                                         getComputedStyle(c.querySelector('.v17-corridor-wave')).animationName==='v17-corridor-wave'&&
-                                        getComputedStyle(el.querySelector('.v17-corridor-surface-pulse')).animationName==='v17-corridor-breathe';
+                                        getComputedStyle(el.querySelector('.v17-corridor-surface-pulse')).animationName==='v17-corridor-breathe'&&
+                                        [c,d].every(g=>{
+                                            const wave=g.querySelector('.v17-corridor-wave');
+                                            const moving=[wave,g.querySelector('.v17-corridor-wave-core'),...g.querySelectorAll('.v17-corridor-edge-core,.v17-corridor-edge-ambient')];
+                                            return wave.localName==='path'&&moving.every(e=>e.getAnimations().some(animation=>{
+                                                const keys=animation.effect.getKeyframes(),timing=animation.effect.getTiming();
+                                                return keys.length===25&&keys.every(k=>typeof k.d==='string')&&keys[0].d!==keys[12].d&&keys[12].d!==keys[24].d&&
+                                                    timing.duration===2500&&timing.delay===(g.dataset.color==='amber'?-1250:0);
+                                            }));
+                                        });
                                 }"""))
                         for mode in ("steering_and_throttle","steering_only","steering_manual_throttle"):
                             selected = page.locator('[data-drive-mode="'+mode+'"]')
@@ -185,6 +203,9 @@ class AIBrowserScenario(unittest.TestCase):
                             "els=>els.length===6&&els.every(el=>getComputedStyle(el).animationName==='none'&&getComputedStyle(el).opacity==='0')"))
                         wait(lambda:zero(runtime) and not status()["ai"]["drive_output_enabled"])
                         self.assertFalse(recovery()["journal_blocked"])
+                        restored=page.request.post(url+"/api/settings",data={"manual_drive":{"physical_overlay":original_physical}})
+                        self.assertTrue(restored.ok,restored.json())
+                        self.assertEqual(restored.json()["settings"]["manual_drive"]["physical_overlay"],original_physical)
                         # Stop retained visual sampling explicitly before claiming
                         # a separate manual session; no implicit driving restart.
                         prediction=page.get_by_role("button",name="AI prediction only — no motor control")
@@ -533,7 +554,10 @@ class AIBrowserScenario(unittest.TestCase):
                                     getComputedStyle(el.querySelector('[data-color="teal"]')).display==='none'&&
                                     getComputedStyle(el.querySelector('[data-color="amber"]')).display!=='none'&&
                                     el.querySelector('clipPath path').getAttribute('d')===base.querySelector('[data-part="surfacePath"]').getAttribute('d')&&
-                                    getComputedStyle(el.querySelector('[data-color="amber"] .v17-corridor-edge-core')).animationDuration==='2.5s';
+                                    getComputedStyle(el.querySelector('[data-color="amber"] .v17-corridor-edge-core')).animationDuration==='2.5s'&&
+                                    el.querySelector('[data-color="amber"] .v17-corridor-wave').getAnimations().some(a=>{
+                                        const k=a.effect.getKeyframes();return k.length===25&&k[0].d!==k[12].d&&k[12].d!==k[24].d;
+                                    });
                             }"""))
                         self.assertTrue(all(guide.locator("path").evaluate_all("els=>els.map(e=>e.getAttribute('d'))")))
                         fill=guide.locator('[data-part="surfacePath"]')
@@ -577,12 +601,16 @@ class AIBrowserScenario(unittest.TestCase):
                                 payload=response.json()
                                 payload["raw_prediction"]={**payload["raw_prediction"],"throttle":-.8}
                                 reverse_sample_pending["value"]=False
-                                route.fulfill(response=response,json=payload)
+                                route.fulfill(response=response,json=payload,headers={**response.headers,"x-pisd-test-reverse":"1"})
                             else:
                                 route.fulfill(response=response)
-                        page.route("**/api/ai/predict-once",inject_reverse_visual_sample)
                         try:
-                            with page.expect_response(lambda r:r.url.endswith("/api/ai/predict-once") and r.request.method=="POST",timeout=8000) as reverse_response:
+                            # An already-in-flight genuine forward response
+                            # can arrive after route installation. Match the
+                            # injected response itself, never the next arbitrary
+                            # prediction response. All reversal checks remain.
+                            with page.expect_response(lambda r:r.url.endswith("/api/ai/predict-once") and r.request.method=="POST" and r.headers.get("x-pisd-test-reverse")=="1",timeout=8000) as reverse_response:
+                                page.route("**/api/ai/predict-once",inject_reverse_visual_sample)
                                 page.wait_for_timeout(100)
                             reverse=reverse_response.value.json()
                             self.assertAlmostEqual(reverse["raw_prediction"]["throttle"],-.8,places=5)
