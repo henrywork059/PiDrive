@@ -1639,3 +1639,111 @@ html:has(> body.v17-cockpit-page[data-v17-unified="true"]) {
 body.v17-cockpit-page[data-v17-unified="true"] {
   scroll-padding-block-start:var(--v17-header-height,0px);
 }
+
+
+/* Owner-reviewed active lighting hierarchy, 2026-12-02.
+ * Decorative only: record uses confirmed capture, visual prediction uses
+ * validated shown state, guide toggles indicate visibility (not motion),
+ * driving uses existing observed aria-pressed. Do not replace state owners.
+ * Keep snapshot, STOP, hit geometry, pending and refusal effects unchanged. */
+body.v17-cockpit-page .v17-prediction-active-core,
+body.v17-cockpit-page :is(.v17-mode-light-face,.v17-mode-light-bloom,.v17-mode-particle) {
+  position:absolute;pointer-events:none;opacity:0;display:none;
+}
+@media (forced-colors:none) and (prefers-reduced-motion:no-preference) {
+  body.v17-cockpit-page #v17CameraStage .v17-record-button {--v17-active-light:var(--v17-control-red,#ff626e)}
+  body.v17-cockpit-page #v17CameraStage .v17-command-guide-toggle {--v17-active-light:var(--v17-control-teal,#57ffed)}
+  body.v17-cockpit-page #v17CameraStage :is(.v17-raw-guide-toggle,.v17-predict-button) {--v17-active-light:var(--v17-control-amber,#ffbd57)}
+  body.v17-cockpit-page #v17CameraStage :is(.v17-record-button[data-v17-capture-confirmed="active"],.v17-command-guide-toggle[aria-pressed="true"],.v17-raw-guide-toggle[aria-pressed="true"]:not(.v17-predict-button)):not(:disabled,[aria-busy="true"],.v17-refused-glow) {
+    overflow:visible!important;
+  }
+  /* Recording: one red breathing glow, no trace or moving particles.
+     Use a decorative pseudo layer so shared button shadow resets cannot
+     suppress the animation or alter the fixed target. */
+  body.v17-cockpit-page #v17CameraStage :is(.v17-record-button[data-v17-capture-confirmed="active"],.v17-command-guide-toggle[aria-pressed="true"],.v17-raw-guide-toggle[aria-pressed="true"]:not(.v17-predict-button)):not(:disabled,[aria-busy="true"],.v17-refused-glow)::after {
+    content:"";position:absolute;inset:0;display:block;border:0;border-radius:inherit;pointer-events:none;
+    background:radial-gradient(ellipse,color-mix(in srgb,var(--v17-active-light) 24%,transparent),transparent 75%);
+    animation:v17-active-secondary-core 2500ms ease-in-out infinite;
+  }
+  /* Actual and raw corridor: flowing highlights are constrained by the
+     existing icon mask, no extra visible glyph or separate controller.
+     The sweep is decorative and does not indicate speed/direction. */
+  body.v17-cockpit-page #v17CameraStage :is(.v17-command-guide-toggle,.v17-raw-guide-toggle:not(.v17-predict-button))[aria-pressed="true"]:not(:disabled,[aria-busy="true"],.v17-refused-glow)::before {
+    background-image:linear-gradient(0deg,transparent 20%,color-mix(in srgb,var(--v17-active-light) 35%,white) 50%,transparent 80%);
+    background-size:100% 220%;background-repeat:no-repeat;
+    animation:v17-active-guide-trace 2500ms ease-in-out infinite;
+  }
+  body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17CorridorControls .v17-predict-button .v17-prediction-active-core {
+    display:block;inset:0;border-radius:inherit;
+    background:radial-gradient(ellipse,color-mix(in srgb,var(--v17-active-light) 30%,transparent),transparent 72%);
+  }
+  body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17CorridorControls .v17-predict-button[data-v17-manual-prediction="shown"]:not(:disabled,[aria-busy="true"],.v17-refused-glow) .v17-prediction-active-core {
+    animation:v17-active-secondary-core 2500ms ease-in-out infinite;
+  }
+  body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17CorridorControls .v17-predict-button[data-v17-manual-prediction="shown"]:not(:disabled,[aria-busy="true"],.v17-refused-glow) .v17-prediction-signal {
+    opacity:1;stroke:color-mix(in srgb,var(--v17-active-light) 40%,white);
+    filter:drop-shadow(0 0 2px var(--v17-active-light));
+  }
+  body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17CorridorControls .v17-predict-button[data-v17-manual-prediction="shown"]:not(:disabled,[aria-busy="true"],.v17-refused-glow) .v17-prediction-signal path {
+    stroke-dasharray:.22 .78;animation:v17-prediction-signal 2500ms linear infinite;
+  }
+  body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17CorridorControls .v17-predict-button[data-v17-manual-prediction="shown"]:not(:disabled,[aria-busy="true"],.v17-refused-glow) .v17-prediction-terminal {
+    animation:v17-active-neural-node 2500ms ease-in-out infinite;
+  }
+  body.v17-cockpit-page .v17-prediction-terminal:nth-of-type(2) {animation-delay:-.35s!important}
+  body.v17-cockpit-page .v17-prediction-terminal:nth-of-type(3) {animation-delay:-.7s!important}
+  body.v17-cockpit-page .v17-prediction-terminal:nth-of-type(4) {animation-delay:-1.05s!important}
+  /* Premium driving modes only. Shared geometry and smooth 2.5s orbit,
+     one teal and one amber light half a cycle apart. No orbit in secondary. */
+  body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17DrivingModeDock .v17-driving-mode-button {
+    --v17-active-light:#57ffed;
+  }
+  body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17DrivingModeDock :is(.v17-mode-light-face,.v17-mode-light-bloom,.v17-mode-particle) {display:block}
+  body.v17-cockpit-page #v17DrivingModeDock .v17-mode-light-face {inset:0;border-radius:inherit}
+  body.v17-cockpit-page #v17DrivingModeDock .v17-mode-light-bloom {
+    inset:-15%;border-radius:inherit;
+    background:radial-gradient(ellipse,#57ffed30,transparent 74%);
+  }
+  body.v17-cockpit-page #v17DrivingModeDock .v17-mode-particle {
+    left:var(--v17-light-left,0px);top:var(--v17-light-top,0px);
+    width:var(--v17-light-diameter,0px);height:var(--v17-light-diameter,0px);
+    border-radius:50%;offset-path:var(--v17-light-path,none);offset-anchor:center;offset-rotate:0deg;
+    background:radial-gradient(circle,#fffebf 0%,var(--particle-color) 12%,color-mix(in srgb,var(--particle-color) 40%,transparent) 35%,color-mix(in srgb,var(--particle-color) 7%,transparent) 70%,transparent 100%);
+  }
+  body.v17-cockpit-page #v17DrivingModeDock .v17-mode-particle-teal {--particle-color:#57ffed}
+  body.v17-cockpit-page #v17DrivingModeDock .v17-mode-particle-amber {--particle-color:#ffbd57}
+  body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17DrivingModeDock .v17-driving-mode-button[aria-pressed="true"]:not(:disabled,[aria-busy="true"],.v17-refused-glow,.v17-confirmed-off) .v17-mode-light-face {
+    animation:v17-active-drive-breathe 2500ms ease-in-out infinite;
+  }
+  body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17DrivingModeDock .v17-driving-mode-button[aria-pressed="true"]:not(:disabled,[aria-busy="true"],.v17-refused-glow,.v17-confirmed-off) .v17-mode-light-bloom {
+    animation:v17-active-drive-bloom 2500ms ease-in-out infinite;
+  }
+  body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17DrivingModeDock .v17-driving-mode-button[aria-pressed="true"]:not(:disabled,[aria-busy="true"],.v17-refused-glow,.v17-confirmed-off) svg {
+    animation:v17-active-drive-glyph 2500ms ease-in-out infinite;
+  }
+  body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17DrivingModeDock .v17-driving-mode-button[data-v17-light-path-ready="true"][aria-pressed="true"]:not(:disabled,[aria-busy="true"],.v17-refused-glow,.v17-confirmed-off) .v17-mode-particle {
+    opacity:1;animation:v17-active-outline-light 2500ms linear infinite;
+  }
+  body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17DrivingModeDock .v17-driving-mode-button[data-v17-light-path-ready="true"][aria-pressed="true"]:not(:disabled,[aria-busy="true"],.v17-refused-glow,.v17-confirmed-off) .v17-mode-particle-amber {animation-delay:-1250ms}
+}
+@keyframes v17-active-secondary-core {
+  0%,100% {opacity:.25;box-shadow:inset 0 0 4px color-mix(in srgb,var(--v17-active-light) 12%,transparent)}
+  50% {opacity:1;box-shadow:inset 0 0 10px color-mix(in srgb,var(--v17-active-light) 27%,transparent),0 0 12px color-mix(in srgb,var(--v17-active-light) 34%,transparent)}
+}
+@keyframes v17-active-guide-trace {
+  0% {background-position:0 100%;filter:drop-shadow(0 0 1px var(--v17-active-light))}
+  50% {filter:drop-shadow(0 0 3px var(--v17-active-light))}
+  100% {background-position:0 0%;filter:drop-shadow(0 0 1px var(--v17-active-light))}
+}
+@keyframes v17-active-neural-node {
+  0%,20%,100% {fill:currentColor;filter:none}
+  48% {fill:color-mix(in srgb,var(--v17-active-light) 20%,white);filter:drop-shadow(0 0 3px var(--v17-active-light))}
+  75% {fill:currentColor;filter:drop-shadow(0 0 1px var(--v17-active-light))}
+}
+@keyframes v17-active-outline-light {from{offset-distance:0%}to{offset-distance:100%}}
+@keyframes v17-active-drive-breathe {
+  0%,100%{opacity:.3;box-shadow:inset 0 0 10px #57ffed22,0 0 8px #57ffed33}
+  50%{opacity:1;box-shadow:inset 0 0 17px #57ffed44,0 0 22px #57ffed44}
+}
+@keyframes v17-active-drive-bloom {0%,100%{opacity:.2;transform:scale(.96)}50%{opacity:1;transform:scale(1.16)}}
+@keyframes v17-active-drive-glyph {0%,100%{filter:brightness(1)}50%{filter:brightness(1.4) drop-shadow(0 0 5px #57ffed99)}}

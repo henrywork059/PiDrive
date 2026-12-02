@@ -115,6 +115,11 @@ class AIBrowserScenario(unittest.TestCase):
                             expect(selected).to_be_enabled(timeout=15000)
                             selected.click()
                             expect(selected).to_have_attribute("aria-pressed","true",timeout=15000)
+                            if not page.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches || matchMedia('(forced-colors: active)').matches"):
+                                expect(selected.locator('.v17-mode-particle')).to_have_count(2)
+                                expect(selected.locator('.v17-mode-particle-teal')).to_have_css('animation-name','v17-active-outline-light')
+                                expect(selected.locator('.v17-mode-particle-amber')).to_have_css('animation-delay','-1.25s')
+                                expect(selected.locator('.v17-mode-particle-teal')).to_have_css('animation-duration','2.5s')
                             current = status()["ai"]
                             self.assertEqual(current["qualification_watchdog"]["budget_ns"],200_000_000)
                             self.assertEqual(current["qualification_watchdog"]["state"],"armed")
@@ -136,6 +141,8 @@ class AIBrowserScenario(unittest.TestCase):
                         shot("manual-release")
                         page.locator("#aiStopAll").click()
                         expect(page.locator("#v17DrivingModeDock [aria-pressed='true']")).to_have_count(0,timeout=15000)
+                        self.assertTrue(page.locator("#v17DrivingModeDock .v17-mode-particle").evaluate_all(
+                            "els=>els.length===6&&els.every(el=>getComputedStyle(el).animationName==='none'&&getComputedStyle(el).opacity==='0')"))
                         wait(lambda:zero(runtime) and not status()["ai"]["drive_output_enabled"])
                         self.assertFalse(recovery()["journal_blocked"])
                         # Stop retained visual sampling explicitly before claiming
@@ -462,6 +469,10 @@ class AIBrowserScenario(unittest.TestCase):
                         self.assertEqual(motion_geometry["oldGlyph"],"none")
                         if not page.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches"):
                             self.assertEqual(motion_geometry["activation"],"v17-prediction-trace-in")
+                        if not page.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches || matchMedia('(forced-colors: active)').matches"):
+                            expect(icon.locator('.v17-prediction-signal path').first).to_have_css('animation-duration','2.5s')
+                            expect(button.locator('.v17-prediction-active-core')).to_have_css('animation-name','v17-active-secondary-core')
+                            expect(icon.locator('.v17-prediction-terminal').first).to_have_css('animation-name','v17-active-neural-node')
                         guide=page.locator(".v17-manual-prediction-guide")
                         expect(guide).to_be_visible()
                         self.assertTrue(all(guide.locator("path").evaluate_all("els=>els.map(e=>e.getAttribute('d'))")))

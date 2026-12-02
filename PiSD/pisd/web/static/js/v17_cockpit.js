@@ -133,6 +133,10 @@
       for(const d of branches)make("path",{d,pathLength:1},trace);
       const signal=make("g",{class:"v17-prediction-signal"},icon);
       branches.forEach((d,i)=>make("path",{d,pathLength:1,style:"animation-delay:"+(-i*.5)+"s"},signal));
+      const core=document.createElement("span");
+      core.className="v17-prediction-active-core";
+      core.setAttribute("aria-hidden","true");
+      predict.prepend(core);
       predict.setAttribute("aria-busy","false");
     }
     svg.setAttribute("viewBox","0 0 100 100");svg.setAttribute("preserveAspectRatio","none");
@@ -766,6 +770,38 @@
   // RS01–RS10: one presentation owner, measured inside the iframe.
   // Classify the available viewport, not a device name or the host screen.
   const modeDock=byId("v17DrivingModeDock");
+  // Decoration only. The existing driving-mode controller owns readback,
+  // admission, pending/refusal/STOP and all input. Reuse the layout measure.
+  const lightButtons=unified&&modeDock?[...modeDock.querySelectorAll("[data-drive-mode]")]:[];
+  for(const button of lightButtons){
+    for(const cls of ["v17-mode-light-face","v17-mode-light-bloom","v17-mode-particle v17-mode-particle-teal","v17-mode-particle v17-mode-particle-amber"]){
+      const layer=document.createElement("span");
+      layer.className=cls;layer.setAttribute("aria-hidden","true");button.append(layer);
+    }
+  }
+  function measureModeLighting(){
+    for(const button of lightButtons){
+      const rect=button.getBoundingClientRect(),style=getComputedStyle(button);
+      const w=rect.width,h=rect.height,left=parseFloat(style.borderLeftWidth),top=parseFloat(style.borderTopWidth);
+      const right=parseFloat(style.borderRightWidth),bottom=parseFloat(style.borderBottomWidth);
+      const radius=style.borderTopLeftRadius.split(/\s+/)[0];
+      const outerRadius=radius.endsWith("%")?Math.min(w,h)*parseFloat(radius)/100:parseFloat(radius);
+      if(![w,h,left,top,right,bottom,outerRadius].every(Number.isFinite)||w<=0||h<=0||
+         Math.abs(w-h)>.5||Math.max(left,top,right,bottom)-Math.min(left,top,right,bottom)>.01){
+        button.removeAttribute("data-v17-light-path-ready");continue;
+      }
+      // Coordinates are in the actual border box, not an enlarged overlay.
+      // The decorative particle origin compensates for the padding-box origin.
+      const x=left/2,y=top/2,X=w-right/2,Y=h-bottom/2;
+      const r=Math.max(0,Math.min(outerRadius-left/2,(X-x)/2,(Y-y)/2));
+      const path=r>0
+        ? `M${x+r} ${y}H${X-r}A${r} ${r} 0 0 1 ${X} ${y+r}V${Y-r}A${r} ${r} 0 0 1 ${X-r} ${Y}H${x+r}A${r} ${r} 0 0 1 ${x} ${Y-r}V${y+r}A${r} ${r} 0 0 1 ${x+r} ${y}Z`
+        : `M${x} ${y}H${X}V${Y}H${x}Z`;
+      const values={"--v17-light-path":`path("${path}")`,"--v17-light-left":`${-left}px`,"--v17-light-top":`${-top}px`,"--v17-light-diameter":`${w*36/66}px`};
+      for(const [name,value] of Object.entries(values))if(button.style.getPropertyValue(name)!==value)button.style.setProperty(name,value);
+      if(button.dataset.v17LightPathReady!=="true")button.dataset.v17LightPathReady="true";
+    }
+  }
   if(unified){
     for(const notice of stage.querySelectorAll("#v17CorridorControls .v17-manual-prediction-status,#v17CorridorControls .v17-live-physical-note")){
       notice.classList.add("v17-responsive-guide-notice");
@@ -886,6 +922,7 @@
     // sticky STOP, whether the body or viewport owns the scroll.
     if(unified)px(document.documentElement,"--v17-responsive-scroll-top",headerHeight);
     if(modeDock)px(stage,"--v17-mode-dock-height",Math.ceil(modeDock.getBoundingClientRect().height));
+    if(unified)measureModeLighting();
     for(const el of gestures.keys())cancelChangedGesture(el);
   };
   measure();

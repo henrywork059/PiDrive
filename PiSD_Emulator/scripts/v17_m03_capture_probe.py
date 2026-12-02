@@ -52,8 +52,35 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
             command=page.locator('#aiOverlayToggle')
             expect(command).to_have_attribute('aria-label', 'Show or hide the confirmed-command corridor; this is not measured motion.')
             initial=command.get_attribute('aria-pressed')
+            normal_motion=not page.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches || matchMedia('(forced-colors: active)').matches")
+            if normal_motion:
+                expect(page.locator(record)).to_have_attribute('data-v17-capture-confirmed','active')
+                assert page.locator(record).evaluate("""el=>getComputedStyle(el,'::after').animationName==='v17-active-secondary-core' &&
+                    getComputedStyle(el,'::after').animationDuration==='2.5s' && el.querySelectorAll('.v17-mode-particle').length===0""")
+                assert command.evaluate("""el=>getComputedStyle(el,'::before').animationName===
+                    (el.getAttribute('aria-pressed')==='true'?'v17-active-guide-trace':'none')""")
+                for mode_button in page.locator('#v17DrivingModeDock [data-drive-mode]').all():
+                    expect(mode_button).to_have_attribute('data-v17-light-path-ready','true')
+                    assert mode_button.evaluate("""el=>{
+                        const a=el.getBoundingClientRect(),lights=[...el.querySelectorAll('.v17-mode-particle')];
+                        if(lights.length!==2 || lights.some(l=>getComputedStyle(l).opacity!=='0'))return false;
+                        const light=lights[0],old=light.style.offsetDistance;
+                        const points=[0,25,50,75,100].map(p=>{
+                            light.style.offsetDistance=p+'%';
+                            const b=light.getBoundingClientRect();
+                            return [b.x+b.width/2-a.x,b.y+b.height/2-a.y];
+                        });
+                        light.style.offsetDistance=old;
+                        return points.every(([x,y])=>x>=-.5&&x<=a.width+.5&&y>=-.5&&y<=a.height+.5) &&
+                            Math.abs(points[0][1]-.5)<1 && Math.abs(points[1][0]-(a.width-.5))<1 &&
+                            Math.abs(points[2][1]-(a.height-.5))<1 && Math.abs(points[3][0]-.5)<1 &&
+                            Math.hypot(points[0][0]-points[4][0],points[0][1]-points[4][1])<1;
+                    }""")
             command.click()
             expect(command).to_have_attribute('aria-pressed','false' if initial=='true' else 'true')
+            if normal_motion:
+                assert command.evaluate("""el=>getComputedStyle(el,'::before').animationName===
+                    (el.getAttribute('aria-pressed')==='true'?'v17-active-guide-trace':'none')""")
             command.click()
             expect(command).to_have_attribute('aria-pressed',initial)
             prediction=page.get_by_role('button',name='AI prediction only — no motor control')
