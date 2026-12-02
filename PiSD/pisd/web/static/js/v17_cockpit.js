@@ -42,6 +42,7 @@
   function cameraMessage(message, state) {
     cameraNotice.textContent = message;
     cameraNotice.dataset.state = state;
+    cameraNotice.classList.toggle("v17-visually-hidden", unified && state === "pending");
     cameraNotice.hidden = !message;
   }
   let cameraStarted = false;
@@ -637,7 +638,7 @@
   // action. A native confirm dialog steals focus and triggers our STOP
   // handlers; use the deliberate action itself, never automatic consent.
   const physicalIntent=document.createElement("span");
-  physicalIntent.className="v17-physical-intent";
+  physicalIntent.className="v17-physical-intent"+(unified?" v17-visually-hidden":"");
   physicalIntent.textContent="Motors disabled · touch joystick to enable, then release and use fresh input. AI mode buttons explicitly activate driving.";
   physicalIntent.hidden=true;
   readiness.append(physicalIntent);
@@ -814,7 +815,7 @@
         const preferredJoy=Math.max(88,Math.round(h*.45));
         const corridor=byId("v17CorridorControls"),authority=byId("v17AuthorityControls");
         const visibleWarning=!!corridor?.querySelector('.v17-manual-prediction-status[data-tone="warning"]:not([hidden]),.v17-live-physical-note[data-tone="warning"]:not([hidden]):not(.v17-visually-hidden)');
-        const cameraWarning=!cameraNotice.hidden&&!!cameraNotice.textContent.trim();
+        const cameraWarning=!cameraNotice.hidden&&cameraNotice.dataset.state==="error"&&!!cameraNotice.textContent.trim();
         const recoveryVisible=!!authority&&[...authority.children].some(el=>!el.hidden&&getComputedStyle(el).display!=="none");
         const corridorCount=Math.max(1,corridor?.querySelectorAll("button:not([hidden])").length||0);
         const safeBottom=Math.max(0,parseFloat(getComputedStyle(stage).getPropertyValue("--v17-safe-bottom"))||0);

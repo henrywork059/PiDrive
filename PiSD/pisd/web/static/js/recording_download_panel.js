@@ -67,6 +67,8 @@
       download: id('DownloadZip'),
       delete: id('DeleteFolder'),
       notice: id('FilesNotice'),
+      root: id('FileRoot'),
+      counts: id('FileCounts'),
     };
     let collections = { recordings: [], snapshots: [] };
     const folderReader = window.PiSDRecordingReader.createReader();
@@ -140,15 +142,21 @@
       const pending = folderReader.read();
       updateDetails();
       setNotice('Refreshing saved folders; actions unavailable until confirmed.');
+      if (els.root) els.root.textContent = 'Checking…';
+      if (els.counts) els.counts.textContent = 'Checking…';
       const result = await pending;
       if (!result || !folderReader.isCurrent(result.token)) return;
       if (result.error) {
         updateDetails();
         setNotice(result.error + ' Check the Pi connection, then Refresh.', 'PISD-REC-007');
+        if (els.root) els.root.textContent = 'Unverified';
+        if (els.counts) els.counts.textContent = 'Unverified';
         return;
       }
       const payload = result.payload;
       collections = payload.collections;
+      if (els.root) els.root.textContent = typeof payload.root_dir === 'string' && payload.root_dir ? payload.root_dir : 'Not reported';
+      if (els.counts) els.counts.textContent = collections.recordings.length + ' recordings · ' + collections.snapshots.length + ' snapshot folders';
       renderOptions();
       const visible = els.kind?.value === 'snapshot' ? collections.snapshots : collections.recordings;
       if (visible.length) setNotice(`Loaded ${collections.recordings.length} recordings and ${collections.snapshots.length} snapshot folders.`, payload.code);

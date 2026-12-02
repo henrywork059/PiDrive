@@ -1319,14 +1319,10 @@ body.v17-cockpit-page[data-v17-unified="true"][data-pisd-v17="ai"] .v17-topbar #
 /* Explicit physical preview only: never hide the unvalidated estimate warning. */
 body.v17-cockpit-page .v17-physical-experiment-warning {display:block; color:var(--v17-shell-amber,#ffbd57); overflow-wrap:anywhere; font-weight:600; line-height:1.25;}
 
-/* Owner follow-up: expose actual saved-file acknowledgements and a direct
-   library link in the unified cockpit. Legacy success treatment unchanged. */
-body.v17-cockpit-page[data-v17-unified="true"] #v17UnifiedCaptureDock .v17-capture-status[data-state="ok"]{
-  position:static!important;width:auto!important;height:auto!important;min-width:0!important;
-  min-height:0!important;padding:2px 3px!important;margin:0!important;border:0!important;
-  clip-path:none!important;white-space:normal!important;overflow:auto!important;overflow-wrap:anywhere;
-  color:var(--v17-shell-text,#edf1f7);font-size:.72rem;line-height:1.25;
-}
+/* Owner correction: routine capture success stays accessible but uses
+   the existing icon/clock feedback, not a visible descriptive line.
+   The base success rule above remains the sole visual owner.
+   Physical enable instructions remain in the accessible joystick label. */
 body.v17-cockpit-page .v17-physical-intent:not([hidden]){display:block;font-size:.72rem;overflow-wrap:anywhere;color:var(--v17-shell-amber,#ffbd57)}
 body.v17-cockpit-page .v17-physical-intent[hidden]{display:none!important}
 

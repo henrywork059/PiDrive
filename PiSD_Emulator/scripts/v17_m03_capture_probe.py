@@ -126,11 +126,13 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
         page.unroute('**/api/recording/start')
         expect(page.locator('#aiRecordingNotice')).to_contain_text('not confirmed',timeout=15000)
         expect(page.locator('#aiRecordingNotice')).to_have_attribute('data-state','error')
+        assert page.locator('#aiRecordingNotice').evaluate("(el)=>getComputedStyle(el).clipPath==='none' && el.getBoundingClientRect().height>1")
         expect(page.locator('#aiRecordingState')).to_have_attribute('data-v17-capture-state','off',timeout=15000)
         report['checks'].append({'case':'capture_pending_error_recovery'})
         page.locator('#aiRecordToggle').click()
         expect(page.locator('#aiRecordingState')).to_have_attribute('data-v17-capture-state','active',timeout=15000)
-        expect(page.locator('#aiRecordingNotice')).to_be_visible()
+        expect(page.locator('#aiRecordingNotice')).to_have_attribute('data-state','ok')
+        assert page.locator('#aiRecordingNotice').evaluate("(el)=>getComputedStyle(el).clipPath!=='none' && el.getBoundingClientRect().height<=1")
         expect(page.locator('#aiRecordingNotice')).to_contain_text('Recording start acknowledged.')
         state=status();sid=state['active_session']['session_id']
         page.wait_for_function("/REC [0-9]+:[0-9]{2}/.test(document.querySelector('#aiRecordingState').textContent) && document.querySelector('#aiRecordingState').textContent !== 'REC 00:00'",timeout=15000)
@@ -156,7 +158,8 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
         assert status()['active_session']['session_id']==sid
         page.locator('#aiSaveSnapshot').click()
         expect(page.locator('#aiRecordingNotice')).to_contain_text('Snapshot saved:',timeout=15000)
-        expect(page.locator('#aiRecordingNotice')).to_be_visible()
+        expect(page.locator('#aiRecordingNotice')).to_have_attribute('data-state','ok')
+        assert page.locator('#aiRecordingNotice').evaluate("(el)=>getComputedStyle(el).clipPath!=='none' && el.getBoundingClientRect().height<=1")
         # Snapshot success intentionally replaces the accessible action
         # label for 500ms. Verify acknowledgement and restoration before
         # the ordinary capture placement cohort, not an arbitrary sleep.
@@ -199,12 +202,15 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
         # controls for the shared recording-library filter/download/delete flow.
         page.locator('#aiSaveSnapshot').click()
         expect(page.locator('#aiRecordingNotice')).to_contain_text('Snapshot saved:',timeout=15000)
-        expect(page.locator('#aiRecordingNotice')).to_be_visible()
+        expect(page.locator('#aiRecordingNotice')).to_have_attribute('data-state','ok')
+        assert page.locator('#aiRecordingNotice').evaluate("(el)=>getComputedStyle(el).clipPath!=='none' && el.getBoundingClientRect().height<=1")
         expect(page.locator('#aiRecordingNotice')).to_contain_text('Snapshot saved:')
-        assert page.locator('#aiRecordingNotice').evaluate("(el)=>getComputedStyle(el).clipPath==='none' && el.getBoundingClientRect().height>1")
         page.get_by_role('link',name='Saved recordings and snapshots').click()
         expect(page.locator('#v17SettingsStatus')).to_contain_text('Saved settings loaded.',timeout=15000)
         expect(page.locator('#v17FilesPanel')).to_be_visible()
+        inventory=api.get(origin+'/api/recording/items').json()
+        expect(page.locator('#v17FileRoot')).to_have_text(inventory['root_dir'],timeout=15000)
+        expect(page.locator('#v17FileCounts')).to_have_text(f"{len(inventory['collections']['recordings'])} recordings · {len(inventory['collections']['snapshots'])} snapshot folders")
         expect(page.locator('#v17FileSelect option[value="'+item['id']+'"]')).to_have_count(1,timeout=15000)
         page.get_by_role('navigation',name='Settings categories').get_by_role('button',name='Saved Data',exact=True).click()
         expect(page.locator('#v17FilesPanel')).to_be_visible()
@@ -224,6 +230,18 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
         page.locator('#v17FileKind').select_option('snapshot')
         page.locator('#v17RefreshFiles').click()
         expect(page.locator('#v17FileSelect option').first).not_to_have_attribute('value','',timeout=15000)
+        expect(page.locator('#v17DownloadZip')).to_be_enabled()
+        with page.expect_download(timeout=15000) as snapshot_event:
+            page.locator('#v17DownloadZip').click()
+        snapshot_zip=output/'v17-m03-snapshot-download.zip'
+        snapshot_event.value.save_as(str(snapshot_zip))
+        with zipfile.ZipFile(snapshot_zip) as archive:
+            assert archive.testzip() is None
+            images=[n for n in archive.namelist() if n.endswith('.jpg')]
+            assert images, 'Snapshot archive contained no JPEG files'
+            for name in images:
+                with Image.open(io.BytesIO(archive.read(name))) as im: im.verify()
+        report['checks'].append({'case':'snapshot_browser_zip','file':snapshot_zip.name,'sha256':hashlib.sha256(snapshot_zip.read_bytes()).hexdigest()})
         page.locator('#v17FileKind').select_option('recording')
         page.locator('#v17FileSelect').select_option(item['id'])
         expect(page.locator('#v17DeleteFolder')).to_be_enabled()
