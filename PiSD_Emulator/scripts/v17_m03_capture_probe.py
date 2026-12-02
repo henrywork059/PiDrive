@@ -50,12 +50,74 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
                 for element in page.locator(frame+' '+selector).all():
                     expect(element).to_be_hidden()
             command=page.locator('#aiOverlayToggle')
+            lighting=page.locator('.v17-corridor-lighting[data-corridor-kind="physical"]')
+            expect(lighting).to_have_count(1)
+            # Stationary actual reference is never animated.
+            expect(lighting).to_be_hidden()
             expect(command).to_have_attribute('aria-label', 'Show or hide the confirmed-command corridor; this is not measured motion.')
             initial=command.get_attribute('aria-pressed')
+            normal_motion=not page.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches || matchMedia('(forced-colors: active)').matches")
+            if normal_motion:
+                expect(page.locator(record)).to_have_attribute('data-v17-capture-confirmed','active')
+                assert page.locator(record).evaluate("""el=>getComputedStyle(el,'::after').animationName==='v17-active-record-glow' &&
+                    getComputedStyle(el,'::after').animationDuration==='2.5s' && el.querySelectorAll('.v17-mode-particle').length===0""")
+                assert command.evaluate("""el=>{
+                    const icon=el.querySelector('.v17-guide-active-trace'),on=el.getAttribute('aria-pressed')==='true';
+                    if(!icon)return false;
+                    const paths=[...icon.querySelectorAll('path')],nodes=[...icon.querySelectorAll('circle')],halos=[...icon.querySelectorAll('ellipse')];
+                    const label=el.querySelector('[data-v17-guide-label]'),energy=el.querySelector('.v17-guide-energy');
+                    return label&&label.textContent.endsWith(on?'On':'Off')&&paths.length===6&&nodes.length===3&&halos.length===3&&
+                        icon.querySelectorAll('.v17-trace-soft').length===3&&icon.querySelectorAll('.v17-trace-core').length===3&&
+                        getComputedStyle(el,'::before').animationName==='none'&&
+                        (getComputedStyle(icon).display!=='none')===on&&
+                        (!on||paths.every(p=>getComputedStyle(p).animationName==='v17-active-guide-trace'&&getComputedStyle(p).animationDuration==='2.5s')&&
+                            nodes.every(n=>getComputedStyle(n).animationName==='v17-active-neural-node')&&
+                            halos.every(n=>getComputedStyle(n).animationName==='v17-active-guide-endpoint')&&
+                            getComputedStyle(energy).animationName==='v17-active-secondary-core'&&getComputedStyle(el,'::after').animationName==='v17-active-secondary-face');
+                }""")
+                for mode_button in page.locator('#v17DrivingModeDock [data-drive-mode]').all():
+                    expect(mode_button).to_have_attribute('data-v17-light-path-ready','true')
+                    assert mode_button.evaluate("""el=>{
+                        const a=el.getBoundingClientRect(),lights=[...el.querySelectorAll('.v17-mode-particle')];
+                        const rim=el.querySelector('.v17-mode-rim'),rimLights=[...rim.querySelectorAll('.v17-mode-rim-particle')];
+                        if(lights.length!==2 || rimLights.length!==2 || [...lights,...rimLights].some(l=>getComputedStyle(l).opacity!=='0') ||
+                            getComputedStyle(rim).maskImage==='none' || Math.abs(rim.getBoundingClientRect().width-a.width)>1 ||
+                            Math.abs(rimLights[0].getBoundingClientRect().width/lights[0].getBoundingClientRect().width-2/3)>.02)return false;
+                        const light=lights[0],other=rimLights[0],old=light.style.offsetDistance,oldRim=other.style.offsetDistance;
+                        const points=[0,25,50,75,100].map(p=>{
+                            light.style.offsetDistance=p+'%';other.style.offsetDistance=p+'%';
+                            const b=light.getBoundingClientRect(),c=other.getBoundingClientRect();
+                            return [b.x+b.width/2-a.x,b.y+b.height/2-a.y,Math.hypot(b.x+b.width/2-c.x-c.width/2,b.y+b.height/2-c.y-c.height/2)];
+                        });
+                        light.style.offsetDistance=old;other.style.offsetDistance=oldRim;
+                        return points.every(p=>p[2]<1)&&points.every(([x,y])=>x>=-.5&&x<=a.width+.5&&y>=-.5&&y<=a.height+.5) &&
+                            Math.abs(points[0][1]-.5)<1 && Math.abs(points[1][0]-(a.width-.5))<1 &&
+                            Math.abs(points[2][1]-(a.height-.5))<1 && Math.abs(points[3][0]-.5)<1 &&
+                            Math.hypot(points[0][0]-points[4][0],points[0][1]-points[4][1])<1;
+                    }""")
             command.click()
             expect(command).to_have_attribute('aria-pressed','false' if initial=='true' else 'true')
+            expect(lighting).to_be_hidden()
+            if normal_motion:
+                assert command.evaluate("""el=>{
+                    const icon=el.querySelector('.v17-guide-active-trace'),on=el.getAttribute('aria-pressed')==='true';
+                    if(!icon)return false;
+                    const paths=[...icon.querySelectorAll('path')],nodes=[...icon.querySelectorAll('circle')],halos=[...icon.querySelectorAll('ellipse')];
+                    const label=el.querySelector('[data-v17-guide-label]'),energy=el.querySelector('.v17-guide-energy');
+                    return label&&label.textContent.endsWith(on?'On':'Off')&&paths.length===6&&nodes.length===3&&halos.length===3&&
+                        icon.querySelectorAll('.v17-trace-soft').length===3&&icon.querySelectorAll('.v17-trace-core').length===3&&
+                        getComputedStyle(el,'::before').animationName==='none'&&
+                        (getComputedStyle(icon).display!=='none')===on&&
+                        (!on||paths.every(p=>getComputedStyle(p).animationName==='v17-active-guide-trace'&&getComputedStyle(p).animationDuration==='2.5s')&&
+                            nodes.every(n=>getComputedStyle(n).animationName==='v17-active-neural-node')&&
+                            halos.every(n=>getComputedStyle(n).animationName==='v17-active-guide-endpoint')&&
+                            getComputedStyle(energy).animationName==='v17-active-secondary-core'&&getComputedStyle(el,'::after').animationName==='v17-active-secondary-face');
+                }""")
             command.click()
             expect(command).to_have_attribute('aria-pressed',initial)
+            # Actual startup and repeated label updates must retain the SVG.
+            expect(command.locator('.v17-guide-active-trace')).to_have_count(1)
+            expect(command.locator('[data-v17-guide-label]')).to_have_count(1)
             prediction=page.get_by_role('button',name='AI prediction only — no motor control')
             assert not runtime._app.config['pisd_services']['ai_drive'].status()['model_ready']
             prediction.click()

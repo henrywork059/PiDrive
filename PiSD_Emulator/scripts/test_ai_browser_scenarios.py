@@ -110,11 +110,99 @@ class AIBrowserScenario(unittest.TestCase):
                         # altered existing timing thresholds.
                         configured = page.request.post(url+"/api/ai/config",data={"update_hz":20.0})
                         self.assertTrue(configured.ok,configured.json())
+                        # The prior candidate correctly hid the short .22-throttle
+                        # trajectory outside the default camera frustum. Use a
+                        # visible calibration ONLY for this isolated visual check;
+                        # retain the pinned model, motor profile and watchdog.
+                        original_physical=status()["settings"]["manual_drive"]["physical_overlay"]
+                        visible_physical={**original_physical,"camera_height":.12,"pitch":30.0,"forward_offset":0.0,"lookahead":6.0}
+                        saved=page.request.post(url+"/api/settings",data={"manual_drive":{"physical_overlay":visible_physical}})
+                        self.assertTrue(saved.ok,saved.json())
+                        self.assertEqual(saved.json()["settings"]["manual_drive"]["physical_overlay"],visible_physical)
+                        command_guide=page.locator("#aiOverlayToggle")
+                        if command_guide.get_attribute("aria-pressed")!="true":
+                            command_guide.click()
+                        expect(command_guide).to_have_attribute("aria-pressed","true")
+                        corridor=page.locator('.v17-corridor-lighting[data-corridor-kind="physical"]')
+                        def check_driving_corridor():
+                            expect(corridor).to_have_attribute("data-corridor-tone","dual",timeout=15000)
+                            expect(corridor).to_have_attribute("data-corridor-state","active")
+                            expect(corridor).to_have_attribute("data-corridor-wave","ready")
+                            expect(corridor).to_have_attribute("data-corridor-left","ready")
+                            expect(corridor).to_have_attribute("data-corridor-right","ready")
+                            if not page.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches || matchMedia('(forced-colors: active)').matches"):
+                                expect(corridor).to_be_visible()
+                                self.assertTrue(corridor.evaluate("""el=>{
+                                    const base=el.previousElementSibling;
+                                    const a=base.getBoundingClientRect(),b=el.getBoundingClientRect();
+                                    const c=el.querySelector('[data-color="teal"]'),d=el.querySelector('[data-color="amber"]');
+                                    const matrix=base.getScreenCTM(),sx=Math.hypot(matrix.a,matrix.b),sy=Math.hypot(matrix.c,matrix.d);
+                                    const filters=[["ambient",4],["core",.8],["breath",3.5],["wave",6],["wave-core",3]];
+                                    const normalized=filters.every(([name,px])=>{
+                                        const filter=el.querySelector('filter[id$="-blur-'+name+'"] feGaussianBlur');
+                                        const [x,y]=filter.getAttribute('stdDeviation').split(' ').map(Number);
+                                        return Math.abs(x*sx-px)<.01&&Math.abs(y*sy-px)<.01;
+                                    });
+                                    return el.dataset.corridorBlur==='screen'&&normalized&&['x','y','width','height'].every(k=>Math.abs(a[k]-b[k])<1)&&
+                                        Math.abs(parseFloat(el.style.getPropertyValue('--v17-corridor-strength'))-
+                                        Number(base.querySelector('[data-physical="left"]').style.opacity)*.5)<.001&&
+                                        [c,d].every(g=>getComputedStyle(g).display!=='none'&&
+                                          ['left','right'].every(side=>[...g.querySelectorAll('path[data-side="'+side+'"]')].every(p=>p.getAttribute('d')===base.querySelector('[data-physical="'+side+'"]').getAttribute('d'))))&&
+                                        getComputedStyle(c.querySelector('.v17-corridor-wave')).animationName==='v17-corridor-wave'&&
+                                        getComputedStyle(c.querySelector('.v17-corridor-wave')).animationDuration==='5s'&&
+                                        getComputedStyle(d.querySelector('.v17-corridor-wave')).animationDelay==='-2.5s'&&
+                                        getComputedStyle(el.querySelector('.v17-corridor-surface-pulse')).animationName==='v17-corridor-breathe'&&
+                                        getComputedStyle(el.querySelector('.v17-corridor-surface-pulse')).animationDuration==='4s'&&
+                                        [c,d].every(g=>[...g.querySelectorAll('.v17-corridor-edge-breath')].every(e=>getComputedStyle(e).animationDuration==='4s'||getComputedStyle(e).display==='none'))&&
+                                        [c,d].every(g=>{
+                                            const wave=g.querySelector('.v17-corridor-wave');
+                                            return wave.localName==='path'&&[wave,g.querySelector('.v17-corridor-wave-core')].every(e=>e.getAnimations().some(animation=>{
+                                                const keys=animation.effect.getKeyframes(),timing=animation.effect.getTiming();
+                                                return keys.length===25&&keys.every(k=>typeof k.d==='string')&&keys[0].d!==keys[12].d&&keys[12].d!==keys[24].d&&
+                                                    timing.duration===5000&&timing.delay===(g.dataset.color==='amber'?-2500:0);
+                                            }));
+                                        })&&(()=>{
+                                            const active=[...el.querySelectorAll('.v17-corridor-particle:not([hidden])')];
+                                            if(active.length!==6)return false;
+                                            const starts=[];
+                                            for(let k=0;k<3;k++){
+                                                const left=c.querySelector('.v17-corridor-particle[data-side="left"][data-pair="'+k+'"]');
+                                                const right=d.querySelector('.v17-corridor-particle[data-side="right"][data-pair="'+k+'"]');
+                                                if(left.hasAttribute('hidden')||right.hasAttribute('hidden'))return false;
+                                                for(const particle of [left,right]){
+                                                    if(particle.querySelectorAll('.v17-corridor-particle-trail').length!==4)return false;
+                                                    for(const path of particle.querySelectorAll('path')){
+                                                        const animation=path.getAnimations().find(a=>a.effect.getKeyframes().some(f=>f.d));
+                                                        if(!animation)return false;
+                                                        const keys=animation.effect.getKeyframes(),t=animation.effect.getTiming();
+                                                        if(keys.length!==49||keys[0].d===keys[24].d||keys[24].d===keys[48].d||
+                                                           t.duration!==2500||Math.abs(t.delay+2500*k/3)>.01||t.easing!=='linear')return false;
+                                                        starts.push(animation.startTime);
+                                                    }
+                                                }
+                                            }
+                                            return starts.every(s=>s!==null&&Math.abs(s-starts[0])<.1);
+                                        })();
+                                }"""))
                         for mode in ("steering_and_throttle","steering_only","steering_manual_throttle"):
                             selected = page.locator('[data-drive-mode="'+mode+'"]')
                             expect(selected).to_be_enabled(timeout=15000)
                             selected.click()
                             expect(selected).to_have_attribute("aria-pressed","true",timeout=15000)
+                            if not page.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches || matchMedia('(forced-colors: active)').matches"):
+                                expect(selected.locator('.v17-mode-particle')).to_have_count(2)
+                                expect(selected.locator('.v17-mode-particle-teal')).to_have_css('animation-name','v17-active-outline-light')
+                                expect(selected.locator('.v17-mode-particle-amber')).to_have_css('animation-delay','-1.25s')
+                                expect(selected.locator('.v17-mode-particle-teal')).to_have_css('animation-duration','2.5s')
+                                expect(selected.locator('.v17-mode-rim-particle')).to_have_count(2)
+                                expect(selected.locator('.v17-mode-rim-teal')).to_have_css('animation-name','v17-active-outline-light')
+                                expect(selected.locator('.v17-mode-rim-amber')).to_have_css('animation-delay','-1.25s')
+                                expect(selected.locator('.v17-mode-rim-teal')).to_have_css('animation-duration','2.5s')
+                                self.assertTrue(selected.evaluate("""el=>{
+                                    const rim=el.querySelector('.v17-mode-rim'),a=el.querySelector('.v17-mode-particle-teal'),b=rim.querySelector('.v17-mode-rim-teal');
+                                    return getComputedStyle(rim).maskImage!=='none'&&getComputedStyle(rim).opacity==='1'&&
+                                        Math.abs(b.getBoundingClientRect().width/a.getBoundingClientRect().width-2/3)<.02;
+                                }"""))
                             current = status()["ai"]
                             self.assertEqual(current["qualification_watchdog"]["budget_ns"],200_000_000)
                             self.assertEqual(current["qualification_watchdog"]["state"],"armed")
@@ -126,18 +214,29 @@ class AIBrowserScenario(unittest.TestCase):
                                 page.keyboard.down("ArrowUp")
                                 try:
                                     wait(lambda:not zero(runtime))
+                                    check_driving_corridor()
                                 finally:
                                     page.keyboard.up("ArrowUp")
                                 wait(lambda:zero(runtime))
                                 self.assertTrue(status()["ai"]["drive_output_enabled"])
                             else:
                                 wait(lambda:not zero(runtime))
+                                check_driving_corridor()
+                            shot("active-light-"+mode)
                             record("isolated_mode",mode=mode)
                         shot("manual-release")
                         page.locator("#aiStopAll").click()
                         expect(page.locator("#v17DrivingModeDock [aria-pressed='true']")).to_have_count(0,timeout=15000)
+                        expect(corridor).to_be_hidden()
+                        self.assertTrue(page.locator("#v17DrivingModeDock .v17-mode-particle").evaluate_all(
+                            "els=>els.length===6&&els.every(el=>getComputedStyle(el).animationName==='none'&&getComputedStyle(el).opacity==='0')"))
+                        self.assertTrue(page.locator("#v17DrivingModeDock .v17-mode-rim-particle").evaluate_all(
+                            "els=>els.length===6&&els.every(el=>getComputedStyle(el).animationName==='none'&&getComputedStyle(el).opacity==='0')"))
                         wait(lambda:zero(runtime) and not status()["ai"]["drive_output_enabled"])
                         self.assertFalse(recovery()["journal_blocked"])
+                        restored=page.request.post(url+"/api/settings",data={"manual_drive":{"physical_overlay":original_physical}})
+                        self.assertTrue(restored.ok,restored.json())
+                        self.assertEqual(restored.json()["settings"]["manual_drive"]["physical_overlay"],original_physical)
                         # Stop retained visual sampling explicitly before claiming
                         # a separate manual session; no implicit driving restart.
                         prediction=page.get_by_role("button",name="AI prediction only — no motor control")
@@ -462,8 +561,43 @@ class AIBrowserScenario(unittest.TestCase):
                         self.assertEqual(motion_geometry["oldGlyph"],"none")
                         if not page.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches"):
                             self.assertEqual(motion_geometry["activation"],"v17-prediction-trace-in")
+                        if not page.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches || matchMedia('(forced-colors: active)').matches"):
+                            expect(icon.locator('.v17-prediction-signal')).to_have_css('opacity','0')
+                            expect(button.locator('.v17-prediction-active-core')).to_have_css('animation-name','v17-active-secondary-core')
+                            expect(button.locator('.v17-secondary-light-face')).to_have_css('animation-name','v17-active-secondary-face')
+                            expect(icon.locator('.v17-prediction-terminal').first).to_have_css('animation-name','v17-active-neural-node')
+                            expect(icon.locator('.v17-prediction-continuous path')).to_have_count(10)
+                            expect(icon.locator('.v17-prediction-continuous .v17-trace-soft')).to_have_count(5)
+                            expect(icon.locator('.v17-prediction-continuous .v17-trace-core')).to_have_count(5)
+                            expect(icon.locator('.v17-prediction-halos ellipse')).to_have_count(4)
+                            expect(icon.locator('.v17-prediction-continuous path').first).to_have_css('animation-name','v17-active-guide-trace')
+                            expect(icon.locator('.v17-prediction-continuous path').first).to_have_css('animation-duration','2.5s')
                         guide=page.locator(".v17-manual-prediction-guide")
                         expect(guide).to_be_visible()
+                        visual_light=page.locator('.v17-corridor-lighting[data-corridor-kind="visual"]')
+                        expect(visual_light).to_have_attribute("data-corridor-tone","amber")
+                        expect(visual_light).to_have_attribute("data-corridor-state","active")
+                        expect(visual_light).to_have_attribute("data-corridor-left","ready")
+                        expect(visual_light).to_have_attribute("data-corridor-right","ready")
+                        expect(visual_light).to_have_attribute("data-corridor-wave","ready")
+                        if not page.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches || matchMedia('(forced-colors: active)').matches"):
+                            expect(visual_light).to_be_visible()
+                            self.assertTrue(visual_light.evaluate("""el=>{
+                                const base=el.previousElementSibling,a=base.getBoundingClientRect(),b=el.getBoundingClientRect();
+                                return ['x','y','width','height'].every(k=>Math.abs(a[k]-b[k])<1)&&
+                                    getComputedStyle(el.querySelector('[data-color="teal"]')).display==='none'&&
+                                    getComputedStyle(el.querySelector('[data-color="amber"]')).display!=='none'&&
+                                    el.querySelector('clipPath path').getAttribute('d')===base.querySelector('[data-part="surfacePath"]').getAttribute('d')&&
+                                    getComputedStyle(el.querySelector('.v17-corridor-surface-pulse')).animationDuration==='4s'&&
+                                    [...el.querySelectorAll('[data-color="amber"] .v17-corridor-particle:not([hidden])')].length===6&&
+                                    [...el.querySelectorAll('[data-color="amber"] .v17-corridor-particle:not([hidden])')].every(p=>{
+                                        const core=p.querySelector('.v17-corridor-edge-core'),a=core.getAnimations().find(a=>a.effect.getKeyframes().some(k=>k.d));
+                                        return a&&a.effect.getTiming().duration===2500&&Math.abs(a.effect.getTiming().delay+2500*Number(p.dataset.pair)/3)<.01;
+                                    })&&
+                                    el.querySelector('[data-color="amber"] .v17-corridor-wave').getAnimations().some(a=>{
+                                        const k=a.effect.getKeyframes();return k.length===25&&k[0].d!==k[12].d&&k[12].d!==k[24].d&&a.effect.getTiming().duration===5000;
+                                    });
+                            }"""))
                         self.assertTrue(all(guide.locator("path").evaluate_all("els=>els.map(e=>e.getAttribute('d'))")))
                         fill=guide.locator('[data-part="surfacePath"]')
                         expect(fill).to_have_count(1)
@@ -506,16 +640,21 @@ class AIBrowserScenario(unittest.TestCase):
                                 payload=response.json()
                                 payload["raw_prediction"]={**payload["raw_prediction"],"throttle":-.8}
                                 reverse_sample_pending["value"]=False
-                                route.fulfill(response=response,json=payload)
+                                route.fulfill(response=response,json=payload,headers={**response.headers,"x-pisd-test-reverse":"1"})
                             else:
                                 route.fulfill(response=response)
-                        page.route("**/api/ai/predict-once",inject_reverse_visual_sample)
                         try:
-                            with page.expect_response(lambda r:r.url.endswith("/api/ai/predict-once") and r.request.method=="POST",timeout=8000) as reverse_response:
+                            # An already-in-flight genuine forward response
+                            # can arrive after route installation. Match the
+                            # injected response itself, never the next arbitrary
+                            # prediction response. All reversal checks remain.
+                            with page.expect_response(lambda r:r.url.endswith("/api/ai/predict-once") and r.request.method=="POST" and r.headers.get("x-pisd-test-reverse")=="1",timeout=8000) as reverse_response:
+                                page.route("**/api/ai/predict-once",inject_reverse_visual_sample)
                                 page.wait_for_timeout(100)
                             reverse=reverse_response.value.json()
                             self.assertAlmostEqual(reverse["raw_prediction"]["throttle"],-.8,places=5)
                             expect(guide).to_be_hidden()
+                            expect(visual_light).to_be_hidden()
                             # The former independent raw-visibility switch
                             # was replaced by the prediction activation icon.
                             # The actual-command switch must not reveal a
@@ -542,12 +681,14 @@ class AIBrowserScenario(unittest.TestCase):
                         page.locator("#aiOverlayToggle").click()
                         expect(page.locator("#aiOverlayToggle")).to_have_attribute("aria-pressed","false")
                         expect(guide).to_be_visible()
+                        expect(visual_light).to_have_attribute("data-corridor-tone","amber")
                         page.locator("#aiOverlayToggle").click()
                         shot(page,"v17-m07-manual-prediction")
                         button.focus()
                         button.press("Space")
                         expect(button).to_have_attribute("aria-pressed","false")
                         expect(guide).to_be_hidden()
+                        expect(visual_light).to_be_hidden()
                         idle_requests=[]
                         def observe(req):
                             if req.method=="POST" and req.url.endswith("/api/ai/predict-once"):idle_requests.append(req.url)
