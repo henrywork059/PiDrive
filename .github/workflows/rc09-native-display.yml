@@ -1,18 +1,18 @@
 name: RC09 native release geometry qualification
 on:
   pull_request:
-    branches: ['qualification/1.0.0-rc06-08']
+    branches: ['qualification/1.0.0-rc06-08', main]
 permissions:
   contents: read
 jobs:
   native-display:
-    if: github.head_ref == 'qualification/1.0.0-rc09'
+    if: github.head_ref == 'qualification/1.0.0-rc09' || github.head_ref == 'qualification/1.2.0-rc06-08'
     runs-on: windows-latest
     timeout-minutes: 20
     env:
       QT_QPA_PLATFORM: windows
       PYTHONDONTWRITEBYTECODE: '1'
-      SOURCE_SHA: 3bba85c1d13bbe42211b3178ca87a45d70cc8f23
+      SOURCE_SHA: ${{ github.head_ref == 'qualification/1.2.0-rc06-08' && github.event.pull_request.head.sha || '3bba85c1d13bbe42211b3178ca87a45d70cc8f23' }}
       BASELINE_SHA: 0f28889459796c6672b0b830c095205c83579e11
     steps:
       - uses: actions/checkout@v4

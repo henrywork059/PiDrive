@@ -373,3 +373,7 @@ For every applicable PiSD change, reconcile concurrent branches, verify the exac
 ## Owner-authorized unified 1.1.0 release candidate (2026-12-01)
 
 Owner explicitly selects 1.1.0 as next stable target instead of the unpromoted 1.0.0 candidate. Only PiSD, PiServer and piTrainer; future bug fixes 1.1.x after acceptance. This supersedes the previous version target, not any release, safety, physical, visual or testing gate. No implicit new families. Preserve previous accepted rollback baselines and evidence. See docs/roadmaps/RELEASE_1_1_0.md.
+
+## Owner-authorized unified 1.2.0 release candidate (2026-12-02)
+
+Owner reports the latest Pi test seems OK and explicitly requests stable 1.2.0. This is the next unified release target for PiSD, PiServer and piTrainer, not a claim that all release gates are met. 1.1.0 remains an unpromoted candidate. Preserve all mandatory release, performance, visual and supervised P0 checks, existing rollback baselines and component isolation. See docs/roadmaps/RELEASE_1_2_0.md. No deployment implied.

@@ -91,7 +91,7 @@ def build(output, revision):
     subprocess.run(["git", "merge-base", "--is-ancestor", BASE, revision], check=True)
     output.mkdir(parents=True, exist_ok=False)
     versions = {component: version(Path.cwd(), revision, component) for component in COMPONENTS}
-    if len(set(versions.values())) != 1 or next(iter(versions.values())) not in {(1, 0, 0), (1, 1, 0)}:
+    if len(set(versions.values())) != 1 or next(iter(versions.values())) not in {(1, 0, 0), (1, 1, 0), (1, 2, 0)}:
         raise ValueError("Expected exact unified authorized release candidate")
     release = ".".join(map(str, next(iter(versions.values()))))
     index = {"revision": revision, "status": "provisional", "version": release, "archives": []}
