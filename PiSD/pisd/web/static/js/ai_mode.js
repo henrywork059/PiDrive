@@ -1697,6 +1697,7 @@
     } catch (err) {
       if (typeof err.payload?.recording?.running === 'boolean') renderRecording(err.payload.recording);
       else v17Capture?.unverified();
+      v17Capture?.snapshotFailed();
       showRecordingNotice('Snapshot not confirmed. Check connection or recent errors.');
       log(err.message, err.payload || {});
     } finally { recordingGate.finish(); v17Capture?.finish(); }
