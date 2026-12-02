@@ -376,8 +376,16 @@ class RecordingService:
         try:
             recordings: list[dict[str, Any]] = []
             snapshots: list[dict[str, Any]] = []
-            if self.root_dir.exists():
-                for date_dir in sorted(self.root_dir.iterdir(), reverse=True):
+            # Only a genuinely absent root is an empty library. Do not
+            # turn unreadable or invalid storage into a successful empty list.
+            try:
+                dates = sorted(self.root_dir.iterdir(), reverse=True)
+                root_exists = True
+            except FileNotFoundError:
+                dates = []
+                root_exists = False
+            if root_exists:
+                for date_dir in dates:
                     if not date_dir.is_dir():
                         continue
                     if date_dir.name == "single_captures":
@@ -394,6 +402,10 @@ class RecordingService:
                 "Recording folders loaded.",
                 collections={"recordings": recordings, "snapshots": snapshots},
                 root_dir=str(self.root_dir),
+                root_exists=root_exists,
+                storage=self.storage.check(),
+                last_recording_error=self._last_error,
+                last_recording_error_code=self._last_error_code,
             )
         except Exception as exc:
             report = self._record_error(

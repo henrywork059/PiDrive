@@ -620,7 +620,8 @@
       if(unified&&!manual)stopButton?.setAttribute("aria-busy",String(emergencyPending));
       const routineModePause=unified&&document.body.dataset.v17AIActivationPending==="true"&&
         state==="pending"&&message==="Pausing driving — awaiting STOP.";
-      showAuthorityWarning(state==="confirmed"||routineModePause ? "" : message,emergencyPending);
+      showAuthorityWarning(state==="confirmed"||routineModePause ? "" : message,
+        emergencyPending||(unified&&state==="pending"));
     },
     navigate: url => window.location.assign(url),
   });
@@ -695,6 +696,18 @@
   window.PiSDV17DriveAuthority = {
     canRequest,
     hasVirtualAuthority: transition.hasVirtualAuthority,
+    // Ordinary pointer release may preserve a previously explicit claim.
+    // Never use this predicate to create authority or authorize a new input.
+    releaseKind(status, offline=false) {
+      if(!unified || !arm?.checked || !transition.hasAuthority() || offline || document.hidden) return null;
+      if(transition.hasVirtualAuthority())return "virtual";
+      const ai=status?.ai_mode||status?.ai;
+      if(status?.runtime_mode==="hardware" && status.hardware_requested===true &&
+         status.emulator===null && status.safety?.latched===false &&
+         ai?.camera_frame_fault_latched===false && ai.drive_output_enabled===false &&
+         window.PiSDV17TransitionFactory.physicalMotorVerified(status.motor))return "physical";
+      return null;
+    },
     observe(status, offline = false) {
       const physical=status?.runtime_mode==="hardware"&&status.hardware_requested===true;
       const available=physical&&canRequest(status,offline)&&!arm?.checked;

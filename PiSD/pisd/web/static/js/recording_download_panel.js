@@ -69,9 +69,13 @@
       notice: id('FilesNotice'),
       root: id('FileRoot'),
       counts: id('FileCounts'),
+      storage: id('FileStorage'),
+      lastError: id('FileLastError'),
     };
     let collections = { recordings: [], snapshots: [] };
-    const folderReader = window.PiSDRecordingReader.createReader();
+    // Explicit Saved Data refresh may traverse a large SD-card library.
+    // Keep the existing cancellation/revision fence and Classic deadline.
+    const folderReader = window.PiSDRecordingReader.createReader(prefix === 'v17' ? {timeoutMs:15000} : {});
 
     function setNotice(message, code = 'PISD-OK-000') {
       if (!els.notice) return;
@@ -144,6 +148,8 @@
       setNotice('Refreshing saved folders; actions unavailable until confirmed.');
       if (els.root) els.root.textContent = 'Checking…';
       if (els.counts) els.counts.textContent = 'Checking…';
+      if (els.storage) els.storage.textContent = 'Checking…';
+      if (els.lastError) els.lastError.textContent = 'Checking…';
       const result = await pending;
       if (!result || !folderReader.isCurrent(result.token)) return;
       if (result.error) {
@@ -151,12 +157,20 @@
         setNotice(result.error + ' Check the Pi connection, then Refresh.', 'PISD-REC-007');
         if (els.root) els.root.textContent = 'Unverified';
         if (els.counts) els.counts.textContent = 'Unverified';
+        if (els.storage) els.storage.textContent = 'Unverified';
+        if (els.lastError) els.lastError.textContent = 'Unverified';
         return;
       }
       const payload = result.payload;
       collections = payload.collections;
       if (els.root) els.root.textContent = typeof payload.root_dir === 'string' && payload.root_dir ? payload.root_dir : 'Not reported';
       if (els.counts) els.counts.textContent = collections.recordings.length + ' recordings · ' + collections.snapshots.length + ' snapshot folders';
+      if (els.storage) {
+        const disk=payload.storage;
+        const free=Number.isFinite(disk?.free_bytes)?formatBytes(disk.free_bytes)+' free':'Free space unverified';
+        els.storage.textContent=(disk?.state||'Unknown')+' · '+free+(payload.root_exists===false?' · Folder not created yet':'');
+      }
+      if (els.lastError) els.lastError.textContent = payload.last_recording_error ? (payload.last_recording_error_code||'')+' · '+payload.last_recording_error : 'None reported';
       renderOptions();
       const visible = els.kind?.value === 'snapshot' ? collections.snapshots : collections.recordings;
       if (visible.length) setNotice(`Loaded ${collections.recordings.length} recordings and ${collections.snapshots.length} snapshot folders.`, payload.code);

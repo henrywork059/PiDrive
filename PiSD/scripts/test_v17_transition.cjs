@@ -1,11 +1,25 @@
 "use strict";
 const assert = require("node:assert/strict");
-const {create, neutralAck} = require("../pisd/web/static/js/v17_transition.js");
+const {create, neutralAck, manualNeutralAck, physicalMotorVerified} = require("../pisd/web/static/js/v17_transition.js");
 const ok = {ok:true, motor:{manual_lease_active:false,last_intended_left:0,last_intended_right:0,last_left:0,last_right:0},ai:{running:false,drive_output_enabled:false}};
 const response = data => ({ok:true,json:async()=>data});
 const deferred = () => {let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return {promise,resolve,reject};};
 async function main() {
   assert(neutralAck(ok));
+  const physicalMotor={...ok.motor,adapter:"rpigpio",hardware_requested:true,hardware_enabled:true,
+    adapter_output_confirmed:true,neutral_unconfirmed:false,actuator_fault_latched:false,
+    actuator_lifecycle_fault:false,manual_command_timed_out:false};
+  const physical={...ok,motor:physicalMotor,ai:{...ok.ai,camera_frame_fault_latched:false}};
+  assert(physicalMotorVerified(physicalMotor));
+  assert(manualNeutralAck(physical,true));
+  assert(manualNeutralAck(ok,false));
+  assert(!manualNeutralAck(ok,true));
+  for(const key of ["adapter_output_confirmed","neutral_unconfirmed","actuator_fault_latched","actuator_lifecycle_fault","manual_command_timed_out"]){
+    assert(!manualNeutralAck({...physical,motor:{...physicalMotor,[key]:null}},true));
+    assert(!manualNeutralAck({...physical,motor:{...physicalMotor,[key]:!physicalMotor[key]}},true));
+  }
+  assert(!manualNeutralAck({...physical,ai:{...physical.ai,camera_frame_fault_latched:true}},true));
+  assert(!manualNeutralAck({...physical,motor:{...physicalMotor,last_left:.1}},true));
   for (const data of [{ok:true}, {...ok,motor:{...ok.motor,last_left:0.1}}, {...ok,motor:{...ok.motor,last_left:null}}, {...ok,ai:{...ok.ai,running:true}}, {...ok,motor:{...ok.motor,manual_lease_active:true}}]) assert(!neutralAck(data));
   let log=[], motion=deferred(), firstStop=deferred(), stopCount=0;
   const controller=create({

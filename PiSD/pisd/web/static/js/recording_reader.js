@@ -1,7 +1,7 @@
 /* Read-only recording library requests. Never abort a mutation. */
 (function (root) {
   'use strict';
-  function createReader() {
+  function createReader({timeoutMs = 3500} = {}) {
     let generation = 0;
     let controller = null;
     let state = 'unverified';
@@ -17,7 +17,7 @@
       const current = new AbortController();
       controller = current;
       state = 'loading';
-      const timer = setTimeout(() => current.abort(), 3500);
+      const timer = setTimeout(() => current.abort(), timeoutMs);
       try {
         const response = await fetch('/api/recording/items', {cache: 'no-store', signal: current.signal});
         const data = await response.json();

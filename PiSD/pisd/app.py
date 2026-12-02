@@ -952,6 +952,7 @@ def create_app(
             **ai_admission_readback(),
             runtime_mode=app.config["pisd_runtime_mode"],
             hardware_requested=bool(hardware_enabled),
+            emulator=emulator.status() if emulator is not None else None,
             ai=ai_drive_service.status(),
             safety=ai_drive_service.safety_status(),
             motor=motor_service.status(),

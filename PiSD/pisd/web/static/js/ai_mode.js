@@ -673,6 +673,8 @@
 
   function renderRecording(recording = {}) {
     const incoming = recording;
+    const previouslyActive=confirmedRecording?.running===true;
+    const previousWriteError=JSON.stringify(confirmedRecording?.storage?.recent_write_errors?.[0]||null);
     recording = window.PiSDRecordingReader.retainConfirmedRecording(confirmedRecording, recording);
     if (typeof recording.running === 'boolean') confirmedRecording = recording;
     recordingRunning = recording?.running === true;
@@ -688,6 +690,11 @@
       els.aiRecordToggle.classList.toggle('mdrv-recording-on', recordingRunning);
     }
     v17Capture?.observe(incoming);
+    if(unified && previouslyActive && incoming?.running===false &&
+       incoming.last_error_code && incoming.last_error_code!=='PISD-OK-000' &&
+       (incoming.finalising===true || JSON.stringify(incoming.storage?.recent_write_errors?.[0]||null)!==previousWriteError)) {
+      showRecordingNotice('Recording failed — check Files.');
+    }
   }
 
   async function refreshStatus(modeTransaction=false) {
@@ -1121,23 +1128,22 @@
     manualDriveKeyboardRightHeld = false;
     stopManualDriveKeyboardLoop();
     setManualDriveKnob(0, 0);
-    if (routineRelease && window.PiSDV17DriveAuthority?.hasVirtualAuthority()) {
+    const releaseKind=routineRelease?window.PiSDV17DriveAuthority?.releaseKind(lastReadinessStatus,readinessOffline):null;
+    if (releaseKind) {
       virtualNeutralReleasePending = true;
       try {
         const data = await api('/api/control/manual', { method: 'POST', body: {
-          steering: 0, throttle: 0, safety_ack: true, enable_motor_output: true, source: 'v17-virtual-pad-release'
+          steering: 0, throttle: 0, safety_ack: true, enable_motor_output: true,
+          source: releaseKind==='physical'?'v17-physical-pad-release':'v17-virtual-pad-release'
         } });
-        const motor = data.motor;
-        if (data.ok === true && motor?.manual_lease_active === false &&
-            ['last_left','last_right','last_intended_left','last_intended_right'].every(k =>
-              typeof motor[k] === 'number' && Math.abs(motor[k]) <= 1e-6) &&
-            data.ai?.drive_output_enabled === false) {
+        if (window.PiSDV17Transition?.hasAuthority() &&
+            window.PiSDV17TransitionFactory.manualNeutralAck(data,releaseKind==='physical')) {
           publishManualGuideFeedback(data);
           renderAI(data.ai);
           updateManualDriveStatus('Manual input released.', 'ready');
           return;
         }
-      } catch (err) { log('Virtual neutral release unconfirmed; requesting STOP.', err.payload || {}); }
+      } catch (err) { log('Neutral release unconfirmed; requesting STOP.', err.payload || {}); }
       finally { virtualNeutralReleasePending = false; }
     }
     try {

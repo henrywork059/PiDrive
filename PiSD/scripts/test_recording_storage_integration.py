@@ -71,6 +71,26 @@ class RecordingStorageTests(unittest.TestCase):
         self.assertEqual(state['last_error_code'],'PISD-REC-002')
         self.assertTrue(state['storage']['recent_write_errors'])
 
+    def test_inventory_reports_real_root_and_disk_state(self):
+        empty=self.svc.list_collections()
+        self.assertTrue(empty['ok'])
+        self.assertFalse(empty['root_exists'])
+        self.assertEqual(Path(empty['root_dir']),self.root/'recordings')
+        self.assertTrue(self.svc.capture_once(self.cam,self.motor)['ok'])
+        saved=self.svc.list_collections()
+        self.assertTrue(saved['ok'])
+        self.assertTrue(saved['root_exists'])
+        self.assertEqual(len(saved['collections']['snapshots']),1)
+        self.assertEqual(saved['collections']['snapshots'][0]['frame_count'],1)
+        self.assertIn('free_bytes',saved['storage'])
+
+    def test_unreadable_root_is_not_reported_as_empty_success(self):
+        with patch.object(Path,'iterdir',side_effect=PermissionError(errno.EACCES,'Recording root unreadable')):
+            result=self.svc.list_collections()
+        self.assertFalse(result['ok'])
+        self.assertIn('unreadable',result['message'])
+        self.assertEqual(self.motor.moves,[])
+
     def test_successful_capture_reports_size_and_preserves_labels(self):
         result=self.svc.capture_once(self.cam,self.motor,label='safe')
         self.assertTrue(result['ok'])
