@@ -4,7 +4,7 @@ This guide defines how to maintain documentation, requirements references, and l
 
 ## 1) Scope and intent
 
-Active development: PiSD, PiServer and piTrainer only. PiBooter, CustomTrainer and CustomDrive are inactive historical components; do not create, reopen, merge or continue their component-specific updates unless explicitly requested. Preserve existing source and history. Shared active-runtime safety and model-family rejection checks remain in scope.
+Active production development: PiSD, PiServer and piTrainer; PiSD_Emulator is the isolated emulator-first development and qualification companion. PiBooter, CustomTrainer and CustomDrive are inactive historical components; do not create, reopen, merge or continue their component-specific updates unless explicitly requested. Preserve existing source and history. Shared active-runtime safety and model-family rejection checks remain in scope.
 
 Use this guide when you are:
 - updating instructional documentation
@@ -21,6 +21,7 @@ Use these scripts as the source of truth when editing docs:
 - `PiSD/PiSD.py`
 - `PiServer/server.py`
 - `piTrainer/main.py`
+- `PiSD_Emulator/run_emulator.py` (shared PiSD runtime; no independent component version)
 - Historical reference only: `PiBooter/run_pibooter.py`
 
 ## 3) Current version markers (code-derived)
@@ -107,3 +108,7 @@ Do not promote archived folders in quick-start sections.
 ## 11) Functional completion and document authority (2026-11-29)
 
 This guide governs maintenance; it does not limit authorized active engineering to low-risk/document-only work. Follow [AGENTS.md](AGENTS.md) and [functional completion standard](docs/development/FUNCTIONAL_COMPLETION.md) for substantive development, including authorized PiSD_Emulator integration. The concise [ChatGPT Project instruction](docs/development/PROJECT_INSTRUCTIONS.md) is a paste-ready summary, not a substitute for live repository policy. Record original requirement IDs, observable workflow outcomes and distinct implementation/integration/software/design/owner/physical states. Keep the canonical plan, progress tracker and handover consistent; historical snapshots remain clearly dated. Verify actual served/launch paths, current versions and selected modes, not just file existence. Do not claim a redesigned UI is finished without inspecting real screenshots against approved decisions. Documentation-only updates must leave runtime, tests, workflows and version markers intact; run mandatory applicable CI, not merely optional compile checks. No authority to merge, promote or deploy follows from editing docs.
+
+## 12) Current release and emulator-first references (2026-12-01)
+
+Use the [roadmap checkpoint](docs/roadmaps/README.md#live-integration-and-release-checkpoint--2026-12-01) for dated status and AGENTS.md for emulator-first policy. Verify main and candidate source markers, not historical note numbers. Owner-selected 1.1.0 is now the integrated main development candidate, not a stable promotion. Fully relaunch the emulator controller after shared source changes and verify actual import and served route. Physical acceptance remains separate.
