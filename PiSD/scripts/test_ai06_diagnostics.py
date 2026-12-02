@@ -34,13 +34,15 @@ class DiagnosticTests(unittest.TestCase):
                 self.assertEqual(client.post("/api/diagnostics/ai06/start",
                     json={"stationary_motor_power_isolated": value}).status_code, 400)
             self.assertEqual(client.get("/api/diagnostics/ai06/report").status_code, 409)
+            self.assertEqual(client.post("/api/diagnostics/ai06/cancel",json={"run_id":"stale"}).status_code,409)
             motor.assert_not_called()
             normal.assert_not_called()
 
     def test_conflicting_launcher_modes_refused(self):
         for kwargs in ({"hardware_enabled": True, "diagnostics_only": True},
                        {"diagnostics_physical_camera": True},
-                       {"diagnostics_only": True, "qualify_ai_watchdog": True}):
+                       {"diagnostics_only": True, "qualify_ai_watchdog": True},
+                       {"diagnostics_only": True, "emulator_frame_port": 8760}):
             with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
                 create_app(runtime_root=self.workspace.name, **kwargs)
 

@@ -83,7 +83,9 @@ def create_app(
         if (hardware_enabled is not False or experimental_physical_overlay or qualify_actuator_recovery
                 or qualify_ai_watchdog or qualify_unified_ai_watchdog
                 or (diagnostics_physical_camera and emulator is not None)
-                or (emulator is not None and runtime_root is None)):
+                or (emulator is not None and runtime_root is None)
+                or (emulator_frame_port is not None and (emulator is None
+                    or type(emulator_frame_port) is not int or not 1024 <= emulator_frame_port <= 65535))):
             raise ValueError("Diagnostics-only cannot coexist with driving or actuator qualification.")
         from pisd.core.ai06_diagnostics import create_diagnostics_app
         diagnostic_root = Path(runtime_root).resolve() if runtime_root is not None else PROJECT_ROOT

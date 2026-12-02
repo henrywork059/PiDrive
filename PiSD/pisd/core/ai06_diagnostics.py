@@ -113,7 +113,13 @@ class Benchmark:
                     "report_available": self.report is not None and self.state not in ACTIVE_STATES,
                     "physical_camera_requested": self.physical_camera,
                     "motor_hardware_enabled": False, "driving_available": False,
-                    "qualification_granted": False, "cleanup_blocked": self.cleanup_blocked}
+                    "qualification_granted": False, "cleanup_blocked": self.cleanup_blocked,
+                    "summary": ({key: self.report.get(key) for key in (
+                        "inference_latency", "inference_fps", "camera_fps", "preview_server_fps",
+                        "recorded_frames", "recording_observed_fps", "camera_dropped_or_empty",
+                        "process_cpu_percent", "peak_observed_rss_bytes", "max_observed_temperature_c",
+                        "frame_capture_age_ms", "configuration_fingerprint")}
+                        if self.report is not None and self.state not in ACTIVE_STATES else None)}
 
     def start(self, acknowledgement):
         with self.lock:
@@ -133,9 +139,12 @@ class Benchmark:
             self.worker.start()
             return self.status()
 
-    def cancel(self):
-        self.cancelled.set()
-        return self.status()
+    def cancel(self, run_id):
+        with self.lock:
+            if not run_id or run_id != self.run_id or self.state not in ACTIVE_STATES:
+                raise RuntimeError("Measurement session changed or is no longer active.")
+            self.cancelled.set()
+            return self.status()
 
     def _phase(self, state, message):
         with self.lock:
@@ -213,10 +222,28 @@ class Benchmark:
                 raise RuntimeError("Validated model manifest required.")
             backend = ai_state["backend_detail"]
             package = Path(__file__).resolve().parents[1]
-            source_paths = ("services/ai_drive_service.py", "services/camera_service.py",
-                            "services/recording_service.py", "services/motor_service.py",
-                            "core/settings_manager.py", "core/ai06_diagnostics.py")
-            source_hashes = {name: sha256(package / name) for name in source_paths}
+            source_paths = sorted(path for path in package.rglob("*.py") if path.is_file())
+            source_hashes = {path.relative_to(package).as_posix(): sha256(path) for path in source_paths}
+            # Instrument only this isolated AI instance. This wall-clock age
+            # is not sensor exposure latency; inconsistent samples are unknown.
+            original_get_frame = ai._get_frame_info
+            current_frame_observation = {}
+            def observe_frame(*args, **kwargs):
+                frame, sequence, captured_at, size = original_get_frame(*args, **kwargs)
+                age_ms = None
+                try:
+                    captured = datetime.fromisoformat(captured_at.replace("Z", "+00:00"))
+                    candidate = (datetime.now(timezone.utc) - captured).total_seconds() * 1000
+                    if math.isfinite(candidate) and candidate >= 0:
+                        age_ms = candidate
+                except (TypeError, ValueError, AttributeError, OverflowError):
+                    pass
+                current_frame_observation.clear()
+                current_frame_observation.update(frame_capture_age_ms=age_ms,
+                                                 frame_observed_ns=time.monotonic_ns(),
+                                                 observed_frame_seq=sequence)
+                return frame, sequence, captured_at, size
+            ai._get_frame_info = observe_frame
             report.update(source_sha256=source_hashes, model_backend=backend,
                           configuration_fingerprint=fingerprint(settings, hashes["model"],
                                                                hashes["manifest"], source_hashes, backend))
@@ -257,6 +284,7 @@ class Benchmark:
             self._phase("measuring", "Camera, live preview, inference and recording active.")
             begin = time.monotonic()
             report["measurement_started_ns"] = time.monotonic_ns()
+            cpu_begin = time.process_time_ns()
             due = begin
             prior_resource = 0.0
             camera_before = camera.get_fps_stats()
@@ -288,6 +316,9 @@ class Benchmark:
                 observed = prediction["ai"]
                 if observed.get("drive_output_enabled") is not False:
                     raise RuntimeError("Unexpected drive state in diagnostic.")
+                if current_frame_observation.get("observed_frame_seq") != observed["last_frame_seq"]:
+                    raise RuntimeError("Inference frame identity mismatch.")
+                row.update(current_frame_observation)
                 row.update(frame_seq=observed["last_frame_seq"],
                            reused=prediction.get("prediction_reused") is True,
                            inference_ms=observed["last_inference_ms"],
@@ -316,13 +347,21 @@ class Benchmark:
             fresh = [r for r in report["samples"] if not r["reused"]]
             if not fresh or preview_delta <= 0 or rec.get("frame_count", 0) <= 0 or rec.get("running") is not True or rec.get("last_error"):
                 raise RuntimeError("Incomplete concurrent workload evidence.")
+            ages = [r["frame_capture_age_ms"] for r in report["samples"] if r.get("frame_capture_age_ms") is not None]
+            rss = [r["process_rss_bytes"] for r in report["resources"] if r["process_rss_bytes"] is not None]
+            temperatures = [r["temperature_c"] for r in report["resources"] if r["temperature_c"] is not None]
             report.update(elapsed_seconds=elapsed, inference_latency=latency_summary([r["inference_ms"] for r in fresh]),
+                          frame_capture_age_ms=latency_summary(ages),
+                          process_cpu_percent=100 * (time.process_time_ns() - cpu_begin) / (elapsed * 1e9),
+                          peak_observed_rss_bytes=max(rss, default=None),
+                          max_observed_temperature_c=max(temperatures, default=None),
                           inference_fps=len(fresh) / elapsed, reused_predictions=len(report["samples"]) - len(fresh),
                           camera_fps=(camera_after["frame_seq"] - camera_before["frame_seq"]) / elapsed,
                           camera_dropped_or_empty=camera_after["frames_dropped_or_empty"] - camera_before["frames_dropped_or_empty"],
                           preview_frames_sent=preview_delta, preview_server_fps=preview_delta / elapsed,
                           browser_decoded_fps=None, recorded_frames=rec["frame_count"],
                           recording_observed_fps=rec["frame_count"] / elapsed)
+            self._check_cancel()
             result_state = "measurement_complete_not_qualification"
         except InterruptedError as exc:
             result_state = "cancelled"
@@ -333,6 +372,12 @@ class Benchmark:
             self._phase("finalising", "Stopping isolated recording and camera.")
             with self.lock:
                 self.camera = None
+            # If start partially succeeded, finalise the active session too.
+            if recording is not None and not record_started:
+                try:
+                    record_started = bool(recording.status().get("active_session"))
+                except Exception as exc:
+                    report["cleanup_errors"].append("Recording state: " + str(exc))
             for label, action in (
                 ("recording", recording.stop if record_started else None),
                 ("camera", camera.stop if camera is not None else None),
@@ -453,7 +498,11 @@ def create_diagnostics_app(source_root, defaults_path, *, physical_camera=False,
 
     @app.post("/api/diagnostics/ai06/cancel")
     def cancel():
-        return jsonify(benchmark.cancel())
+        data = request.get_json(silent=True)
+        try:
+            return jsonify(benchmark.cancel(data.get("run_id") if isinstance(data, dict) else None))
+        except RuntimeError as exc:
+            return jsonify(ok=False, message=str(exc)), 409
 
     @app.get("/api/diagnostics/ai06/preview")
     def preview():

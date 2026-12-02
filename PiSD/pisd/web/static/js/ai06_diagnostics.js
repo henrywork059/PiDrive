@@ -12,6 +12,17 @@ function draw(){
  $("ai06Progress").value=Number(state?.elapsed_seconds)||0;
  $("ai06Elapsed").textContent=state?Math.floor(state.elapsed_seconds)+" s":"—";
  $("ai06Frames").textContent=state?String(state.preview_frames_sent):"—";
+ $("ai06Results").hidden=!state?.summary;
+ const s=state?.summary||{},lat=s.inference_latency||{},age=s.frame_capture_age_ms||{};
+ const fmt=(v,unit="")=>Number.isFinite(v)?v.toFixed(2)+unit:"Unknown";
+ const metrics=[["Inference average",fmt(lat.mean_ms," ms")],["Median",fmt(lat.median_ms," ms")],
+ ["P95",fmt(lat.p95_ms," ms")],["P99",fmt(lat.p99_ms," ms")],["Maximum",fmt(lat.max_ms," ms")],
+ ["Fresh inference FPS",fmt(s.inference_fps)],["Camera FPS",fmt(s.camera_fps)],["Preview server FPS",fmt(s.preview_server_fps)],
+ ["Recording FPS",fmt(s.recording_observed_fps)],["Recorded frames",fmt(s.recorded_frames)],
+ ["Camera dropped / empty",fmt(s.camera_dropped_or_empty)],["Frame age P95",fmt(age.p95_ms," ms")],
+ ["Process CPU",fmt(s.process_cpu_percent,"%")],["Peak sampled RSS",fmt(Number.isFinite(s.peak_observed_rss_bytes)?s.peak_observed_rss_bytes/1048576:null," MiB")],
+ ["Maximum sampled temperature",fmt(s.max_observed_temperature_c," °C")]];
+ $("ai06Metrics").replaceChildren(...metrics.map(([label,value])=>{const div=document.createElement("div"),dt=document.createElement("dt"),dd=document.createElement("dd");dt.textContent=label;dd.textContent=value;div.append(dt,dd);return div;}));
  if(online&&running&&state.run_id&&state.state!=="finalising"){
   if(previewRun!==state.run_id){previewRun=state.run_id;preview.src="/api/diagnostics/ai06/preview?run_id="+encodeURIComponent(previewRun);}
   preview.hidden=false;$("ai06Idle").hidden=true;
@@ -27,7 +38,7 @@ async function request(path,method="GET",body){
   return data;
  }finally{clearTimeout(timeout);}
 }
-function schedule(){clearTimeout(timer);timer=setTimeout(refresh,1000);}
+function schedule(){clearTimeout(timer);if(!online||active.has(state?.state))timer=setTimeout(refresh,1000);}
 async function refresh(){
  if(busy){schedule();return;}
  const epoch=++requestEpoch;
@@ -43,7 +54,8 @@ async function action(path,body){
 }
 ack.addEventListener("change",draw);
 start.addEventListener("click",event=>{if(event.isTrusted&&!start.disabled)action("start",{stationary_motor_power_isolated:ack.checked});});
-cancel.addEventListener("click",event=>{if(event.isTrusted&&!cancel.disabled)action("cancel",{});});
+cancel.addEventListener("click",event=>{if(event.isTrusted&&!cancel.disabled)action("cancel",{run_id:state.run_id});});
+$("ai06Refresh").addEventListener("click",event=>{if(event.isTrusted&&!busy){clearTimeout(timer);refresh();}});
 preview.addEventListener("error",()=>{$("ai06Status").textContent="Live preview unavailable; benchmark will refuse missing preview evidence.";});
 window.addEventListener("pagehide",()=>{clearTimeout(timer);preview.removeAttribute("src");});
 draw();refresh();
