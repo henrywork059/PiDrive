@@ -27,7 +27,7 @@ jobs:
       - run: node --check PiSD_Emulator/web/assets/app.js
       - run: python PiSD_Emulator/scripts/test_emulator.py
       - name: Verify isolated emulator source-package launcher and served assets
-        if: ${{ github.event_name == 'pull_request' && github.head_ref == 'update/visual-design-1b-controls' }}
+        if: ${{ github.event_name == 'pull_request' && (github.head_ref == 'update/visual-design-1b-controls' || github.head_ref == 'update/pisd-responsive-cockpit-sizing') }}
         env:
           CANDIDATE_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
