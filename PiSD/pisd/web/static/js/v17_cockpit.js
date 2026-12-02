@@ -133,6 +133,11 @@
       for(const d of branches)make("path",{d,pathLength:1},trace);
       const signal=make("g",{class:"v17-prediction-signal"},icon);
       branches.forEach((d,i)=>make("path",{d,pathLength:1,style:"animation-delay:"+(-i*.5)+"s"},signal));
+      // Keep the pending signal and activation trace separate. Confirmed
+      // continuous light follows the existing brain folds as well as branches.
+      const continuous=make("g",{class:"v17-prediction-continuous"},icon);
+      ["M48 50V13C35 3 24 13 24 27C12 29 9 43 17 50C9 63 20 77 30 76C34 87 45 85 48 76V50","M24 27Q37 26 37 39","M17 50Q29 41 37 49","M30 76Q27 63 38 60"].forEach((d,i)=>
+        make("path",{d,pathLength:1,style:"--v17-trace-delay:"+(-i*.35)+"s"},continuous));
       const core=document.createElement("span");
       core.className="v17-prediction-active-core";
       core.setAttribute("aria-hidden","true");
@@ -772,6 +777,24 @@
   const modeDock=byId("v17DrivingModeDock");
   // Decoration only. The existing driving-mode controller owns readback,
   // admission, pending/refusal/STOP and all input. Reuse the layout measure.
+  // Use actual glyph coordinates from the existing corridor masks; the
+  // original mask remains the static icon for idle/reduced-motion/contrast.
+  // The overlay is decorative, never a second guide or input control.
+  const guideShapes={
+    actual:{paths:["M6 22 10 2","M18 22 14 2","M12 20V4"],nodes:[[10,2],[14,2],[12,4]],stroke:2,node:.8},
+    raw:{paths:["M10 3H7L4 6V9L2 11V15L5 18V20L9 22L12 19L15 22L19 20V18L22 15V11L20 9V6L17 3H14L12 5Z","M12 5V19","M7 3V9L9 11V14.9","M17 3V9L15 11V14.9","M2 12H4.9","M22 12H19.1"],nodes:[[6,12],[18,12],[9,16],[15,16]],stroke:1.35,node:1.1}
+  };
+  if(unified)for(const button of stage.querySelectorAll(".v17-command-guide-toggle,.v17-raw-guide-toggle:not(.v17-predict-button)")){
+    const shape=guideShapes[button.classList.contains("v17-command-guide-toggle")?"actual":"raw"];
+    const make=(tag,attrs,parent)=>{
+      const el=document.createElementNS("http://www.w3.org/2000/svg",tag);
+      for(const [k,v] of Object.entries(attrs))el.setAttribute(k,String(v));
+      parent.append(el);return el;
+    };
+    const icon=make("svg",{viewBox:"0 0 24 24","aria-hidden":"true",focusable:"false",class:"v17-guide-active-trace",fill:"none",stroke:"currentColor","stroke-width":shape.stroke,"stroke-linecap":"round","stroke-linejoin":"round"},button);
+    shape.paths.forEach((d,i)=>make("path",{d,pathLength:1,style:"--v17-trace-delay:"+(-i*.35)+"s"},icon));
+    shape.nodes.forEach(([cx,cy],i)=>make("circle",{cx,cy,r:shape.node,stroke:"none",fill:"currentColor",style:"--v17-trace-delay:"+(-i*.35)+"s"},icon));
+  }
   const lightButtons=unified&&modeDock?[...modeDock.querySelectorAll("[data-drive-mode]")]:[];
   for(const button of lightButtons){
     for(const cls of ["v17-mode-light-face","v17-mode-light-bloom","v17-mode-particle v17-mode-particle-teal","v17-mode-particle v17-mode-particle-amber"]){

@@ -57,8 +57,14 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
                 expect(page.locator(record)).to_have_attribute('data-v17-capture-confirmed','active')
                 assert page.locator(record).evaluate("""el=>getComputedStyle(el,'::after').animationName==='v17-active-secondary-core' &&
                     getComputedStyle(el,'::after').animationDuration==='2.5s' && el.querySelectorAll('.v17-mode-particle').length===0""")
-                assert command.evaluate("""el=>getComputedStyle(el,'::before').animationName===
-                    (el.getAttribute('aria-pressed')==='true'?'v17-active-guide-trace':'none')""")
+                assert command.evaluate("""el=>{
+                    const icon=el.querySelector('.v17-guide-active-trace'),on=el.getAttribute('aria-pressed')==='true';
+                    const paths=[...icon.querySelectorAll('path')],nodes=[...icon.querySelectorAll('circle')];
+                    return paths.length===3&&nodes.length===3&&getComputedStyle(el,'::before').animationName==='none'&&
+                        (getComputedStyle(icon).display!=='none')===on&&
+                        (!on||paths.every(p=>getComputedStyle(p).animationName==='v17-active-guide-trace'&&getComputedStyle(p).animationDuration==='2.5s')&&
+                            nodes.every(n=>getComputedStyle(n).animationName==='v17-active-guide-endpoint'));
+                }""")
                 for mode_button in page.locator('#v17DrivingModeDock [data-drive-mode]').all():
                     expect(mode_button).to_have_attribute('data-v17-light-path-ready','true')
                     assert mode_button.evaluate("""el=>{
@@ -79,8 +85,14 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
             command.click()
             expect(command).to_have_attribute('aria-pressed','false' if initial=='true' else 'true')
             if normal_motion:
-                assert command.evaluate("""el=>getComputedStyle(el,'::before').animationName===
-                    (el.getAttribute('aria-pressed')==='true'?'v17-active-guide-trace':'none')""")
+                assert command.evaluate("""el=>{
+                    const icon=el.querySelector('.v17-guide-active-trace'),on=el.getAttribute('aria-pressed')==='true';
+                    const paths=[...icon.querySelectorAll('path')],nodes=[...icon.querySelectorAll('circle')];
+                    return paths.length===3&&nodes.length===3&&getComputedStyle(el,'::before').animationName==='none'&&
+                        (getComputedStyle(icon).display!=='none')===on&&
+                        (!on||paths.every(p=>getComputedStyle(p).animationName==='v17-active-guide-trace'&&getComputedStyle(p).animationDuration==='2.5s')&&
+                            nodes.every(n=>getComputedStyle(n).animationName==='v17-active-guide-endpoint'));
+                }""")
             command.click()
             expect(command).to_have_attribute('aria-pressed',initial)
             prediction=page.get_by_role('button',name='AI prediction only — no motor control')
