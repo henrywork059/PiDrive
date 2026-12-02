@@ -84,6 +84,15 @@ class RecordingStorageTests(unittest.TestCase):
         self.assertEqual(saved['collections']['snapshots'][0]['frame_count'],1)
         self.assertEqual(saved['last_saved_collection'],{'kind':'snapshot','id':saved['collections']['snapshots'][0]['id']})
         self.assertIn('free_bytes',saved['storage'])
+        restarted=RecordingService(self.root)
+        after_restart=restarted.list_collections()
+        self.assertIsNone(after_restart['last_saved_collection'])
+        self.assertEqual(after_restart['collections']['snapshots'],saved['collections']['snapshots'])
+        folder=saved['last_saved_collection']
+        self.assertTrue(self.svc.delete_collection(folder['kind'],folder['id'])['ok'])
+        after_delete=self.svc.list_collections()
+        self.assertIsNone(after_delete['last_saved_collection'])
+        self.assertEqual(after_delete['collections']['snapshots'],[])
 
     def test_unreadable_root_is_not_reported_as_empty_success(self):
         with patch.object(Path,'iterdir',side_effect=PermissionError(errno.EACCES,'Recording root unreadable')):

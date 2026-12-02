@@ -201,7 +201,9 @@
   sidebar.addEventListener("keydown",e=>{if(e.key==="Escape"){pinned=false;suppressHover=true;showSidebar();sidebarToggle.focus();}});
   document.addEventListener("pointerdown",e=>{if(!sidebar.contains(e.target)){pinned=false;hovered=false;showSidebar();}});
   document.querySelectorAll("[data-category]").forEach(e=>e.addEventListener("click",()=>{
+    const enteringSaved=e.dataset.category==="Saved Data"&&category!=="Saved Data";
     selectCategory(e.dataset.category);
+    if(enteringSaved)void window.PiSDRecordingDownloadPanels?.v17?.refresh?.();
     window.scrollTo({top:0,behavior:"instant"});
     if(!hovered){pinned=false;showSidebar();}
   }));
