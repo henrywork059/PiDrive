@@ -128,6 +128,19 @@
   }
   async function showPanel(){
     if(opening||busy||!panel.hidden)return;
+    if(document.body.dataset.v17Unified==="true"){
+      if(window.PiSDV17DrivingModes?.isActive()){
+        window.PiSDV17DrivingModes.settingsRefused();return;
+      }
+      opening=true;render();
+      try{
+        const current=await api("/api/ai/status");
+        if(current.ai?.drive_output_enabled!==false||window.PiSDV17DrivingModes?.isActive()){
+          window.PiSDV17DrivingModes?.settingsRefused();return;
+        }
+      }catch(_){window.PiSDV17DrivingModes?.settingsRefused();return;}
+      finally{opening=false;render();}
+    }
     document.body.dataset.v17AIOutputOpen="true";
     stage.inert=true;
     panel.hidden=false;backdrop.hidden=false;open.setAttribute("aria-expanded","true");
@@ -191,7 +204,7 @@
   const knob=document.getElementById("v17ManualThrottleKnob"),out=document.getElementById("v17ManualThrottleValue");
   const old=document.getElementById("aiManualDrivePad");
   let eligible=false,selected=false,pointer=null,key=null,desired=0,sent=0,timer=null,inFlight=false,releasePending=false,epoch=0;
-  function paint(v){knob.style.top=(50-v*46)+"%";out.textContent=Math.round(v*100)+"%";}
+  function paint(v){knob.style.top=(96-v*92)+"%";out.textContent=Math.round(v*100)+"%";}
   function reset(){epoch++;clearTimeout(timer);timer=null;pointer=key=null;desired=sent=0;releasePending=false;paint(0);}
   function emergency(){reset();eligible=false;pad.setAttribute("aria-disabled","true");void window.PiSDV17Transition?.spaceStop();}
   async function send(){
@@ -217,13 +230,13 @@
       }
     }
   }
-  function update(v){desired=Math.max(-1,Math.min(1,v));paint(desired);void send();}
+  function update(v){desired=Math.max(0,Math.min(1,v));paint(desired);void send();}
   function release(){
     pointer=key=null;desired=0;paint(0);clearTimeout(timer);timer=null;
     // Always queue a zero behind any in-flight nonzero request.
     if(eligible&&(inFlight||sent!==0)){releasePending=true;void send();}
   }
-  function value(e){const rect=pad.getBoundingClientRect();return 1-2*(e.clientY-rect.top)/Math.max(1,rect.height);}
+  function value(e){const rect=pad.getBoundingClientRect();return 1-(e.clientY-rect.top)/Math.max(1,rect.height);}
   pad.addEventListener("pointerdown",e=>{
     if(!e.isTrusted||!eligible||releasePending||inFlight||pointer!==null||key!==null||e.button!==0)return;
     e.preventDefault();pointer=e.pointerId;pad.setPointerCapture(pointer);update(value(e));
@@ -231,9 +244,9 @@
   pad.addEventListener("pointermove",e=>{if(e.pointerId===pointer)update(value(e));});
   for(const event of ["pointerup","pointercancel","lostpointercapture"])pad.addEventListener(event,e=>{if(e.pointerId===pointer)release();});
   document.addEventListener("keydown",e=>{
-    if(!eligible||releasePending||inFlight||!e.isTrusted||!["ArrowUp","ArrowDown"].includes(e.key)||e.repeat||pointer!==null||key!==null)return;
+    if(!eligible||releasePending||inFlight||!e.isTrusted||e.key!=="ArrowUp"||e.repeat||pointer!==null||key!==null)return;
     if(document.activeElement!==pad&&document.activeElement!==document.body)return;
-    e.preventDefault();key=e.key;update(e.key==="ArrowUp"?1:-1);
+    e.preventDefault();key=e.key;update(1);
   },true);
   document.addEventListener("keyup",e=>{if(e.key===key){e.preventDefault();release();}},true);
   for(const event of ["pisd:v17-reset-input","pisd:space-stop","pagehide","blur"])window.addEventListener(event,()=>{eligible=false;reset();pad.setAttribute("aria-disabled","true");});
@@ -293,24 +306,31 @@
     const active=known&&ai.running===true&&ai.drive_output_enabled===true&&Boolean(names[mode]);
     const locked=busy||document.body.dataset.v17AIOutputOpen==="true"||document.body.dataset.v17AIActivationPending==="true"||
       ["locked","pending","failed"].includes(document.body.dataset.pisdV17Transition);
-    const emulator=observed?.runtime_mode==="emulator"&&observed.hardware_requested===false&&observed.motor?.adapter==="emulator"&&observed.motor.hardware_enabled===false&&observed.motor.hardware_requested===false;
+    const emulator=observed?.manual_throttle_admission?.allowed!==false&&observed?.runtime_mode==="emulator"&&observed.hardware_requested===false&&observed.motor?.adapter==="emulator"&&observed.motor.hardware_enabled===false&&observed.motor.hardware_requested===false;
     for(const button of buttons){
       const selected=active&&button.dataset.driveMode===mode;
       button.setAttribute("aria-pressed",String(selected));
       if(!selected)button.classList.remove("v17-confirmed-glow");
-      button.disabled=locked||!known||(!selected&&button.dataset.driveMode==="steering_manual_throttle"&&!emulator);
+      button.disabled=locked||!known||(!selected&&observed?.isolated_actuator_recovery?.journal_blocked===true)||(!selected&&button.dataset.driveMode==="steering_manual_throttle"&&!emulator);
+      if(button.dataset.driveMode==="steering_manual_throttle")button.title=emulator?button.getAttribute("aria-label"):(observed?.manual_throttle_admission?.reason||"Manual throttle is emulator-only until qualified.");
     }
     dock.setAttribute("aria-busy",String(busy));
     if(busy)return;
     if(!hasObservation)message("Checking driving mode…");
     else if(!known)message("AI state unverified · STOP available","warning");
+    else if(observed?.isolated_actuator_recovery?.journal_blocked===true)message(observed.isolated_actuator_recovery.journal_reason||"Explicit neutral recovery required.","error");
+    else if(observed?.ai_recording_transition?.state==="failed")message(observed.ai_recording_transition.message||"Recording finalisation failed; retry STOP.","error");
     else if(errorText)message(errorText,"error");
+    else if(observed?.unified_ai_fault)message(observed.unified_ai_fault+(ai.last_error?" "+ai.last_error:""),"error");
     else if(active)message(names[mode]+" active","good");
+    else if(ai.running&&ai.mode==="preview"&&ai.drive_output_enabled===false)message("AI preview only");
     else if(ai.running||ai.drive_output_enabled)message("AI state inconsistent · STOP available","warning");
     else message("AI inactive");
   }
   window.PiSDV17DrivingModes={
     isConfirmed:()=>!offline&&Boolean(names[(observed?.ai_mode||observed?.ai)?.settings?.output_mode]),
+    isActive:()=>!offline&&(observed?.ai_mode||observed?.ai)?.drive_output_enabled===true,
+    settingsRefused:()=>{errorText="Deactivate AI driving or press STOP before editing AI settings.";render();},
     observe(status,lost){hasObservation=true;observed=status;offline=lost;if(lost||status?.safety?.latched===true||(status?.ai_mode||status?.ai)?.camera_frame_fault_latched===true)cancelFeedback();render();}
   };
   for(const button of buttons)button.addEventListener("animationend",event=>{

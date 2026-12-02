@@ -23,6 +23,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--pisd-port", type=int, default=5050, help="Local PiSD server port (default: 5050).")
     parser.add_argument("--workspace", type=Path, default=None, help="Isolated emulator config, model, and recording directory.")
     parser.add_argument("--open-browser", action="store_true", help="Open the emulator control workspace in the default browser.")
+    parser.add_argument("--qualify-unified-ai-watchdog", action="store_true",
+                        help="UNQUALIFIED isolated virtual D01/D02 profile with persistent recovery; use a new empty or existing dedicated qualification --workspace.")
     return parser.parse_args(argv)
 
 
@@ -31,7 +33,12 @@ def main(argv: list[str] | None = None) -> int:
     if not 1024 <= args.control_port <= 65535:
         print("Control port must be between 1024 and 65535.", file=sys.stderr)
         return 2
-    runtime = PiSDRuntime(PROJECT_ROOT, workspace=args.workspace, port=args.pisd_port, control_port=args.control_port)
+    try:
+        runtime = PiSDRuntime(PROJECT_ROOT, workspace=args.workspace, port=args.pisd_port, control_port=args.control_port,
+                              qualify_unified_ai_watchdog=args.qualify_unified_ai_watchdog)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
     app = create_control_app(runtime)
     try:
         from werkzeug.serving import make_server

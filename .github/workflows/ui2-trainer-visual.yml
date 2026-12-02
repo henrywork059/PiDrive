@@ -41,6 +41,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+          cache: 'pip'
+          cache-dependency-path: |
+            .github/workflows/ui2-trainer-visual.yml
+            piTrainer/requirements*.txt
       - name: Install Qt platform dependencies on Linux
         if: runner.os == 'Linux'
         run: |

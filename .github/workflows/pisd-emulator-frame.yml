@@ -21,13 +21,17 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+          cache: 'pip'
+          cache-dependency-path: |
+            .github/workflows/pisd-emulator-frame.yml
+            PiSD/requirements*.txt
       - run: python -m pip install -r PiSD/requirements.txt "playwright>=1.50,<2"
       - run: python -m playwright install --with-deps chromium
       - run: python -m compileall -q PiSD/pisd PiSD_Emulator
       - run: node --check PiSD_Emulator/web/assets/app.js
       - run: python PiSD_Emulator/scripts/test_emulator.py
       - name: Verify isolated emulator source-package launcher and served assets
-        if: ${{ github.event_name == 'pull_request' && (github.head_ref == 'update/visual-design-1b-controls' || github.head_ref == 'update/pisd-responsive-cockpit-sizing') }}
+        if: ${{ github.event_name == 'pull_request' && (github.head_ref == 'update/visual-design-1b-controls' || ((github.head_ref == 'update/pisd-responsive-cockpit-sizing' || github.head_ref == 'integration/ai03-responsive-cockpit') || github.head_ref == 'feature/unified-ai-driving-modes')) }}
         env:
           CANDIDATE_SHA: ${{ github.event.pull_request.head.sha }}
         run: |

@@ -188,7 +188,7 @@
       }
       predict.dataset.v17ManualPrediction="shown";
     }
-    window.PiSDV17ManualPrediction={stop:()=>clear(),isActive:()=>active,hasPending:()=>Boolean(controller),setVisible(value){
+    window.PiSDV17ManualPrediction={stop:()=>clear(),resumeAfterStop:()=>{if(unified&&!active)startVisual();},isActive:()=>active,hasPending:()=>Boolean(controller),setVisible(value){
       guideVisible=Boolean(value);
       const hasPath=[...svg.querySelectorAll("path")].some(p=>Boolean(p.getAttribute("d")));
       svg.toggleAttribute("hidden",!active||!guideVisible||!hasPath||movingReverse);
@@ -256,14 +256,17 @@
         nextTimer=setTimeout(()=>sample(stamp),interval);
       }catch(_){if(stamp===generation)rejectPrediction("Prediction unavailable; enable again explicitly.");}
     }
-    predict.addEventListener("click",event=>{
-      if(event.isTrusted!==true)return;
-      if(active){clear("",true);return;}
+    function startVisual(){
       if(!ready||!online||frame.dataset.previewMode!=="live"||cameraNotice.dataset.state==="error"||document.hidden||document.body.dataset.v17AIOutputOpen==="true"||document.body.dataset.v17AIActivationPending==="true"){rejectPrediction(refusalReason());return;}
       cancelRefusal();active=true;const stamp=++generation;lastSeq=0;
       predict.dataset.v17ManualPrediction="pending";predict.setAttribute("aria-pressed","true");
       if(unified){predict.dataset.v17PredictionMotion="pending";predict.setAttribute("aria-busy","true");}
       message("Starting visual prediction…");void sample(stamp);
+    }
+    predict.addEventListener("click",event=>{
+      if(event.isTrusted!==true)return;
+      if(active){clear("",true);return;}
+      startVisual();
     });
     for(const event of ["pagehide","blur","pisd:space-stop","pisd:v17-reset-input"])window.addEventListener(event,()=>clear());
     document.addEventListener("visibilitychange",()=>{if(document.hidden)clear();});
@@ -647,6 +650,7 @@
       document.body.dataset.v17AIOutputOpen !== "true" &&
       !["locked","pending","failed"].includes(state) &&
       status?.safety?.latched === false && ai.camera_frame_fault_latched !== true &&
+      status?.isolated_actuator_recovery?.journal_blocked !== true &&
       ai.drive_output_enabled !== true &&
       typeof motor?.hardware_enabled === "boolean" &&
       (status?.hardware_requested!==true || (status.runtime_mode==="hardware" &&
@@ -702,6 +706,9 @@
           button.setAttribute("aria-label",button.getAttribute("aria-pressed")==="true"?"Deactivate "+label:"Enable motors and activate "+label);
         }
       }
+      // Restart-capable qualification requires a fresh deliberate action,
+      // even on clean startup or immediately after explicit recovery.
+      if (status?.isolated_actuator_recovery) startupAvailable = false;
       if (!startupAvailable) return;
       const ai = status?.ai_mode || status?.ai || {};
       if (offline || status?.safety?.latched === true || ai.camera_frame_fault_latched === true) {
@@ -716,7 +723,7 @@
     async request(event, status, offline = false) {
       if (event?.isTrusted !== true || event.repeat || !canRequest(status, offline)) return false;
       startupAvailable = false;
-      return requestClaim(status, isEmulator(status));
+      return requestClaim(status, isEmulator(status) && !status?.isolated_actuator_recovery);
     }
   };
   window.addEventListener("pisd:space-stop", () => {

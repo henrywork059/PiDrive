@@ -26,7 +26,8 @@
       <button id="mdrvStopTop" class="mdrv-button mdrv-danger" type="button" title="Stop motor output. Camera and recording remain available.">STOP</button>
       {% else %}
       <button id="v17AIOutputOpen" class="mdrv-button v17-ai-output-open" type="button" aria-controls="v17AIOutputPanel" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="10" cy="18" r="2"/></svg><span>AI settings</span></button>
-      <button id="aiStopAll" class="mdrv-button mdrv-danger" type="button" title="Stop AI and motor output.">STOP</button>
+      {% if v17_isolated_unified_watchdog %}<button id="v17RecoverActuator" class="mdrv-button" type="button" title="Isolated actuator recovery at confirmed neutral; does not start driving." hidden disabled>Recover actuator</button>{% endif %}
+      <button id="aiStopAll" class="mdrv-button mdrv-danger" type="button" title="Stop AI driving and motor output; retain safe visual prediction.">STOP</button>
       {% endif %}
     </nav>
   </header>
@@ -56,8 +57,8 @@
     </div>
     <div id="v17JoystickDock" class="v17-joystick-dock">
       {% if v17_mode == 'ai' %}
-      <div id="v17ManualThrottlePad" class="v17-manual-throttle-pad" role="application" aria-label="Manual throttle. Drag up or down; release for neutral. AI controls steering." tabindex="0" hidden aria-disabled="true">
-        <span aria-hidden="true">↑</span><div class="v17-throttle-track"><div id="v17ManualThrottleKnob"></div></div><span aria-hidden="true">↓</span>
+      <div id="v17ManualThrottlePad" class="v17-manual-throttle-pad" role="application" aria-label="Manual throttle. Forward only; drag upward or hold Up arrow; release for neutral. AI controls steering." tabindex="0" hidden aria-disabled="true">
+        <span aria-hidden="true">↑</span><div class="v17-throttle-track"><div id="v17ManualThrottleKnob"></div></div><span aria-hidden="true">0</span>
         <output id="v17ManualThrottleValue" aria-label="Requested throttle fraction of configured limit">0%</output>
       </div>
       {% endif %}

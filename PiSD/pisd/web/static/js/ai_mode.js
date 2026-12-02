@@ -130,6 +130,13 @@
       if (element && element.textContent !== text) element.textContent = text;
     }
     updateV17AIControls(offline ? lastAIStatus : ai);
+    const recoveryButton=document.getElementById("v17RecoverActuator");
+    if(recoveryButton){
+      const recovery=status?.isolated_actuator_recovery;
+      recoveryButton.hidden=recovery?.fault_latched!==true;
+      recoveryButton.disabled=offline||recovery?.available!==true||unifiedModeBusy||recoveryButton.getAttribute("aria-busy")==="true";
+      recoveryButton.title=recovery?.reason||"Recover at confirmed neutral; fresh driving selection required.";
+    }
     window.PiSDV17DriveAuthority?.observe(status, offline);
   }
   async function pollOperatingReadiness() {
@@ -308,7 +315,8 @@
   async function api(path, options = {}) {
     const fetchOptions = {
       method: options.method || 'GET',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json',
+        ...(unified && path === '/api/ai/start' && options.body?.mode === 'drive' ? {'X-PiSD-Unified-AI':'1'} : {}) },
       body: options.body ? JSON.stringify(options.body) : undefined,
       cache: 'no-store',
       keepalive: Boolean(options.keepalive),
@@ -2104,8 +2112,49 @@
       }
     });
     els.aiSafetyRearm?.addEventListener('click', rearmCameraFault);
+    document.getElementById("v17RecoverActuator")?.addEventListener("click",async event=>{
+      const button=event.currentTarget;
+      if(!event.isTrusted||button.disabled||unifiedModeBusy||document.hidden)return;
+      if(!window.confirm("Recover the isolated safety latch at confirmed neutral? This will not start driving."))return;
+      const stamp=unifiedModeEpoch;
+      button.setAttribute("aria-busy","true");button.disabled=true;
+      const notice=document.getElementById("v17DrivingModeStatus");
+      const feedback=(message,tone)=>{
+        if(notice){notice.textContent=message;notice.dataset.tone=tone;notice.classList.remove("v17-visually-hidden");}
+      };
+      let message="",tone="error";
+      try{
+        const current=await refreshStatus();
+        const recovery=current?.isolated_actuator_recovery;
+        if(stamp!==unifiedModeEpoch||document.hidden||recovery?.available!==true)throw Error(recovery?.reason||"Recovery not confirmed; inspect STOP state.");
+        // This endpoint must be unclaimed; no token, sequence or implicit STOP.
+        const result=await api("/api/safety/actuator-recover",{method:"POST",body:{
+          confirm:true,fault_generation:recovery.fault_generation,output_generation:recovery.output_generation,recovery_session:recovery.recovery_session,journal_session:recovery.journal_session
+        }});
+        if(result.motor?.actuator_fault_latched!==false||result.motor?.adapter_output_confirmed!==true||
+           result.journal_blocked===true||result.fresh_authority_required!==true)throw Error("Recovery outcome unconfirmed; inspect STOP state.");
+        message="Actuator recovered at neutral. Select a mode again to drive.";tone="good";
+      }catch(error){message=error.message||"Actuator recovery failed.";}
+      finally{
+        button.setAttribute("aria-busy","false");
+        await refreshStatus();
+        feedback(message,tone);
+      }
+    });
     els.aiStopAll?.addEventListener('click', async () => {
-      if(unified){++unifiedModeEpoch;++unifiedStopEpoch;await window.PiSDV17Transition.spaceStop();await refreshStatus();return;}
+      if(unified){
+        const wasDriving=!readinessOffline&&lastReadinessStatus?.ai_mode?.drive_output_enabled===true;
+        const stamp=++unifiedModeEpoch;++unifiedStopEpoch;
+        const confirmed=await window.PiSDV17Transition.spaceStop();
+        const fresh=await refreshStatus();
+        // STOP retains only the existing visual-only prediction, never a
+        // drive worker or lease. No delayed resume after a newer selection.
+        if(wasDriving&&confirmed&&stamp===unifiedModeEpoch&&!document.hidden&&
+           window.PiSDV17TransitionFactory.neutralAck(fresh)&&fresh.safety?.latched===false&&
+           !fresh.unified_ai_fault&&fresh.motor?.actuator_fault_latched!==true&&fresh.motor?.neutral_unconfirmed!==true)
+          window.PiSDV17ManualPrediction?.resumeAfterStop();
+        return;
+      }
       await stopAI();await api('/api/control/stop', { method: 'POST', body: {} }).catch(() => null);
     });
     els.aiRefreshStatus?.addEventListener('click', refreshStatus);
@@ -2250,7 +2299,7 @@
           if(!current||typeof current.ai?.running!=="boolean"||typeof current.ai?.drive_output_enabled!=="boolean")throw Error("AI state unverified; use STOP");
           const turnOff=current.ai.drive_output_enabled===true&&current.ai.settings?.output_mode===requested;
           if(!turnOff&&requested==="steering_manual_throttle"&&
-             (current.runtime_mode!=="emulator"||current.hardware_requested!==false||current.motor?.adapter!=="emulator"||current.motor?.hardware_enabled!==false||current.motor?.hardware_requested!==false))throw Error("Manual throttle is emulator-only");
+             (current.manual_throttle_admission?.allowed===false||current.runtime_mode!=="emulator"||current.hardware_requested!==false||current.motor?.adapter!=="emulator"||current.motor?.hardware_enabled!==false||current.motor?.hardware_requested!==false))throw Error(current.manual_throttle_admission?.reason||"Manual throttle is emulator-only");
           notify("Confirming STOP…");
           if(!await transition.pause())throw Error("STOP not confirmed");
           check();stopped=true;
@@ -2258,7 +2307,18 @@
           const stillNeutral=()=>{check();if(transition.generation()!==generation)throw Error("Authority changed; fresh selection required");};
           let fresh=await refreshStatus(true);stillNeutral();
           if(!neutral(fresh))throw Error("Neutral readback unavailable");
+          // A deactivation enqueues finalisation only after STOP. Observe the
+          // same server result once; never wait for storage on the STOP path.
+          let finalisation=fresh.ai_recording_transition;
+          if(finalisation?.state==="pending"){
+            notify("Finalising recording…");
+            const result=await configRequest("/api/recording/status?await_ai_finalization=1");stillNeutral();
+            finalisation=result.ai_recording_transition;
+          }
+          if(finalisation?.state!=="idle")
+            throw Error(finalisation?.message||"Recording finalisation not confirmed; retry recording STOP before driving.");
           if(turnOff){notify("AI inactive","good");return;}
+          if(fresh.ai?.model_ready!==true)throw Error("Load a ready AI model in AI settings before selecting a driving mode.");
           if(fresh.settings?.ai_mode?.output_mode!==requested||fresh.ai?.settings?.output_mode!==requested){
             const before=await configRequest("/api/settings?layout=v17");stillNeutral();
             if(!before.settings?.ai_mode)throw Error("Settings readback missing");
@@ -2268,6 +2328,13 @@
             if(JSON.stringify(result.settings)!==JSON.stringify(verified.settings)||verified.settings.ai_mode?.output_mode!==requested)throw Error("Mode save not confirmed");
           }
           fresh=await refreshStatus(true);stillNeutral();
+          // A cancelled visual-only request can still be computing on the Pi.
+          // Bounded UI drain, not a production safety deadline or motor retry.
+          for(let attempt=0;fresh?.ai?.visual_prediction_active===true&&attempt<10;attempt++){
+            await new Promise(resolve=>setTimeout(resolve,100));stillNeutral();
+            fresh=await configRequest("/api/ai/status");stillNeutral();
+          }
+          if(fresh?.ai?.visual_prediction_active===true)throw Error("Visual prediction is still completing; select the mode again when ready.");
           if(!neutral(fresh)||fresh.ai?.settings?.output_mode!==requested||fresh.settings?.ai_mode?.output_mode!==requested||
              fresh.ai.model_ready!==true||fresh.camera?.running!==true||!(Number(fresh.camera.frame_seq)>0)||
              fresh.safety?.latched!==false||fresh.ai.camera_frame_fault_latched===true||

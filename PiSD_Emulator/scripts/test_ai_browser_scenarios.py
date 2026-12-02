@@ -25,6 +25,215 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 class AIBrowserScenario(unittest.TestCase):
+    def test_isolated_persistent_recovery_and_three_modes(self):
+        """Actual shared PiSD, real browser, virtual output only.
+
+        The fixed D02 profile must meet its existing deadline; do not widen
+        the budget or convert a failed timing case to a skip.
+        """
+        import tensorflow as tf
+        evidence = Path(os.environ.get("PISD_EMULATOR_EVIDENCE", "emulator-scenario-evidence")).resolve()
+        evidence.mkdir(parents=True, exist_ok=True)
+        report = {"revision": os.environ.get("GITHUB_SHA"), "hardware_enabled": False,
+                  "cases": [], "screenshots": {}}
+        target = evidence/"ai03-persistent-recovery.json"
+        def record(name, **fields):
+            report["cases"].append({"case": name, **fields})
+            target.write_text(json.dumps(report, indent=2), encoding="utf-8")
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {"PISD_ACCESS_TOKEN": ""}):
+            workspace = Path(temp)/"workspace"
+            port, control_port = free_port(), free_port()
+            while port == control_port:
+                control_port = free_port()
+            runtime = PiSDRuntime(ROOT, workspace=workspace, port=port, control_port=control_port,
+                                   qualify_unified_ai_watchdog=True)
+            url = f"http://127.0.0.1:{port}"
+            ack = {"safety_ack": True, "enable_motor_output": True}
+            try:
+                runtime.start()
+                # Real supported steering model, not fabricated inference or
+                # synthetic bytes. Constant bias is safe only in this virtual fixture.
+                class SteeringFixture(tf.Module):
+                    @tf.function(input_signature=[tf.TensorSpec([1,32,32,3], tf.float32)])
+                    def infer(self, image):
+                        mean = tf.reduce_mean(image, axis=[1,2,3])*0.0
+                        return tf.stack([mean+.05, mean+.3], axis=1)
+                fixture = SteeringFixture()
+                converter = tf.lite.TFLiteConverter.from_concrete_functions([fixture.infer.get_concrete_function()], fixture)
+                (workspace/"models"/"ai03_fixture.tflite").write_bytes(converter.convert())
+                with sync_playwright() as playwright:
+                    browser = playwright.chromium.launch()
+                    page = browser.new_page(viewport={"width": 1280, "height": 800})
+                    errors = []
+                    page.on("pageerror", lambda exc: errors.append(str(exc)))
+                    def status():
+                        response = page.request.get(url+"/api/ai/status")
+                        self.assertTrue(response.ok)
+                        return response.json()
+                    def recovery():
+                        return status()["isolated_actuator_recovery"]
+                    def payload(state):
+                        return {**{key:state[key] for key in ("fault_generation","output_generation","recovery_session","journal_session")}, "confirm":True}
+                    def shot(name):
+                        p = evidence/("ai03-"+name+".png")
+                        page.screenshot(path=str(p), full_page=True)
+                        report["screenshots"][p.name] = digest(p)
+                        target.write_text(json.dumps(report,indent=2),encoding="utf-8")
+                    def recover_browser():
+                        button = page.locator("#v17RecoverActuator")
+                        expect(button).to_be_visible(timeout=15000)
+                        expect(button).to_be_enabled(timeout=15000)
+                        page.once("dialog", lambda dialog: dialog.accept())
+                        with page.expect_response(lambda r:r.url.endswith("/api/safety/actuator-recover") and r.request.method=="POST") as result:
+                            button.click()
+                        self.assertTrue(result.value.ok, result.value.json())
+                        self.assertFalse(result.value.json()["journal_blocked"])
+                        expect(button).to_be_hidden(timeout=15000)
+                        self.assertFalse(status()["ai"]["drive_output_enabled"])
+                        self.assertTrue(zero(runtime))
+                        self.assertIsNone(runtime._app.config["pisd_authority_fence"].token)
+                    try:
+                        page.goto(url+"/drive")
+                        expect(page.locator("#aiPreviewFrame")).to_have_attribute("data-preview-mode","live",timeout=15000)
+                        self.assertTrue(recovery()["journal_blocked"])
+                        self.assertEqual(page.request.post(url+"/api/v17/authority/claim",data=ack).status,423)
+                        self.assertTrue(page.request.post(url+"/api/control/stop",data={}).ok)
+                        self.assertTrue(recovery()["journal_blocked"])
+                        shot("initial-recovery")
+                        recover_browser()
+                        record("missing_state_refused_and_explicit_recovery")
+                        self.assertEqual(page.request.post(url+"/api/v17/authority/claim",data={"virtual_ready":True}).status,403)
+                        loaded = page.request.post(url+"/api/ai/load-model",data={"model_id":"ai03_fixture.tflite"})
+                        self.assertTrue(loaded.ok,loaded.json())
+                        self.assertTrue(loaded.json()["ai"]["model_ready"])
+                        # Existing fixed test profile. No production deadline or
+                        # altered existing timing thresholds.
+                        configured = page.request.post(url+"/api/ai/config",data={"update_hz":20.0})
+                        self.assertTrue(configured.ok,configured.json())
+                        for mode in ("steering_and_throttle","steering_only","steering_manual_throttle"):
+                            selected = page.locator('[data-drive-mode="'+mode+'"]')
+                            expect(selected).to_be_enabled(timeout=15000)
+                            selected.click()
+                            expect(selected).to_have_attribute("aria-pressed","true",timeout=15000)
+                            current = status()["ai"]
+                            self.assertEqual(current["qualification_watchdog"]["budget_ns"],200_000_000)
+                            self.assertEqual(current["qualification_watchdog"]["state"],"armed")
+                            if mode=="steering_manual_throttle":
+                                self.assertTrue(zero(runtime))
+                                throttle=page.locator("#v17ManualThrottlePad")
+                                expect(throttle).to_be_visible()
+                                throttle.focus()
+                                page.keyboard.down("ArrowUp")
+                                try:
+                                    wait(lambda:not zero(runtime))
+                                finally:
+                                    page.keyboard.up("ArrowUp")
+                                wait(lambda:zero(runtime))
+                                self.assertTrue(status()["ai"]["drive_output_enabled"])
+                            else:
+                                wait(lambda:not zero(runtime))
+                            record("isolated_mode",mode=mode)
+                        shot("manual-release")
+                        page.locator("#aiStopAll").click()
+                        expect(page.locator("#v17DrivingModeDock [aria-pressed='true']")).to_have_count(0,timeout=15000)
+                        wait(lambda:zero(runtime) and not status()["ai"]["drive_output_enabled"])
+                        self.assertFalse(recovery()["journal_blocked"])
+                        # Stop retained visual sampling explicitly before claiming
+                        # a separate manual session; no implicit driving restart.
+                        prediction=page.get_by_role("button",name="AI prediction only — no motor control")
+                        if prediction.get_attribute("aria-pressed")=="true":
+                            prediction.click()
+                        wait(lambda:status()["ai"]["visual_prediction_active"] is False)
+                        token_response=page.request.post(url+"/api/v17/authority/claim",data=ack)
+                        self.assertTrue(token_response.ok,token_response.json())
+                        token=token_response.json()["authority_token"]
+                        headers={"X-PiSD-V17":"1","X-PiSD-Authority":token,"X-PiSD-Sequence":"1"}
+                        moved=page.request.post(url+"/api/control/manual",data={**ack,"steering":0,"throttle":.2},headers=headers)
+                        self.assertTrue(moved.ok,moved.json())
+                        self.assertFalse(zero(runtime))
+                        # No renewals: independent authority expiry must stop
+                        # the virtual sink and persist the unresolved latch.
+                        wait(lambda:recovery()["journal_blocked"] and zero(runtime))
+                        old=payload(recovery())
+                        # Wait for the actual cockpit readback, not merely the
+                        # server-side latch; preserve the original neutral check.
+                        expect(page.locator("#v17RecoverActuator")).to_be_visible(timeout=15000)
+                        notice=page.locator("#v17DrivingModeStatus:not(.v17-visually-hidden)")
+                        expect(notice).to_be_visible()
+                        expect(notice).to_contain_text(recovery()["journal_reason"])
+                        for mode_button in page.locator("#v17DrivingModeDock [data-drive-mode]").all():
+                            expect(mode_button).to_be_disabled()
+                        self.assertTrue(zero(runtime))
+                        shot("fault-latched")
+                        record("expiry_visible_recovery_inhibition", neutral=True, mode_buttons_disabled=True)
+                        # Combined AIM/RS qualification: the new recovery
+                        # control and STOP must remain reachable together at
+                        # the exceptional responsive sizes. Never recover or
+                        # claim merely as a consequence of a resize.
+                        original_viewport=page.viewport_size
+                        inspect_header="""()=>{
+                            const result={viewport:[innerWidth,innerHeight],
+                                scrollWidth:Math.max(document.body.scrollWidth,document.documentElement.scrollWidth),
+                                controls:[]};
+                            for(const selector of ["#v17RecoverActuator","#aiStopAll"]){
+                                const el=document.querySelector(selector);
+                                if(!el)return null;
+                                const r=el.getBoundingClientRect();
+                                const hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+                                result.controls.push({selector,rect:[r.x,r.y,r.width,r.height],
+                                    hit:!!hit&&el.contains(hit),disabled:el.disabled});
+                            }
+                            return result;
+                        }"""
+                        reachable="""data=>data&&data.scrollWidth<=data.viewport[0]+1&&
+                            data.controls.every(({rect:[x,y,w,h],hit,disabled})=>
+                            hit&&!disabled&&w>=44&&h>=44&&x>=-1&&y>=-1&&
+                            x+w<=data.viewport[0]+1&&y+h<=data.viewport[1]+1)"""
+                        try:
+                            for width,height in ((390,844),(844,390),(320,240)):
+                                page.set_viewport_size({"width":width,"height":height})
+                                page.evaluate("window.scrollTo(0,0);document.body.scrollTop=0")
+                                page.wait_for_function(f"()=>({reachable})(({inspect_header})())",timeout=15000)
+                                geometry=page.evaluate(inspect_header)
+                                expect(notice).to_be_visible()
+                                expect(notice).to_contain_text(recovery()["journal_reason"])
+                                for mode_button in page.locator("#v17DrivingModeDock [data-drive-mode]").all():
+                                    expect(mode_button).to_be_disabled()
+                                self.assertTrue(recovery()["journal_blocked"])
+                                self.assertTrue(zero(runtime))
+                                self.assertIsNone(runtime._app.config["pisd_authority_fence"].token)
+                                p=evidence/f"ai03-fault-responsive-{width}x{height}.png"
+                                page.screenshot(path=str(p))
+                                report["screenshots"][p.name]=digest(p)
+                                record("responsive_recovery_inhibition",geometry=geometry,neutral=True)
+                        finally:
+                            page.set_viewport_size(original_viewport)
+                        # Bind stale recovery request to the last actual
+                        # pre-restart state, after any resize-induced STOP.
+                        old=payload(recovery())
+                        runtime.restart()
+                        page.goto(url+"/drive")
+                        expect(page.locator("#aiPreviewFrame")).to_have_attribute("data-preview-mode","live",timeout=15000)
+                        self.assertTrue(recovery()["journal_blocked"])
+                        self.assertTrue(zero(runtime))
+                        self.assertEqual(page.request.post(url+"/api/safety/actuator-recover",data=old).status,409)
+                        self.assertTrue(recovery()["journal_blocked"])
+                        shot("restart-latched")
+                        recover_browser()
+                        record("expiry_restart_stale_recovery_refused")
+                        runtime.restart()
+                        page.goto(url+"/drive")
+                        expect(page.locator("#aiPreviewFrame")).to_have_attribute("data-preview-mode","live",timeout=15000)
+                        self.assertFalse(recovery()["journal_blocked"])
+                        self.assertIsNone(runtime._app.config["pisd_authority_fence"].token)
+                        self.assertTrue(zero(runtime))
+                        record("clean_restart_no_automatic_authority")
+                        self.assertFalse(errors, errors)
+                    finally:
+                        browser.close()
+            finally:
+                runtime.close()
+
     def test_actual_ai_page_and_relocated_trainer_import(self):
         import tensorflow as tf
         import numpy as np

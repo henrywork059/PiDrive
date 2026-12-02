@@ -883,7 +883,7 @@ body.v17-cockpit-page .v17-output-simple {grid-template-columns:minmax(0,1fr) 86
 body.v17-cockpit-page .v17-manual-throttle-pad {position:absolute;inset:0;display:grid;grid-template-rows:26px minmax(0,1fr) 26px 20px;justify-items:center;align-items:center;touch-action:none;user-select:none;border:1px solid var(--v17-shell-teal);border-radius:14px;background:var(--v17-shell-bg);color:var(--v17-shell-text);padding:5px;cursor:ns-resize}
 body.v17-cockpit-page .v17-manual-throttle-pad[aria-disabled="true"] {opacity:.6;cursor:not-allowed}
 body.v17-cockpit-page .v17-throttle-track {position:relative;width:4px;height:100%;background:var(--vd-line,#59626d);border-radius:3px}
-body.v17-cockpit-page #v17ManualThrottleKnob {position:absolute;width:24px;height:24px;left:50%;top:50%;transform:translate(-50%,-50%);border-radius:50%;background:var(--v17-shell-teal)}
+body.v17-cockpit-page #v17ManualThrottleKnob {position:absolute;width:24px;height:24px;left:50%;top:96%;transform:translate(-50%,-50%);border-radius:50%;background:var(--v17-shell-teal)}
 body.v17-cockpit-page #v17ManualThrottleValue {font-size:.75rem;font-variant-numeric:tabular-nums}
 
 /* Persistent AI activation above the existing joystick. State is readback,
@@ -1358,7 +1358,7 @@ body.v17-cockpit-page[data-v17-unified="true"] .v17-topbar .v17-brand {
   min-height:44px;min-width:44px;
   font-size:max(1rem,calc(var(--v17-header-control) * .32));
 }
-body.v17-cockpit-page[data-v17-unified="true"] .v17-topbar .mdrv-actions :is(.v17-settings-link,.v17-saved-files-link,#v17AIOutputOpen,#aiStopAll,#mdrvStopTop) {
+body.v17-cockpit-page[data-v17-unified="true"] .v17-topbar .mdrv-actions :is(.v17-settings-link,.v17-saved-files-link,#v17AIOutputOpen,#v17RecoverActuator,#aiStopAll,#mdrvStopTop) {
   box-sizing:border-box!important;min-width:44px!important;
   height:auto!important;min-height:var(--v17-header-control)!important;
   max-height:none!important;max-width:100%;

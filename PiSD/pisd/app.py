@@ -14,6 +14,8 @@ from pisd.core.errors import ErrorReporter, PiSDErrorCodes, ok_payload, report_p
 from pisd.core.request_trace import install_mutation_trace
 from pisd.core.access_control import configured_access_token, configured_operator_pin, install_access_control
 from pisd.core.v17_authority import install_authority_fence
+from pisd.core.ai_recording_transition import AIRecordingTransition
+from pisd.core.recovery_journal import RecoveryJournal
 from pisd.core.preflight import build_preflight
 from pisd.core.recent_events import RecentEvents, ROUTES
 from pisd.core.panel_contracts import build_panel_testing_manifest, get_panel_contracts
@@ -68,6 +70,7 @@ def create_app(
     emulator_frame_port: int | None = None,
     qualify_actuator_recovery: bool = False,
     qualify_ai_watchdog: bool = False,
+    qualify_unified_ai_watchdog: bool = False,
     experimental_physical_overlay: bool = False,
 ):
     if type(experimental_physical_overlay) is not bool or (experimental_physical_overlay and (hardware_enabled is not True or emulator is not None)):
@@ -76,6 +79,10 @@ def create_app(
         raise ValueError("Actuator recovery qualification requires an explicit isolated hardware-disabled workspace.")
     if type(qualify_ai_watchdog) is not bool or (qualify_ai_watchdog and not qualify_actuator_recovery):
         raise ValueError("D02 qualification requires explicit isolated D01 simulation mode.")
+    if type(qualify_unified_ai_watchdog) is not bool or (qualify_unified_ai_watchdog and (
+            not qualify_ai_watchdog or not qualify_actuator_recovery or hardware_enabled is not False
+            or emulator is None or runtime_root is None)):
+        raise ValueError("Unified AI watchdog candidate requires explicit isolated virtual D01/D02 mode.")
     if emulator is not None and hardware_enabled:
         raise ValueError("PiSD Emulator cannot be started with hardware enabled.")
     if emulator_frame_port is not None and (emulator is None or type(emulator_frame_port) is not int or not 1024 <= emulator_frame_port <= 65535):
@@ -103,7 +110,12 @@ def create_app(
     recovery_marker = data_root / ".ci1b-recovery-session"
     if os.path.lexists(recovery_marker):
         raise RuntimeError("Qualification workspace already used; restart recovery is not qualified.")
-    if qualify_actuator_recovery:
+    journal_path = data_root / RecoveryJournal.DIRECTORY
+    if os.path.lexists(journal_path) and not qualify_unified_ai_watchdog:
+        raise RuntimeError("Persistent qualification workspace requires its isolated unified opt-in.")
+    if qualify_unified_ai_watchdog and data_root == PROJECT_ROOT.resolve():
+        raise ValueError("Qualification cannot use the normal PiSD workspace.")
+    if qualify_actuator_recovery and not qualify_unified_ai_watchdog:
         if data_root == PROJECT_ROOT.resolve():
             raise ValueError("Qualification cannot use the normal PiSD workspace.")
         data_root.mkdir(parents=True, exist_ok=True)
@@ -111,6 +123,7 @@ def create_app(
             marker.write("CI1-B isolated single-use qualification workspace\n")
             marker.flush()
             os.fsync(marker.fileno())
+    journal = RecoveryJournal(data_root) if qualify_unified_ai_watchdog else None
     isolated_defaults = Path(defaults_path) if defaults_path is not None else data_root / "config" / "defaults.json"
     if runtime_root is not None and not isolated_defaults.exists():
         isolated_defaults.parent.mkdir(parents=True, exist_ok=True)
@@ -129,8 +142,10 @@ def create_app(
                                  **({"qualify_ai_watchdog":True} if qualify_ai_watchdog else {}))
     source_metadata = {"kind": "synthetic_simulation", "generated_by": "PiSD_Emulator", "physical_camera": False} if emulator is not None else None
     recording_service = RecordingService(data_root, settings_provider=settings_manager.get, source_metadata=source_metadata)
+    recording_transition = AIRecordingTransition(recording_service)
     ai_drive_service = AIDriveService(data_root, runtime_settings.get("ai_mode") or {},
-                                      **({"qualify_ai_watchdog":True} if qualify_ai_watchdog else {}))
+                                      **({"qualify_ai_watchdog":True} if qualify_ai_watchdog else {}),
+                                      **({"qualify_unified_ai_watchdog":True} if qualify_unified_ai_watchdog else {}))
 
     app = Flask(
         __name__,
@@ -145,8 +160,11 @@ def create_app(
     app.config["pisd_errors"] = APP_ERRORS
     install_mutation_trace(app)
     install_access_control(app, access_token, operator_pin=operator_pin, emulator_frame_port=emulator_frame_port)
+    # Exclusive journal ownership was acquired before settings/services.
     authority_fence = install_authority_fence(app, motor_service, ai_drive_service,
-                                              qualify_actuator_recovery=qualify_actuator_recovery)
+                                              qualify_actuator_recovery=qualify_actuator_recovery,
+                                              recording_transition=recording_transition,
+                                              recovery_journal=journal)
     recent_events = RecentEvents()
 
     @app.after_request
@@ -193,8 +211,36 @@ def create_app(
             "ai_mode": ai_drive_service.errors.history(limit=limit),
         }
 
+    def manual_throttle_admission(state: dict[str, Any]) -> dict[str, Any]:
+        """Runtime capability only; never a driving claim or physical permission.
+
+        AI06 integration boundary: until the physical profile is independently
+        qualified and explicitly authorized, there is no physical admission.
+        Neither request data, persisted preferences nor an opt-in overlay can
+        change this decision.
+        """
+        virtual = (hardware_enabled is False
+                   and app.config.get("pisd_runtime_mode") == "emulator"
+                   and app.config.get("pisd_emulator") is not None
+                   and state.get("adapter") == "emulator"
+                   and state.get("hardware_enabled") is False
+                   and state.get("hardware_requested") is False)
+        return {
+            "allowed": virtual,
+            "physical_authorized": False,
+            "profile": ("isolated_unified_20hz" if qualify_unified_ai_watchdog else "ordinary_emulator") if virtual else "blocked",
+            "reason": "" if virtual else "Manual throttle driving is emulator-only until qualified.",
+        }
+
+    def ai_admission_readback() -> dict[str, Any]:
+        result = {"manual_throttle_admission": manual_throttle_admission(motor_service.status())}
+        if qualify_unified_ai_watchdog:
+            result["isolated_actuator_recovery"] = authority_fence.recovery_status()
+        return result
+
     def build_status() -> dict[str, Any]:
         return {
+            **ai_admission_readback(),
             "app": "PiSD",
             "version": __version__,
             "hardware_requested": bool(hardware_enabled),
@@ -358,6 +404,7 @@ def create_app(
             v17_unified=True,
             v17_physical_candidate=physical_candidate,
             v17_physical_hardware_preview=hardware_preview,
+            v17_isolated_unified_watchdog=qualify_unified_ai_watchdog,
             initial_status=build_status(),
         )
 
@@ -796,7 +843,9 @@ def create_app(
 
     @app.get("/api/recording/status")
     def api_recording_status():
-        return jsonify(ok_payload("Recording status loaded.", recording=recording_service.status()))
+        return jsonify(ok_payload("Recording status loaded.",
+                                  ai_recording_transition=recording_transition.status(wait=request.args.get("await_ai_finalization") == "1"),
+                                  recording=recording_service.status()))
 
     @app.post("/api/recording/capture")
     def api_recording_capture():
@@ -823,7 +872,7 @@ def create_app(
         if json_error is not None:
             return jsonify(report_payload(False, json_error)), 400
         try:
-            result = recording_service.start(
+            result = recording_transition.start(
                 camera_service,
                 motor_service,
                 label=data.get("label", "manual_drive"),
@@ -840,7 +889,7 @@ def create_app(
     @app.post("/api/recording/stop")
     def api_recording_stop():
         try:
-            result = recording_service.stop()
+            result = recording_transition.stop()
             return jsonify(result), 200 if result.get("ok") else 409
         except Exception as exc:
             report = APP_ERRORS.report(PiSDErrorCodes.API_SERVICE_EXCEPTION, f"Recording stop API failed: {exc}", exc=exc)
@@ -900,6 +949,7 @@ def create_app(
     def api_ai_status():
         return jsonify(ok_payload(
             "AI mode status loaded.",
+            **ai_admission_readback(),
             runtime_mode=app.config["pisd_runtime_mode"],
             hardware_requested=bool(hardware_enabled),
             ai=ai_drive_service.status(),
@@ -908,6 +958,8 @@ def create_app(
             camera=camera_service.status(),
             settings=settings_manager.get(),
             recording=recording_service.status(),
+            ai_recording_transition=recording_transition.status(),
+            unified_ai_fault=authority_fence.unified_fault,
             errors=all_errors(limit=8),
             source_of_truth="config/runtime_settings.json",
         ))
@@ -991,14 +1043,12 @@ def create_app(
         data, json_error = get_json_payload()
         if json_error is not None:
             return jsonify(report_payload(False, json_error)), 400
-        state = motor_service.status()
-        if (app.config.get("pisd_runtime_mode") != "emulator" or app.config.get("pisd_emulator") is None
-                or state.get("adapter") != "emulator" or state.get("hardware_enabled") is not False
-                or state.get("hardware_requested") is not False):
-            return jsonify(ok=False, message="Manual throttle driving is emulator-only until qualified."), 403
+        admission = manual_throttle_admission(motor_service.status())
+        if admission["allowed"] is not True:
+            return jsonify(ok=False, message=admission["reason"]), 403
         result = ai_drive_service.set_manual_throttle(data.get("throttle"), motor_service)
-        if not result.get("ok") and result.get("neutral_unconfirmed"):
-            authority_fence.revoke()
+        if not result.get("ok") and (result.get("neutral_unconfirmed") or result.get("watchdog_revoked")):
+            authority_fence.revoke(reason=result.get("message", "Manual throttle safety fault."), recovery_fault=True)
         return jsonify(result), 200 if result.get("ok") else 409
 
     @app.post("/api/ai/manual-correction")
@@ -1053,14 +1103,23 @@ def create_app(
         if json_error is not None:
             return jsonify(report_payload(False, json_error)), 400
         try:
+            requested_drive = str(data.get("mode", "preview")).strip().lower() == "drive"
+            unified_drive = (requested_drive and g.pisd_start_ticket[2] is not None
+                             and request.headers.get("X-PiSD-Unified-AI") == "1")
+            if requested_drive and not recording_transition.ready():
+                return jsonify(ok=False, message=recording_transition.status()["message"] or "Finish the previous AI recording first.",
+                               ai=ai_drive_service.status()), 409
+            # Unified fenced drive selection requires an explicitly loaded model.
+            # Preserve the legacy unmarked start contract and visual preview.
+            if (g.pisd_start_ticket[2] is not None
+                    and str(data.get("mode", "preview")).strip().lower() == "drive"
+                    and ai_drive_service.status().get("model_ready") is not True):
+                return jsonify(ok=False, message="Load a ready AI model before selecting a driving mode.",
+                               ai=ai_drive_service.status()), 409
             # Manual throttle is a new isolated-emulator candidate. Do not
             # activate physical output or an unfenced Classic drive.
             manual_throttle_allowed = (
-                app.config.get("pisd_runtime_mode") == "emulator"
-                and app.config.get("pisd_emulator") is not None
-                and motor_service.status().get("adapter") == "emulator"
-                and motor_service.status().get("hardware_enabled") is False
-                and motor_service.status().get("hardware_requested") is False
+                manual_throttle_admission(motor_service.status())["allowed"] is True
                 and g.pisd_start_ticket[2] is not None
             )
             result = ai_drive_service.start(
@@ -1069,8 +1128,10 @@ def create_app(
                 mode=data.get("mode", "preview"),
                 safety_ack=data.get("safety_ack", False),
                 enable_motor_output=data.get("enable_motor_output", False),
-                commit_guard=lambda: authority_fence.start_guard(g.pisd_start_ticket),
+                commit_guard=lambda: authority_fence.start_guard(g.pisd_start_ticket, unified=unified_drive,
+                                                                drive=requested_drive),
                 allow_manual_throttle=manual_throttle_allowed,
+                **({"unified_drive": True} if unified_drive else {}),
             )
             return jsonify(result), 200 if result.get("ok") else 409
         except Exception as exc:
