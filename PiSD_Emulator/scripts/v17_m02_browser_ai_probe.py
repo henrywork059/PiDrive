@@ -663,6 +663,151 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
             prior=requested
         stop_all()
         idle()
+        # AIM-D04 already verified retained visual-only prediction. Stop
+        # that independent sampler explicitly before RS07 takes manual input.
+        if prediction.get_attribute("aria-pressed")=="true":
+            prediction.click()
+            expect(prediction).to_have_attribute("aria-pressed","false")
+        wait(lambda:ai.status().get("visual_prediction_active") is False)
+        idle()
+        # RS07: use real trusted browser input and an actual virtual output,
+        # not just a synthetic pointer event or a neutral pre-resize check.
+        original_viewport=page.viewport_size
+        arm_fresh()
+        expect(pad).to_be_visible(timeout=10000)
+        box=pad.bounding_box()
+        assert box and box["width"]>=88 and box["height"]>=88,box
+        page.mouse.move(box["x"]+box["width"]*.5,box["y"]+box["height"]*.22)
+        motion_after=[]
+        def watch_after_resize(request):
+            if request.method=="POST" and request.url.endswith("/api/control/manual"):
+                motion_after.append(request.post_data_json)
+        try:
+            with page.expect_response(lambda r:r.request.method=="POST" and r.url.endswith("/api/control/manual"),timeout=10000) as initial_motion:
+                page.mouse.down()
+            assert initial_motion.value.ok,initial_motion.value.status
+            wait(lambda:not zero(runtime))
+            # Require the actual cancellation STOP, not merely waiting for
+            # the independent manual watchdog to expire.
+            with page.expect_response(lambda r:r.request.method=="POST" and r.url.endswith("/api/control/stop"),timeout=10000) as resize_stop:
+                page.set_viewport_size({"width":1024,"height":768})
+            neutral_ack(resize_stop.value)
+            wait(lambda:zero(runtime))
+            resized=pad.bounding_box()
+            assert resized and any(abs(box[k]-resized[k])>1 for k in ("x","y","width","height")),(box,resized)
+            page.on("request",watch_after_resize)
+            try:
+                page.mouse.move(resized["x"]+resized["width"]*.5,resized["y"]+resized["height"]*.22,steps=5)
+                page.mouse.up()
+                quiet()
+                assert not any(abs(float(x.get("steering",0)))>1e-6 or abs(float(x.get("throttle",0)))>1e-6 for x in motion_after),motion_after
+                idle()
+                shot("rs07-manual-gesture-resized-neutral")
+                record("rs07_manual_gesture_resize",before=box,after=resized,stop_status=resize_stop.value.status,neutral=True,nonzero_replay=False)
+            finally:
+                page.remove_listener("request",watch_after_resize)
+        finally:
+            page.mouse.up()
+            page.request.post(origin+"/api/control/stop",data={})
+            page.set_viewport_size(original_viewport)
+        # RS07: qualify the existing emulator-only throttle path, not the
+        # unrelated forward-throttle/model changes in PR #148.
+        stop_all()
+        throttle_mode=page.locator('[data-drive-mode="steering_manual_throttle"]')
+        throttle_pad=page.locator("#v17ManualThrottlePad")
+        for input_kind in ("mouse","touch"):
+            expect(throttle_mode).to_be_enabled(timeout=15000)
+            throttle_mode.click()
+            wait(lambda:ai.status()["running"] and ai.status()["drive_output_enabled"])
+            expect(throttle_mode).to_have_attribute("aria-pressed","true",timeout=15000)
+            expect(throttle_pad).to_have_attribute("aria-disabled","false",timeout=15000)
+            assert zero(runtime)
+            box=throttle_pad.bounding_box()
+            assert box and min(box["width"],box["height"])>=44,box
+            page.evaluate("""()=>{
+                window.__rs09ThrottlePointer=null;
+                document.querySelector('#v17ManualThrottlePad').addEventListener('pointerdown',e=>{
+                    window.__rs09ThrottlePointer={type:e.pointerType,trusted:e.isTrusted,id:e.pointerId};
+                },{once:true});
+            }""")
+            x=box["x"]+box["width"]*.5
+            y=box["y"]+box["height"]*.22
+            cdp=None
+            touch_active=False
+            replay=[]
+            def throttle_request(request):
+                if request.method=="POST" and request.url.endswith("/api/ai/manual-throttle"):
+                    replay.append(request.post_data_json["throttle"])
+            def response_value(response,nonzero):
+                return (response.request.method=="POST" and response.url.endswith("/api/ai/manual-throttle")
+                        and (abs(response.request.post_data_json["throttle"])>1e-6)==nonzero)
+            try:
+                if input_kind=="touch":
+                    cdp=page.context.new_cdp_session(page)
+                    cdp.send("Emulation.setTouchEmulationEnabled",{"enabled":True,"maxTouchPoints":1})
+                else:
+                    page.mouse.move(x,y)
+                with page.expect_response(lambda r:response_value(r,True),timeout=10000) as held:
+                    if cdp:
+                        cdp.send("Input.dispatchTouchEvent",{"type":"touchStart","touchPoints":[{"x":x,"y":y,"id":1}]})
+                        touch_active=True
+                    else:
+                        page.mouse.down()
+                assert held.value.ok and held.value.json()["ok"],held.value.status
+                event=page.evaluate("window.__rs09ThrottlePointer")
+                assert event and event["trusted"] and event["type"]==input_kind,event
+                wait(lambda:not zero(runtime))
+                with page.expect_response(lambda r:response_value(r,False),timeout=10000) as release:
+                    page.set_viewport_size({"width":1024,"height":768})
+                data=release.value.json()
+                assert release.value.ok and data["ok"] and abs(data["manual_throttle"])<=1e-6,data
+                wait(lambda:zero(runtime))
+                after=throttle_pad.bounding_box()
+                assert after and any(abs(box[k]-after[k])>1 for k in ("x","y","width","height")),(box,after)
+                page.on("request",throttle_request)
+                try:
+                    x2=after["x"]+after["width"]*.5
+                    y2=after["y"]+after["height"]*.22
+                    if cdp:
+                        cdp.send("Input.dispatchTouchEvent",{"type":"touchMove","touchPoints":[{"x":x2,"y":y2,"id":1}]})
+                        cdp.send("Input.dispatchTouchEvent",{"type":"touchEnd","touchPoints":[]})
+                        touch_active=False
+                    else:
+                        page.mouse.move(x2,y2,steps=5)
+                        page.mouse.up()
+                    page.wait_for_timeout(int((motor.manual_command_timeout_s+.35)*1000))
+                    assert zero(runtime) and all(abs(v)<=1e-6 for v in replay),replay
+                    assert abs(ai.status()["manual_throttle"]["value"])<=1e-6
+                    shot("rs07-throttle-"+input_kind+"-resize-neutral")
+                    record("rs07_throttle_"+input_kind+"_resize",trusted=True,before=box,after=after,
+                           neutral_status=release.value.status,neutral=True,nonzero_replay=False)
+                finally:
+                    page.remove_listener("request",throttle_request)
+            finally:
+                # Only cancel a still-open Chromium touch sequence. An
+                # acknowledged touchEnd already closed it. Cleanup failures
+                # must never bypass the explicit virtual STOP or restoration.
+                try:
+                    if cdp:
+                        try:
+                            if touch_active:
+                                cdp.send("Input.dispatchTouchEvent",{"type":"touchCancel","touchPoints":[]})
+                        finally:
+                            try:
+                                cdp.send("Emulation.setTouchEmulationEnabled",{"enabled":False})
+                            finally:
+                                cdp.detach()
+                    else:
+                        page.mouse.up()
+                finally:
+                    try:
+                        stop_all()
+                    finally:
+                        page.set_viewport_size(original_viewport)
+        # Restore the prior mode used by the existing downstream scenarios.
+        drive()
+        stop_all()
+        idle()
     except Exception as exc:
         report["errors"].append(str(exc))
         raise

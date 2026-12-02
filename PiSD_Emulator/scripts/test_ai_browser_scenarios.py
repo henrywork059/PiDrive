@@ -166,6 +166,51 @@ class AIBrowserScenario(unittest.TestCase):
                         self.assertTrue(zero(runtime))
                         shot("fault-latched")
                         record("expiry_visible_recovery_inhibition", neutral=True, mode_buttons_disabled=True)
+                        # Combined AIM/RS qualification: the new recovery
+                        # control and STOP must remain reachable together at
+                        # the exceptional responsive sizes. Never recover or
+                        # claim merely as a consequence of a resize.
+                        original_viewport=page.viewport_size
+                        inspect_header="""()=>{
+                            const result={viewport:[innerWidth,innerHeight],
+                                scrollWidth:Math.max(document.body.scrollWidth,document.documentElement.scrollWidth),
+                                controls:[]};
+                            for(const selector of ["#v17RecoverActuator","#aiStopAll"]){
+                                const el=document.querySelector(selector);
+                                if(!el)return null;
+                                const r=el.getBoundingClientRect();
+                                const hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+                                result.controls.push({selector,rect:[r.x,r.y,r.width,r.height],
+                                    hit:!!hit&&el.contains(hit),disabled:el.disabled});
+                            }
+                            return result;
+                        }"""
+                        reachable="""data=>data&&data.scrollWidth<=data.viewport[0]+1&&
+                            data.controls.every(({rect:[x,y,w,h],hit,disabled})=>
+                            hit&&!disabled&&w>=44&&h>=44&&x>=-1&&y>=-1&&
+                            x+w<=data.viewport[0]+1&&y+h<=data.viewport[1]+1)"""
+                        try:
+                            for width,height in ((390,844),(844,390),(320,240)):
+                                page.set_viewport_size({"width":width,"height":height})
+                                page.evaluate("window.scrollTo(0,0);document.body.scrollTop=0")
+                                page.wait_for_function(f"()=>({reachable})(({inspect_header})())",timeout=15000)
+                                geometry=page.evaluate(inspect_header)
+                                expect(notice).to_be_visible()
+                                expect(notice).to_contain_text(recovery()["journal_reason"])
+                                for mode_button in page.locator("#v17DrivingModeDock [data-drive-mode]").all():
+                                    expect(mode_button).to_be_disabled()
+                                self.assertTrue(recovery()["journal_blocked"])
+                                self.assertTrue(zero(runtime))
+                                self.assertIsNone(runtime._app.config["pisd_authority_fence"].token)
+                                p=evidence/f"ai03-fault-responsive-{width}x{height}.png"
+                                page.screenshot(path=str(p))
+                                report["screenshots"][p.name]=digest(p)
+                                record("responsive_recovery_inhibition",geometry=geometry,neutral=True)
+                        finally:
+                            page.set_viewport_size(original_viewport)
+                        # Bind stale recovery request to the last actual
+                        # pre-restart state, after any resize-induced STOP.
+                        old=payload(recovery())
                         runtime.restart()
                         page.goto(url+"/drive")
                         expect(page.locator("#aiPreviewFrame")).to_have_attribute("data-preview-mode","live",timeout=15000)
