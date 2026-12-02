@@ -120,6 +120,7 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
         page.route('**/api/recording/start',lambda route:held.append(route))
         page.locator('#aiRecordToggle').click()
         expect(page.locator('#aiRecordingState')).to_have_attribute('data-v17-capture-state','pending')
+        assert page.locator('#aiRecordingState').evaluate("(el)=>getComputedStyle(el).clipPath!=='none' && el.getBoundingClientRect().height<=1")
         wait_for_route_callbacks(page,held)
         assert len(held)==1
         held.pop().fulfill(status=503,content_type='application/json',body=json.dumps({'ok':False,'code':'PISD-REC-002','message':'Synthetic capture failure.'}))

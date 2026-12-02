@@ -674,7 +674,7 @@
   function renderRecording(recording = {}) {
     const incoming = recording;
     const previouslyActive=confirmedRecording?.running===true;
-    const previousWriteError=JSON.stringify(confirmedRecording?.storage?.recent_write_errors?.[0]||null);
+    const previousWriteErrors=JSON.stringify(confirmedRecording?.storage?.recent_write_errors||[]);
     recording = window.PiSDRecordingReader.retainConfirmedRecording(confirmedRecording, recording);
     if (typeof recording.running === 'boolean') confirmedRecording = recording;
     recordingRunning = recording?.running === true;
@@ -692,7 +692,7 @@
     v17Capture?.observe(incoming);
     if(unified && previouslyActive && incoming?.running===false &&
        incoming.last_error_code && incoming.last_error_code!=='PISD-OK-000' &&
-       (incoming.finalising===true || JSON.stringify(incoming.storage?.recent_write_errors?.[0]||null)!==previousWriteError)) {
+       (incoming.finalising===true || JSON.stringify(incoming.storage?.recent_write_errors||[])!==previousWriteErrors)) {
       showRecordingNotice('Recording failed — check Files.');
     }
   }

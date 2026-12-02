@@ -624,6 +624,14 @@ body.v17-cockpit-page #v17CameraStage > :is(#mdrvPreviewFrame, #aiPreviewFrame) 
 }
 body.v17-cockpit-page .v17-capture-indicator[hidden] { display: none !important; }
 
+/* Routine pending capture is already represented by the action's busy
+   icon. Keep its live-region text accessible without another visible line.
+   Confirmed REC clock, unknown and failed finalisation remain distinct. */
+body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage > #aiPreviewFrame > .v17-capture-indicator[data-v17-capture-state="pending"] {
+  width:1px!important;height:1px!important;min-height:0!important;min-width:0!important;
+  padding:0!important;border:0!important;overflow:hidden!important;clip-path:inset(50%)!important;
+}
+
 /* Owner-selected Graphite interaction language. Only visible V17 controls;
    keep Classic, settings, layout, joystick and motor handlers independent. */
 @media (forced-colors: none) {
