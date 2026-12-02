@@ -43,6 +43,20 @@
     return {read, invalidate, verified: () => state === 'verified',
       loading: () => state === 'loading', isCurrent: token => token === generation};
   }
+  // Pick only an actual nonempty inventory entry. An exact backend last
+  // capture identity wins; after restart prefer newest persisted modification.
+  function latestSavedCollection(payload) {
+    const c=payload?.collections;
+    const entries=[...(c?.recordings||[]).map(item=>({kind:'recording',item})),
+      ...(c?.snapshots||[]).map(item=>({kind:'snapshot',item}))]
+      .filter(x=>typeof x.item?.id==='string' && x.item.id && Number(x.item.frame_count)>0);
+    const last=payload?.last_saved_collection;
+    const exact=entries.find(x=>x.kind===last?.kind && x.item.id===last?.id);
+    if(exact)return {kind:exact.kind,id:exact.item.id};
+    const ranked=entries.map(x=>({...x,at:Date.parse(x.item.modified_at_utc)}))
+      .filter(x=>Number.isFinite(x.at)).sort((a,b)=>b.at-a.at);
+    return ranked.length?{kind:ranked[0].kind,id:ranked[0].item.id}:null;
+  }
   // Pure projection: missing metadata is not a zero count or fabricated session.
   function describeRecording(recording = {}) {
     const confirmed = recording?.running === true || recording?.running === false;
@@ -203,5 +217,5 @@
       },
       finish() { state.finish(); render(); }};
   }
-  root.PiSDRecordingReader = {createReader, describeRecording, retainConfirmedRecording, createRecordingGate, createCaptureState, createV17CaptureHUD};
+  root.PiSDRecordingReader = {createReader, latestSavedCollection, describeRecording, retainConfirmedRecording, createRecordingGate, createCaptureState, createV17CaptureHUD};
 })(typeof window !== 'undefined' ? window : globalThis);

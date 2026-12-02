@@ -112,3 +112,17 @@ test("rejected and malformed folder lists stay unverified; retry succeeds",async
  reader.invalidate();
  assert.equal(reader.verified(),false);
 });
+
+
+test("latest saved collection prefers confirmed identity and falls back after restart",()=>{
+ const context=vm.createContext({});
+ vm.runInContext(fs.readFileSync(path.join(__dirname,"../pisd/web/static/js/recording_reader.js"),"utf8"),context);
+ const pick=context.PiSDRecordingReader.latestSavedCollection;
+ const collections={recordings:[{id:"r",frame_count:5,modified_at_utc:"2026-12-02T00:10:00Z"}],snapshots:[{id:"s",frame_count:1,modified_at_utc:"2026-12-02T00:00:00Z"},{id:"empty",frame_count:0,modified_at_utc:"2026-12-02T01:00:00Z"}]};
+ const check=(p,kind,id)=>{const v=pick(p);assert.equal(v?.kind,kind);assert.equal(v?.id,id);};
+ check({collections,last_saved_collection:{kind:"snapshot",id:"s"}},"snapshot","s");
+ check({collections},"recording","r");
+ check({collections,last_saved_collection:{kind:"snapshot",id:"deleted"}},"recording","r");
+ check({collections,last_saved_collection:{kind:"snapshot",id:"empty"}},"recording","r");
+ assert.equal(pick({collections:{recordings:[],snapshots:[]}}),null);
+});

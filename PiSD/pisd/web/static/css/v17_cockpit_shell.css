@@ -932,7 +932,7 @@ body.v17-cockpit-page[data-v17-unified="true"] #v17JoystickDock {bottom:calc(12p
 @media(prefers-reduced-motion:reduce){body.v17-cockpit-page .v17-driving-mode-button,body.v17-cockpit-page .v17-driving-mode-button.v17-confirmed-glow[aria-pressed="true"]{transition:none!important;animation:none!important}body.v17-cockpit-page .v17-driving-mode-button:active svg{transform:none}}
 @media(forced-colors:active){body.v17-cockpit-page .v17-driving-mode-button[aria-pressed="true"]{outline:2px solid Highlight}}
 
-body.v17-cockpit-page[data-v17-unified="true"] #v17CorridorControls .v17-manual-prediction-status[data-tone="warning"]:not([hidden]) {position:absolute;top:100%;left:0;margin-top:4px;width:min(250px,70vw);height:auto;overflow-wrap:anywhere;clip-path:none;padding:5px 8px;border-radius:6px;background:var(--v17-shell-bg,#17191d);color:var(--v17-shell-amber,#ffbd57);font-size:.72rem;}
+body.v17-cockpit-page[data-v17-unified="true"] #v17CorridorControls .v17-manual-prediction-status[data-tone="warning"]:not([hidden]):not(.v17-visually-hidden) {position:absolute;top:100%;left:0;margin-top:4px;width:min(250px,70vw);height:auto;overflow-wrap:anywhere;clip-path:none;padding:5px 8px;border-radius:6px;background:var(--v17-shell-bg,#17191d);color:var(--v17-shell-amber,#ffbd57);font-size:.72rem;}
 
 /* Middle icons are activation toggles, not saved-preference indicators. */
 body.v17-cockpit-page #v17DrivingModeStatus[data-tone="good"]{color:var(--v17-shell-teal,#57ffed)}
@@ -1487,7 +1487,7 @@ body.v17-cockpit-page[data-v17-unified="true"] {scrollbar-gutter:stable;}
 body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage {--v17-safe-bottom:env(safe-area-inset-bottom,0px);}
 body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17UnifiedCaptureDock .v17-capture-readout {max-width:100%;box-sizing:border-box;white-space:normal;overflow-wrap:anywhere;flex-shrink:0;}
 body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17UnifiedCaptureDock .v17-capture-status {max-width:100%;flex:0 1 auto;min-height:0;overflow:auto;pointer-events:auto;}
-body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17CorridorControls .v17-manual-prediction-status[data-tone="warning"]:not([hidden]) {
+body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage #v17CorridorControls .v17-manual-prediction-status[data-tone="warning"]:not([hidden]):not(.v17-visually-hidden) {
   position:static!important;width:100%!important;height:auto!important;max-width:100%;
   margin:0!important;padding:5px 8px!important;clip-path:none!important;
   white-space:normal!important;overflow:visible!important;overflow-wrap:anywhere;

@@ -82,6 +82,7 @@ class RecordingStorageTests(unittest.TestCase):
         self.assertTrue(saved['root_exists'])
         self.assertEqual(len(saved['collections']['snapshots']),1)
         self.assertEqual(saved['collections']['snapshots'][0]['frame_count'],1)
+        self.assertEqual(saved['last_saved_collection'],{'kind':'snapshot','id':saved['collections']['snapshots'][0]['id']})
         self.assertIn('free_bytes',saved['storage'])
 
     def test_unreadable_root_is_not_reported_as_empty_success(self):

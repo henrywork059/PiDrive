@@ -212,13 +212,18 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
         inventory=api.get(origin+'/api/recording/items').json()
         expect(page.locator('#v17FileRoot')).to_have_text(inventory['root_dir'],timeout=15000)
         expect(page.locator('#v17FileCounts')).to_have_text(f"{len(inventory['collections']['recordings'])} recordings · {len(inventory['collections']['snapshots'])} snapshot folders")
-        expect(page.locator('#v17FileSelect option[value="'+item['id']+'"]')).to_have_count(1,timeout=15000)
+        latest=inventory['last_saved_collection']
+        assert latest and latest['kind']=='snapshot',inventory
+        expect(page.locator('#v17FileKind')).to_have_value('snapshot',timeout=15000)
+        expect(page.locator('#v17FileSelect')).to_have_value(latest['id'])
         page.get_by_role('navigation',name='Settings categories').get_by_role('button',name='Saved Data',exact=True).click()
         expect(page.locator('#v17FilesPanel')).to_be_visible()
         # Exercise the existing saved-data UI, not merely the download API.
         page.locator('#v17RefreshFiles').click()
-        expect(page.locator('#v17FileSelect option[value="'+item['id']+'"]')).to_have_count(1,timeout=15000)
+        expect(page.locator('#v17FileSelect')).to_have_value(latest['id'],timeout=15000)
+        expect(page.locator('#v17DownloadZip')).to_be_enabled(timeout=15000)
         page.locator('#v17FileKind').select_option('recording')
+        expect(page.locator('#v17FileSelect option[value="'+item['id']+'"]')).to_have_count(1,timeout=15000)
         page.locator('#v17FileSelect').select_option(item['id'])
         expect(page.locator('#v17DownloadZip')).to_be_enabled()
         with page.expect_download(timeout=15000) as event:

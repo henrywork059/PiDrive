@@ -376,6 +376,8 @@ class RecordingService:
         try:
             recordings: list[dict[str, Any]] = []
             snapshots: list[dict[str, Any]] = []
+            with self._lock:
+                last_file = self._last_saved_record.get("file")
             # Only a genuinely absent root is an empty library. Do not
             # turn unreadable or invalid storage into a successful empty list.
             try:
@@ -398,9 +400,25 @@ class RecordingService:
                     for date_dir in sorted(single_root.iterdir(), reverse=True):
                         if date_dir.is_dir():
                             snapshots.append(self._collection_summary("snapshot", date_dir))
+            # Prefer the exact saved record, but only when its file and
+            # collection still exist in this verified inventory. Restart
+            # fallback is handled from persisted collection timestamps.
+            latest = None
+            if last_file:
+                last_path = Path(last_file)
+                try:
+                    folder_id = last_path.parent.parent.relative_to(self.root_dir).as_posix()
+                except ValueError:
+                    folder_id = None
+                if folder_id is not None and last_path.is_file():
+                    for item in recordings + snapshots:
+                        if item["id"] == folder_id and item["frame_count"] > 0:
+                            latest = {"kind": item["kind"], "id": item["id"]}
+                            break
             return ok_payload(
                 "Recording folders loaded.",
                 collections={"recordings": recordings, "snapshots": snapshots},
+                last_saved_collection=latest,
                 root_dir=str(self.root_dir),
                 root_exists=root_exists,
                 storage=self.storage.check(),

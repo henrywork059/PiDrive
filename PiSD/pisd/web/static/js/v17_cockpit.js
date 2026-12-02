@@ -143,7 +143,7 @@
     }
     // Same image box, but independent of the actual-command toggle.
     frame.querySelector(".mdrv-drive-overlay").after(svg);
-    const notice=document.createElement("span");notice.className="v17-manual-prediction-status";
+    const notice=document.createElement("span");notice.className="v17-manual-prediction-status"+(unified?" v17-visually-hidden":"");
     notice.id="v17ManualPredictionNotice";
     notice.setAttribute("role","status");notice.setAttribute("aria-live","polite");notice.hidden=true;
     predict.setAttribute("aria-describedby",notice.id);
@@ -827,7 +827,7 @@
         const preferred=Math.max(44,Math.round(Math.min(w,h)*ratio));
         const preferredJoy=Math.max(88,Math.round(h*.45));
         const corridor=byId("v17CorridorControls"),authority=byId("v17AuthorityControls");
-        const visibleWarning=!!corridor?.querySelector('.v17-manual-prediction-status[data-tone="warning"]:not([hidden]),.v17-live-physical-note[data-tone="warning"]:not([hidden]):not(.v17-visually-hidden)');
+        const visibleWarning=!!corridor?.querySelector('.v17-manual-prediction-status[data-tone="warning"]:not([hidden]):not(.v17-visually-hidden),.v17-live-physical-note[data-tone="warning"]:not([hidden]):not(.v17-visually-hidden)');
         const cameraWarning=!cameraNotice.hidden&&cameraNotice.dataset.state==="error"&&!!cameraNotice.textContent.trim();
         const recoveryVisible=!!authority&&[...authority.children].some(el=>!el.hidden&&getComputedStyle(el).display!=="none");
         const corridorCount=Math.max(1,corridor?.querySelectorAll("button:not([hidden])").length||0);

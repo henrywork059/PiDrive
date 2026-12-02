@@ -73,6 +73,7 @@
       lastError: id('FileLastError'),
     };
     let collections = { recordings: [], snapshots: [] };
+    let initialSelection=prefix==='v17';
     // Explicit Saved Data refresh may traverse a large SD-card library.
     // Keep the existing cancellation/revision fence and Classic deadline.
     const folderReader = window.PiSDRecordingReader.createReader(prefix === 'v17' ? {timeoutMs:15000} : {});
@@ -171,7 +172,14 @@
         els.storage.textContent=(disk?.state||'Unknown')+' · '+free+(payload.root_exists===false?' · Folder not created yet':'');
       }
       if (els.lastError) els.lastError.textContent = payload.last_recording_error ? (payload.last_recording_error_code||'')+' · '+payload.last_recording_error : 'None reported';
+      const latest=initialSelection?window.PiSDRecordingReader.latestSavedCollection(payload):null;
+      initialSelection=false;
+      if(latest && els.kind)els.kind.value=latest.kind;
       renderOptions();
+      if(latest && els.select) {
+        els.select.value=latest.id;
+        updateDetails();
+      }
       const visible = els.kind?.value === 'snapshot' ? collections.snapshots : collections.recordings;
       if (visible.length) setNotice(`Loaded ${collections.recordings.length} recordings and ${collections.snapshots.length} snapshot folders.`, payload.code);
     }
@@ -228,8 +236,9 @@
     els.refresh?.addEventListener('click', refresh);
     els.download?.addEventListener('click', download);
     els.delete?.addEventListener('click', deleteFolder);
-    els.kind?.addEventListener('change', renderOptions);
+    els.kind?.addEventListener('change', () => {initialSelection=false;renderOptions();});
     els.select?.addEventListener('change', () => {
+      initialSelection=false;
       const selected = updateDetails();
       if (folderReader.verified() && selected.item) {
         setNotice(`Selected ${selected.kind}: ${selected.id}${selected.item.running ? ' (active recording; deletion unavailable)' : ''}`);
