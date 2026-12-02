@@ -1765,6 +1765,9 @@
   }
 
   function refreshAIRecordingFiles() {
+    // Unified cockpit has no visible Classic library. Do not scan the
+    // entire SD-card store on entry or after every capture/stop.
+    if(unified)return Promise.resolve(null);
     return window.PiSDRecordingDownloadPanels?.ai?.refresh?.() || Promise.resolve(null);
   }
 

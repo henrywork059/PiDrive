@@ -24,6 +24,8 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
     ctx=browser.new_context(viewport={'width':1440,'height':900},accept_downloads=True)
     page=ctx.new_page()
     errors=[]; page.on('pageerror',lambda e:errors.append(str(e)))
+    hidden_scans=[]
+    page.on('request',lambda req:hidden_scans.append(req.url) if req.url.endswith('/api/recording/items') else None)
     api=ctx.request
     def status():
         r=api.get(origin+'/api/recording/status'); assert r.ok
@@ -222,6 +224,8 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
         expect(page.locator('#aiRecordingNotice')).to_have_attribute('data-state','ok')
         assert page.locator('#aiRecordingNotice').evaluate("(el)=>getComputedStyle(el).clipPath!=='none' && el.getBoundingClientRect().height<=1")
         expect(page.locator('#aiRecordingNotice')).to_contain_text('Snapshot saved:')
+        assert not hidden_scans, hidden_scans
+        report['checks'].append({'case':'no_hidden_classic_inventory_scan','requests':len(hidden_scans)})
         with page.expect_response(lambda r:r.url.endswith('/api/recording/items?view=catalog'),timeout=15000) as catalog_response:
             page.get_by_role('link',name='Saved recordings and snapshots').click()
         assert catalog_response.value.ok and catalog_response.value.json()['catalog_only'] is True

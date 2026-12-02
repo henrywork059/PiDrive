@@ -72,6 +72,7 @@
       counts: id('FileCounts'),
       storage: id('FileStorage'),
       lastError: id('FileLastError'),
+      code: id('FileCode'),
     };
     let collections = { recordings: [], snapshots: [] };
     let initialSelection=prefix==='v17';
@@ -90,6 +91,12 @@
       if (!els.notice) return;
       els.notice.textContent = message;
       els.notice.dataset.state = String(code).startsWith('PISD-OK') ? 'ok' : 'error';
+      if(els.code) {
+        els.code.textContent=code;
+        els.code.dataset.state=els.notice.dataset.state;
+        els.code.style.color=els.notice.dataset.state==='error'?'var(--v17-settings-warning, #ffbd57)':'';
+        els.code.style.borderColor=els.notice.dataset.state==='error'?'currentColor':'';
+      }
     }
 
     function selectedItem() {
