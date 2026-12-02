@@ -283,3 +283,25 @@ assert.ok(sequence.wave.every(f=>f.d.endsWith(' Z")')));
 assert.notEqual(sequence.wave[12].d,sequence.waveCore[12].d);
 assert.equal(curved(null,nearRight),null);
 console.log("D05 curved ribbon/edge phase geometry cases passed");
+
+// Independent clipped-edge effects: do not bridge missing pieces or
+// suppress the other visible boundary / centerline-clipped energy band.
+const Lights=globalThis.PiSDV17CorridorLighting;
+const clipped=Lights.chainsFromSegments("M 10 90 L 20 80 M 20 80 L 25 70 M 40 50 L 50 40");
+assert.equal(clipped.length,2);
+assert.equal(clipped[0].length,3);
+assert.equal(Lights.chainsFromSegments("M 1 2 Q 3 4 5 6"),null);
+const sampled=clipped.map(Lights.resampleChain);
+const splitFrames=Lights.segmentedFrames(sampled);
+assert.equal(splitFrames.length,25);
+assert.ok(splitFrames.every(k=>k.d.split("M ").length===3));
+assert.ok(splitFrames[0].d.includes("10.0000 90.0000"));
+assert.ok(splitFrames[24].d.includes("50.0000 40.0000"));
+assert.notEqual(splitFrames[4].d,splitFrames[20].d);
+const fallback=Lights.centerRibbonFrames(sampled);
+assert.equal(fallback.wave.length,25);
+assert.notEqual(fallback.wave[4].d,fallback.wave[20].d);
+assert.notEqual(fallback.wave[12].d,fallback.waveCore[12].d);
+assert.equal(Lights.centerRibbonFrames([]),null);
+assert.equal(Lights.segmentedFrames([]),null);
+console.log("D05 independent clipped-edge and centerline ribbon cases passed");

@@ -128,13 +128,22 @@ class AIBrowserScenario(unittest.TestCase):
                             expect(corridor).to_have_attribute("data-corridor-tone","dual",timeout=15000)
                             expect(corridor).to_have_attribute("data-corridor-state","active")
                             expect(corridor).to_have_attribute("data-corridor-wave","ready")
+                            expect(corridor).to_have_attribute("data-corridor-left","ready")
+                            expect(corridor).to_have_attribute("data-corridor-right","ready")
                             if not page.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches || matchMedia('(forced-colors: active)').matches"):
                                 expect(corridor).to_be_visible()
                                 self.assertTrue(corridor.evaluate("""el=>{
                                     const base=el.previousElementSibling;
                                     const a=base.getBoundingClientRect(),b=el.getBoundingClientRect();
                                     const c=el.querySelector('[data-color="teal"]'),d=el.querySelector('[data-color="amber"]');
-                                    return ['x','y','width','height'].every(k=>Math.abs(a[k]-b[k])<1)&&
+                                    const matrix=base.getScreenCTM(),sx=Math.hypot(matrix.a,matrix.b),sy=Math.hypot(matrix.c,matrix.d);
+                                    const filters=[["ambient",4],["core",.8],["breath",3.5],["wave",6],["wave-core",3]];
+                                    const normalized=filters.every(([name,px])=>{
+                                        const filter=el.querySelector('filter[id$="-blur-'+name+'"] feGaussianBlur');
+                                        const [x,y]=filter.getAttribute('stdDeviation').split(' ').map(Number);
+                                        return Math.abs(x*sx-px)<.01&&Math.abs(y*sy-px)<.01;
+                                    });
+                                    return el.dataset.corridorBlur==='screen'&&normalized&&['x','y','width','height'].every(k=>Math.abs(a[k]-b[k])<1)&&
                                         Math.abs(parseFloat(el.style.getPropertyValue('--v17-corridor-strength'))-
                                         Number(base.querySelector('[data-physical="left"]').style.opacity)*.5)<.001&&
                                         [c,d].every(g=>getComputedStyle(g).display!=='none'&&
@@ -546,6 +555,9 @@ class AIBrowserScenario(unittest.TestCase):
                         visual_light=page.locator('.v17-corridor-lighting[data-corridor-kind="visual"]')
                         expect(visual_light).to_have_attribute("data-corridor-tone","amber")
                         expect(visual_light).to_have_attribute("data-corridor-state","active")
+                        expect(visual_light).to_have_attribute("data-corridor-left","ready")
+                        expect(visual_light).to_have_attribute("data-corridor-right","ready")
+                        expect(visual_light).to_have_attribute("data-corridor-wave","ready")
                         if not page.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches || matchMedia('(forced-colors: active)').matches"):
                             expect(visual_light).to_be_visible()
                             self.assertTrue(visual_light.evaluate("""el=>{

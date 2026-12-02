@@ -158,7 +158,7 @@
     // Same image box, but independent of the actual-command toggle.
     frame.querySelector(".mdrv-drive-overlay").after(svg);
     const visualLighting=unified?window.PiSDV17CorridorLighting?.attach(svg,{
-      surface:svg.querySelector('[data-part="surfacePath"]'),left:svg.querySelector('[data-part="leftPath"]'),right:svg.querySelector('[data-part="rightPath"]')
+      surface:svg.querySelector('[data-part="surfacePath"]'),left:svg.querySelector('[data-part="leftPath"]'),right:svg.querySelector('[data-part="rightPath"]'),center:svg.querySelector('[data-part="centerPath"]')
     },"visual"):null;
     const notice=document.createElement("span");notice.className="v17-manual-prediction-status"+(unified?" v17-visually-hidden":"");
     notice.id="v17ManualPredictionNotice";
@@ -344,10 +344,10 @@
     for(const key of ["surface","left","right","center"]){const p=document.createElementNS(ns,"path");p.dataset.physical=key;physicalGuide.append(p);}
     overlay.after(physicalGuide);
     const physicalLighting=unified?window.PiSDV17CorridorLighting?.attach(physicalGuide,{
-      surface:physicalGuide.querySelector('[data-physical="surface"]'),left:physicalGuide.querySelector('[data-physical="left"]'),right:physicalGuide.querySelector('[data-physical="right"]')
+      surface:physicalGuide.querySelector('[data-physical="surface"]'),left:physicalGuide.querySelector('[data-physical="left"]'),right:physicalGuide.querySelector('[data-physical="right"]'),center:physicalGuide.querySelector('[data-physical="center"]')
     },"physical"):null;
     const rawLighting=unified?window.PiSDV17CorridorLighting?.attach(rawGuide,{
-      surface:rawGuide.querySelector('[data-part="surfacePath"]'),left:rawGuide.querySelector('[data-part="leftPath"]'),right:rawGuide.querySelector('[data-part="rightPath"]')
+      surface:rawGuide.querySelector('[data-part="surfacePath"]'),left:rawGuide.querySelector('[data-part="leftPath"]'),right:rawGuide.querySelector('[data-part="rightPath"]'),center:rawGuide.querySelector('[data-part="centerPath"]')
     },"raw"):null;
     const physicalNotice=document.createElement("span");
     physicalNotice.className="v17-live-physical-note";physicalNotice.setAttribute("role","status");physicalNotice.hidden=true;
@@ -383,7 +383,7 @@
     }
     toggle?.addEventListener("click",()=>queueMicrotask(render));
     const paths={surfacePath:byId("aiOverlaySurface"),leftPath:byId("aiOverlayPathWide"),rightPath:byId("aiOverlayPathGuide"),centerPath:byId("aiOverlayPath")};
-    const legacyLighting=unified?window.PiSDV17CorridorLighting?.attach(actual,{surface:paths.surfacePath,left:paths.leftPath,right:paths.rightPath},"legacy"):null;
+    const legacyLighting=unified?window.PiSDV17CorridorLighting?.attach(actual,{surface:paths.surfacePath,left:paths.leftPath,right:paths.rightPath,center:paths.centerPath},"legacy"):null;
     const fixed={path_length_scale:1,curve_strength:3.35,opacity:.94,path_width_scale:.34,turn_rate_visual_scale:2.2};
     let last=null,offline=true,showRaw=!unified,stopBarrier=false,previewFailed=false;
     function confirmedNeutral(status){
@@ -988,7 +988,7 @@
     // sticky STOP, whether the body or viewport owns the scroll.
     if(unified)px(document.documentElement,"--v17-responsive-scroll-top",headerHeight);
     if(modeDock)px(stage,"--v17-mode-dock-height",Math.ceil(modeDock.getBoundingClientRect().height));
-    if(unified)measureModeLighting();
+    if(unified){measureModeLighting();window.PiSDV17CorridorLighting?.measure();}
     for(const el of gestures.keys())cancelChangedGesture(el);
   };
   measure();

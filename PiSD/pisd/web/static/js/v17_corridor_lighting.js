@@ -18,6 +18,85 @@
     return "unknown";
   }
   const finiteAlpha=x=>typeof x==="number"&&Number.isFinite(x)?Math.min(1,Math.max(0,x)):0;
+  const measurements=[];
+  const clamp=t=>Math.max(0,Math.min(1,t));
+  const pointAt=(a,t)=>{
+    const n=clamp(t)*(a.length-1),i=Math.min(a.length-2,Math.floor(n)),f=n-i;
+    return {x:a[i].x+(a[i+1].x-a[i].x)*f,y:a[i].y+(a[i+1].y-a[i].y)*f};
+  };
+  const encode=(a,close=false)=>"M "+a.map(p=>p.x.toFixed(4)+" "+p.y.toFixed(4)).join(" L ")+(close?" Z":"");
+  const frame=(offset,d)=>({offset,d:'path("'+d+'")'});
+  // Physical edges are emitted as individually clipped M/L segments.
+  // Keep separate chains across real gaps, but join consecutive segments.
+  function chainsFromSegments(d){
+    const matches=[...d.matchAll(/M\s*([-\d.]+)\s+([-\d.]+)\s+L\s*([-\d.]+)\s+([-\d.]+)/g)];
+    if(!matches.length||matches.map(m=>m[0]).join("").replace(/\s/g,"")!==d.replace(/\s/g,""))return null;
+    const chains=[];
+    for(const m of matches){
+      const a={x:+m[1],y:+m[2]},b={x:+m[3],y:+m[4]};
+      if(Math.hypot(a.x-b.x,a.y-b.y)<=.00001)continue;
+      const chain=chains.at(-1);
+      if(chain&&Math.hypot(a.x-chain.at(-1).x,a.y-chain.at(-1).y)<=.01)chain.push(b);
+      else chains.push([a,b]);
+    }
+    return chains;
+  }
+  // Resample each chain by arclength, never interpolate through an
+  // invisible gap. Degenerate subpaths use butt caps when fragmented.
+  function resampleChain(chain){
+    if(chain.length<2)return null;
+    const lengths=[0];for(let i=1;i<chain.length;i++)lengths.push(lengths.at(-1)+Math.hypot(chain[i].x-chain[i-1].x,chain[i].y-chain[i-1].y));
+    const length=lengths.at(-1);if(length<=.001)return null;
+    let k=1;
+    const points=Array.from({length:65},(_,i)=>{
+      const s=length*i/64;while(k<lengths.length-1&&lengths[k]<s)k++;
+      const f=(s-lengths[k-1])/(lengths[k]-lengths[k-1]||1);
+      return {x:chain[k-1].x+(chain[k].x-chain[k-1].x)*f,y:chain[k-1].y+(chain[k].y-chain[k-1].y)*f};
+    });
+    return {points,length};
+  }
+  function edgeSamples(path,d){
+    if(!path||!d)return [];
+    const chains=chainsFromSegments(d);
+    if(chains)return chains.map(resampleChain).filter(Boolean);
+    const points=sampleEdge(path,d);
+    if(!points)return [];
+    return [{points,length:path.getTotalLength()}];
+  }
+  function segmentedFrames(chains){
+    if(!chains.length)return null;
+    const total=chains.reduce((n,c)=>n+c.length,0);
+    if(total<=.001)return null;
+    return Array.from({length:25},(_,i)=>{
+      const offset=i/24,t=(-.12+1.24*offset)*total;let start=0;
+      const d=chains.map(chain=>{
+        const points=Array.from({length:7},(_,k)=>pointAt(chain.points,(t+total*.16*(k/6-.5)-start)/chain.length));
+        start+=chain.length;return encode(points);
+      }).join(" ");
+      return frame(offset,d);
+    });
+  }
+  // When a boundary is clipped, derive the ribbon from the actual visible
+  // centerline tangent instead; the exact source polygon clips its width.
+  // No guide geometry is added outside the source surface.
+  function centerRibbonFrames(chains){
+    if(!chains.length)return null;
+    const chain=chains.reduce((a,b)=>a.length>=b.length?a:b),points=chain.points;
+    const ribbon=(t,w)=>{
+      const left=[],right=[];
+      for(let i=0;i<7;i++){
+        const s=clamp(t+w*(i/6-.5)),p=pointAt(points,s);
+        const a=pointAt(points,s-.012),b=pointAt(points,s+.012);
+        const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy)||1;
+        // Wide cross-sections are clipped to the real projected surface.
+        const nx=-dy/len*150,ny=dx/len*150;
+        left.push({x:p.x+nx,y:p.y+ny});right.push({x:p.x-nx,y:p.y-ny});
+      }
+      return encode([...left,...right.reverse()],true);
+    };
+    return {wave:Array.from({length:25},(_,i)=>frame(i/24,ribbon(-.12+1.24*i/24,.24))),
+      waveCore:Array.from({length:25},(_,i)=>frame(i/24,ribbon(-.12+1.24*i/24,.12)))};
+  }
   // Sample only the existing projected edge. Physical V1 emits multiple
   // M/L segments; never bridge a genuinely clipped/disconnected section.
   function sampleEdge(path,d){
@@ -70,6 +149,26 @@
     const id="v17-corridor-"+kind,defs=create("defs",{},host);
     const clip=create("clipPath",{id:id+"-clip",clipPathUnits:"userSpaceOnUse"},defs);
     const outline=create("path",{},clip);
+    // SVG filters use viewBox units, unlike the non-scaling strokes.
+    // Normalize EACH axis to the intended screen-pixel blur; otherwise a
+    // 4px blur in a 100-unit camera SVG becomes tens of pixels on desktop.
+    const filters=[["ambient",4],["core",.8],["breath",3.5],["wave",6],["wave-core",3]].map(([name,px])=>{
+      const filter=create("filter",{id:id+"-blur-"+name,filterUnits:"userSpaceOnUse",primitiveUnits:"userSpaceOnUse",x:-30,y:-30,width:160,height:160,"color-interpolation-filters":"sRGB"},defs);
+      return {px,blur:create("feGaussianBlur",{stdDeviation:0},filter)};
+    });
+    let filterKey="";
+    function measure(){
+      if(host.hasAttribute("hidden"))return;
+      const m=base.getScreenCTM();if(!m)return;
+      const sx=Math.hypot(m.a,m.b),sy=Math.hypot(m.c,m.d);
+      if(!(sx>0&&sy>0))return;
+      const key=sx.toFixed(4)+":"+sy.toFixed(4);if(key===filterKey)return;
+      filterKey=key;
+      for(const {px,blur} of filters)blur.setAttribute("stdDeviation",(px/sx).toFixed(4)+" "+(px/sy).toFixed(4));
+      host.dataset.corridorBlur="screen";
+    }
+    measurements.push(measure);
+    const blur=name=>"url(#"+id+"-blur-"+name+")";
     for(const [name,alpha] of [["dual",1],["dual-fill",kind==="legacy"?.1:1]]){
       const gradient=create("linearGradient",{id:id+"-"+name,x1:0,y1:0,x2:100,y2:0,gradientUnits:"userSpaceOnUse"},defs);
       create("stop",{offset:0,"stop-color":tones.teal,"stop-opacity":alpha},gradient);
@@ -82,18 +181,18 @@
     for(const [color,ink] of Object.entries(tones)){
       const group=create("g",{class:"v17-corridor-channel","data-color":color},host);
       const clipped=create("g",{"clip-path":"url(#"+id+"-clip)"},group);
-      const wave=create("path",{class:"v17-corridor-wave",fill:ink,stroke:"none"},clipped);
-      const waveCore=create("path",{class:"v17-corridor-wave-core",fill:ink,stroke:"none"},clipped);
+      const wave=create("path",{class:"v17-corridor-wave",fill:ink,stroke:"none",filter:blur("wave")},clipped);
+      const waveCore=create("path",{class:"v17-corridor-wave-core",fill:ink,stroke:"none",filter:blur("wave-core")},clipped);
       const edgePaths=[];
       for(const side of ["left","right"]){
-        const glow=create("path",{class:"v17-corridor-edge-breath",fill:"none",stroke:ink,"data-side":side},group);
-        const ambient=create("path",{class:"v17-corridor-edge-ambient",fill:"none",stroke:ink,pathLength:1,"data-side":side},group);
-        const core=create("path",{class:"v17-corridor-edge-core",fill:"none",stroke:color==="amber"?"#ffdfae":"#fff7e4",pathLength:1,"data-side":side},group);
+        const glow=create("path",{class:"v17-corridor-edge-breath",fill:"none",stroke:ink,"data-side":side,filter:blur("breath")},group);
+        const ambient=create("path",{class:"v17-corridor-edge-ambient",fill:"none",stroke:ink,pathLength:1,"data-side":side,filter:blur("ambient")},group);
+        const core=create("path",{class:"v17-corridor-edge-core",fill:"none",stroke:color==="amber"?"#ffdfae":"#fff7e4",pathLength:1,"data-side":side,filter:blur("core")},group);
         edgePaths.push([side,glow,ambient,core]);
       }
       layers.push({color,group,wave,waveCore,edgePaths});
     }
-    let previousSurface="",previousEdges=["",""],frames=null,clock=null,motionSignature="";
+    let previousSurface="",previousEdges=["","",""],frames=null,clock=null,motionSignature="";
     const animations=new Map();
     const stopMotion=()=>{
       for(const animation of animations.values())animation.cancel();
@@ -101,6 +200,7 @@
     };
     const bindMotion=(element,keys,delay)=>{
       const existing=animations.get(element);
+      if(!keys){existing?.cancel();animations.delete(element);return;}
       if(existing){existing.effect.setKeyframes(keys);return;}
       const animation=element.animate(keys,{duration:2500,iterations:Infinity,delay,easing:"linear"});
       if(clock===null)clock=document.timeline.currentTime;
@@ -129,17 +229,19 @@
       set(outline,"d","");set(pulse,"d","");
       for(const layer of layers)for(const [side,...edges] of layer.edgePaths)for(const edge of edges)set(edge,"d","");
       for(const layer of layers){set(layer.wave,"d","");set(layer.waveCore,"d","");}
-      previousSurface="";previousEdges=["",""];frames=null;
+      previousSurface="";previousEdges=["","",""];frames=null;
     }
     function update({color,forward,visible,opacity,surfaceAlpha}){
       const alpha=finiteAlpha(opacity),fillAlpha=finiteAlpha(surfaceAlpha);
-      const surface=parts.surface.getAttribute("d")||"",left=parts.left.getAttribute("d")||"",right=parts.right.getAttribute("d")||"";
-      if(!visible||alpha===0||!surface||!left||!right||!["teal","amber","dual"].includes(color)){hide();return;}
+      const surface=parts.surface.getAttribute("d")||"",left=parts.left.getAttribute("d")||"",right=parts.right.getAttribute("d")||"",center=parts.center?.getAttribute("d")||"";
+      if(!visible||alpha===0||!surface||!["teal","amber","dual"].includes(color)){hide();return;}
       tone(color);
       host.dataset.corridorTone=color;
       if(!forward){stopMotion();host.setAttribute("hidden","");host.dataset.corridorState="static";host.dataset.corridorWave="unavailable";return;}
+      const wasHidden=host.hasAttribute("hidden");
       host.dataset.corridorState="active";
       host.removeAttribute("hidden");
+      if(wasHidden)measure();
       host.style.setProperty("--v17-corridor-strength",String(alpha*.5));
       // Preview peak is +.04 at 50% strength. The legacy guide's static
       // fill is unusually faint, so do not scale that increase down twice.
@@ -148,25 +250,34 @@
       if(surface!==previousSurface){
         set(outline,"d",surface);set(pulse,"d",surface);previousSurface=surface;
       }
-      const changed=left!==previousEdges[0]||right!==previousEdges[1];
+      const changed=left!==previousEdges[0]||right!==previousEdges[1]||center!==previousEdges[2];
       if(changed){
-        for(const layer of layers)for(const [side,...edges] of layer.edgePaths)
+        const l=edgeSamples(parts.left,left),r=edgeSamples(parts.right,right),c=edgeSamples(parts.center,center);
+        const paired=l.length===1&&r.length===1?curvedFrames(l[0].points,r[0].points):null;
+        const ribbon=paired||centerRibbonFrames(c);
+        frames={left:paired?.left||segmentedFrames(l),right:paired?.right||segmentedFrames(r),wave:ribbon?.wave||null,waveCore:ribbon?.waveCore||null};
+        for(const layer of layers)for(const [side,...edges] of layer.edgePaths){
           for(const edge of edges)set(edge,"d",side==="left"?left:right);
-        previousEdges=[left,right];
-        frames=curvedFrames(sampleEdge(parts.left,left),sampleEdge(parts.right,right));
-        // d attributes on edge paths preserve the canonical source; WAAPI
-        // overrides only the decorative paths' painted geometry.
-        if(frames)for(const layer of layers){
-          set(layer.wave,"d",frames.wave[12].d.slice(6,-2));
-          set(layer.waveCore,"d",frames.waveCore[12].d.slice(6,-2));
+          for(const edge of edges.slice(1))edge.classList.toggle("v17-fragmented-edge",(side==="left"?l:r).length>1);
         }
+        previousEdges=[left,right,center];
+        // Base attributes retain the source geometry. Only the decorative
+        // painted d is interpolated. Independent readiness prevents a
+        // clipped edge from disabling the remaining edge or ribbon.
+        for(const layer of layers){
+          set(layer.wave,"d",frames.wave?frames.wave[12].d.slice(6,-2):"");
+          set(layer.waveCore,"d",frames.waveCore?frames.waveCore[12].d.slice(6,-2):"");
+        }
+        host.dataset.corridorRibbon=ribbon?(paired?"paired":"center-clipped"):"unavailable";
       }
-      const ready=Boolean(frames&&root.CSS?.supports("d",'path("M0 0 L1 1")'));
-      host.dataset.corridorWave=ready?"ready":"unavailable";
+      const supported=Boolean(root.CSS?.supports("d",'path("M0 0 L1 1")'));
+      host.dataset.corridorWave=supported&&frames?.wave?"ready":"unavailable";
+      host.dataset.corridorLeft=supported&&frames?.left?"ready":"unavailable";
+      host.dataset.corridorRight=supported&&frames?.right?"ready":"unavailable";
       const signature=color+"|"+root.matchMedia("(forced-colors:none) and (prefers-reduced-motion:no-preference)").matches;
       if(changed||signature!==motionSignature||!animations.size){syncMotion(color);motionSignature=signature;}
     }
     return {update,hide};
   }
-  root.PiSDV17CorridorLighting={attach,actualTone,curvedFrames};
+  root.PiSDV17CorridorLighting={attach,actualTone,curvedFrames,chainsFromSegments,resampleChain,segmentedFrames,centerRibbonFrames,measure:()=>measurements.forEach(f=>f())};
 })(typeof window!=="undefined"?window:globalThis);

@@ -1766,7 +1766,10 @@ body.v17-cockpit-page .v17-corridor-lighting[data-corridor-tone="teal"] [data-co
 body.v17-cockpit-page .v17-corridor-lighting[data-corridor-tone="amber"] [data-color="amber"] {display:block}
 body.v17-cockpit-page .v17-corridor-lighting [data-color="amber"] {--v17-corridor-phase:-1250ms}
 body.v17-cockpit-page .v17-corridor-lighting [data-color="teal"] {--v17-corridor-phase:0ms}
-body.v17-cockpit-page .v17-corridor-lighting[data-corridor-wave="unavailable"] :is(.v17-corridor-wave,.v17-corridor-wave-core,.v17-corridor-edge-ambient,.v17-corridor-edge-core) {display:none}
+body.v17-cockpit-page .v17-corridor-lighting[data-corridor-wave="unavailable"] :is(.v17-corridor-wave,.v17-corridor-wave-core),
+body.v17-cockpit-page .v17-corridor-lighting[data-corridor-left="unavailable"] :is(.v17-corridor-edge-ambient,.v17-corridor-edge-core)[data-side="left"],
+body.v17-cockpit-page .v17-corridor-lighting[data-corridor-right="unavailable"] :is(.v17-corridor-edge-ambient,.v17-corridor-edge-core)[data-side="right"] {display:none}
+body.v17-cockpit-page .v17-corridor-lighting path.v17-fragmented-edge {stroke-linecap:butt}
 @media (forced-colors:none) {
   body.v17-cockpit-page .v17-live-physical-guide[data-v17-corridor-tone="dual"] path:not([data-physical="surface"]) {stroke:var(--v17-corridor-dual-stroke)}
   body.v17-cockpit-page .v17-live-physical-guide[data-v17-corridor-tone="dual"] [data-physical="surface"] {fill:var(--v17-corridor-dual-fill)}
@@ -1782,12 +1785,12 @@ body.v17-cockpit-page .v17-corridor-lighting[data-corridor-wave="unavailable"] :
     stroke-dasharray:none;opacity:0;
     animation:v17-corridor-travel 2500ms linear infinite;animation-delay:var(--v17-corridor-phase,0ms);
   }
-  body.v17-cockpit-page .v17-corridor-lighting .v17-corridor-edge-ambient {stroke-width:10;filter:blur(4px)}
-  body.v17-cockpit-page .v17-corridor-lighting .v17-corridor-edge-core {stroke-width:2.2;filter:blur(.8px)}
+  body.v17-cockpit-page .v17-corridor-lighting .v17-corridor-edge-ambient {stroke-width:10}
+  body.v17-cockpit-page .v17-corridor-lighting .v17-corridor-edge-core {stroke-width:2.2}
   /* B: full-edge halo breathes with the translucent surface, independently
      of the travelling highlight. Existing static boundaries remain. */
   body.v17-cockpit-page .v17-corridor-lighting .v17-corridor-edge-breath {
-    stroke-width:6;filter:blur(3.5px);opacity:0;
+    stroke-width:6;opacity:0;
     animation:v17-corridor-edge-breathe 2500ms ease-in-out infinite;animation-delay:var(--v17-corridor-phase,0ms);
   }
   /* C: both soft ribbon layers are clipped to the projected polygon.
@@ -1796,8 +1799,7 @@ body.v17-cockpit-page .v17-corridor-lighting[data-corridor-wave="unavailable"] :
   body.v17-cockpit-page .v17-corridor-lighting :is(.v17-corridor-wave,.v17-corridor-wave-core) {
     opacity:0;animation:v17-corridor-wave 2500ms linear infinite;animation-delay:var(--v17-corridor-phase,0ms);
   }
-  body.v17-cockpit-page .v17-corridor-lighting .v17-corridor-wave {filter:blur(6px)}
-  body.v17-cockpit-page .v17-corridor-lighting .v17-corridor-wave-core {filter:blur(3px);animation-name:v17-corridor-wave-core}
+  body.v17-cockpit-page .v17-corridor-lighting .v17-corridor-wave-core {animation-name:v17-corridor-wave-core}
   body.v17-cockpit-page .v17-corridor-lighting[data-corridor-tone="amber"] .v17-corridor-surface-pulse {animation-delay:-1250ms}
 }
 @keyframes v17-corridor-travel {0%,100%{opacity:0}12%,88%{opacity:var(--v17-corridor-strength,0)}}
