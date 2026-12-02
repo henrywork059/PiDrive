@@ -173,7 +173,7 @@ class UiStyleContractR45(unittest.TestCase):
         self.assertIsNotNone(app)
         self.assertIsNotNone(patch)
         parts = tuple(map(int, app.group(1).split(".")))
-        self.assertTrue(parts[:2] in ((1, 0), (1, 1)) or (parts[:2] == (0, 11) and parts[2] >= 8))
+        self.assertTrue(parts[:2] in ((1, 0), (1, 1), (1, 2)) or (parts[:2] == (0, 11) and parts[2] >= 8))
         self.assertEqual(app.group(1).replace(".", "_"), patch.group(1))
         self.assertIn("version_gate", self.guide)
 

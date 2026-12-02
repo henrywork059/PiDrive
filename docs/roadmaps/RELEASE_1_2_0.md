@@ -18,3 +18,5 @@ Explicit 1.1.0→1.2.0 migration and forward 1.2.x patch test; reject unauthoriz
 - Release package review and target installation qualification, no credentials or user data. Merge, stable tag and publication only after applicable gates pass; deployment separately authorized.
 
 Status: candidate prepared; no stable release, main modification, physical actuation or deployment.
+
+Post-creation source review identified the two trainer version regression predicates also need the authorized (1, 2) family, alongside their already updated regex. Correct those predicates; no legacy thresholds or other assertions removed. Exact CI remains required.
