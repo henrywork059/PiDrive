@@ -95,6 +95,13 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
             # image/adjacent-rail-relative. Preserve actual containment,
             # hit testing, non-overlap, order and keyboard accessibility.
             f=info['frame'];r=info['record'];s=info['snapshot'];i=info['indicator'];d=info['dock'];stage=info['stage']
+            # Floating controls must not reserve a full icon-height strip.
+            # Width/height remain tied to the decoded aspect ratio.
+            camera_space=page.evaluate("""()=>{const s=document.querySelector('#v17CameraStage'),i=document.querySelector('#aiPreviewFrame img'),c=getComputedStyle(s);return {layout:s.dataset.v17ControlLayout,top:parseFloat(c.paddingTop),edge:parseFloat(c.getPropertyValue('--v17-edge')),bottom:parseFloat(c.paddingBottom),width:s.clientWidth-parseFloat(c.paddingLeft)-parseFloat(c.paddingRight),height:s.clientHeight-parseFloat(c.paddingTop)-parseFloat(c.paddingBottom),image:[i.clientWidth,i.clientHeight],ratio:i.naturalWidth/i.naturalHeight}}""")
+            assert camera_space['top']<=camera_space['edge']+1,camera_space
+            desired=camera_space['width'] if camera_space['layout']=='flow' else min(camera_space['width'],camera_space['height']*camera_space['ratio'])
+            assert camera_space['image'][0]>=desired-4,camera_space
+            report['checks'].append({'case':'maximized_live_frame','viewport':[w,h],'geometry':camera_space})
             def overlaps(a,b):
                 return min(a[0]+a[2],b[0]+b[2])>max(a[0],b[0])+1 and min(a[1]+a[3],b[1]+b[3])>max(a[1],b[1])+1
             # Match the approved responsive dock: horizontal in the
@@ -215,7 +222,9 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
         expect(page.locator('#aiRecordingNotice')).to_have_attribute('data-state','ok')
         assert page.locator('#aiRecordingNotice').evaluate("(el)=>getComputedStyle(el).clipPath!=='none' && el.getBoundingClientRect().height<=1")
         expect(page.locator('#aiRecordingNotice')).to_contain_text('Snapshot saved:')
-        page.get_by_role('link',name='Saved recordings and snapshots').click()
+        with page.expect_response(lambda r:r.url.endswith('/api/recording/items?view=catalog'),timeout=15000) as catalog_response:
+            page.get_by_role('link',name='Saved recordings and snapshots').click()
+        assert catalog_response.value.ok and catalog_response.value.json()['catalog_only'] is True
         expect(page.locator('#v17SettingsStatus')).to_contain_text('Saved settings loaded.',timeout=15000)
         expect(page.locator('#v17FilesPanel')).to_be_visible()
         inventory=api.get(origin+'/api/recording/items').json()
@@ -225,6 +234,7 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
         assert latest and latest['kind']=='snapshot',inventory
         expect(page.locator('#v17FileKind')).to_have_value('snapshot',timeout=15000)
         expect(page.locator('#v17FileSelect')).to_have_value(latest['id'])
+        expect(page.locator('#v17FileSummarySize')).not_to_have_text('Not scanned',timeout=15000)
         page.get_by_role('navigation',name='Settings categories').get_by_role('button',name='Saved Data',exact=True).click()
         expect(page.locator('#v17FilesPanel')).to_be_visible()
         # Exercise the existing saved-data UI, not merely the download API.

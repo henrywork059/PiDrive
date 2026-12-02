@@ -94,6 +94,34 @@ class RecordingStorageTests(unittest.TestCase):
         self.assertIsNone(after_delete['last_saved_collection'])
         self.assertEqual(after_delete['collections']['snapshots'],[])
 
+    def test_catalog_never_recursively_scans_frames_and_selected_detail_is_exact(self):
+        self.assertTrue(self.svc.capture_once(self.cam,self.motor)['ok'])
+        root=self.root/'recordings'
+        legacy=root/'2020-01-01'/'legacy'
+        (legacy/'frames').mkdir(parents=True)
+        (legacy/'frames'/'old.jpg').write_bytes(b'oldjpeg')
+        with patch.object(Path,'rglob',side_effect=AssertionError('catalog must not walk frames')), patch.object(self.svc,'_count_jsonl_records',side_effect=AssertionError('catalog must not read JSONL')):
+            catalog=self.svc.list_collections(catalog=True)
+        self.assertTrue(catalog['ok'],catalog)
+        self.assertTrue(catalog['catalog_only'])
+        self.assertEqual(catalog['root_dir'],str(root))
+        self.assertEqual(catalog['last_saved_collection']['kind'],'snapshot')
+        snapshot=catalog['collections']['snapshots'][0]
+        self.assertEqual(snapshot['frame_count'],1)
+        self.assertIsNone(snapshot['bytes'])
+        self.assertEqual(snapshot['summary_state'],'catalog')
+        old=catalog['collections']['recordings'][0]
+        self.assertIsNone(old['frame_count'])
+        self.assertIsNone(old['bytes'])
+        detail=self.svc.collection_detail('recording',old['id'])
+        self.assertTrue(detail['ok'],detail)
+        self.assertEqual(detail['item']['frame_count'],1)
+        self.assertEqual(detail['item']['bytes'],7)
+        self.assertEqual(detail['item']['summary_state'],'scanned')
+        self.assertFalse(self.svc.collection_detail('recording','../../outside')['ok'])
+        self.assertEqual((legacy/'frames'/'old.jpg').read_bytes(),b'oldjpeg')
+        self.assertEqual(self.motor.moves,[])
+
     def test_unreadable_root_is_not_reported_as_empty_success(self):
         with patch.object(Path,'iterdir',side_effect=PermissionError(errno.EACCES,'Recording root unreadable')):
             result=self.svc.list_collections()

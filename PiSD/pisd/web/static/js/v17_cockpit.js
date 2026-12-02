@@ -868,8 +868,7 @@
         stage.dataset.v17ControlLayout=flow?"flow":stacked?"stacked":"aligned";
         stage.dataset.v17FlowColumns=flowSingle?"single":"pair";
         stage.dataset.v17CaptureLayout=(flow?flowHorizontal:horizontal)?"horizontal":"vertical";
-        px(stage,"--v17-flow-camera-height",Math.max(140,Math.round(h*.48)));
-        stage.dataset.v17AuthorityPlacement=availableHeight-size>=b+2*gap?"side":"top";
+         stage.dataset.v17AuthorityPlacement=availableHeight-size>=b+2*gap?"side":"top";
         stage.dataset.v17SizingProfile=ratio>=.1799?"compact":ratio<=.1401?"large":"transition";
         px(stage,"--v17-icon-size",b);
         px(stage,"--v17-icon-gap",gap);

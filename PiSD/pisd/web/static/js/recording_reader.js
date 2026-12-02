@@ -1,7 +1,7 @@
 /* Read-only recording library requests. Never abort a mutation. */
 (function (root) {
   'use strict';
-  function createReader({timeoutMs = 3500} = {}) {
+  function createReader({timeoutMs = 3500, accept = payload => Array.isArray(payload.collections?.recordings) && Array.isArray(payload.collections?.snapshots)} = {}) {
     let generation = 0;
     let controller = null;
     let state = 'unverified';
@@ -11,7 +11,7 @@
       controller = null;
       state = 'unverified';
     }
-    async function read() {
+    async function read(path = '/api/recording/items') {
       invalidate();
       const token = generation;
       const current = new AbortController();
@@ -19,13 +19,12 @@
       state = 'loading';
       const timer = setTimeout(() => current.abort(), timeoutMs);
       try {
-        const response = await fetch('/api/recording/items', {cache: 'no-store', signal: current.signal});
+        const response = await fetch(path, {cache: 'no-store', signal: current.signal});
         const data = await response.json();
         if (token !== generation) return null;
         if (current.signal.aborted) throw new Error('Read deadline elapsed.');
         const payload = data.payload || data;
-        if (!response.ok || data.ok !== true || !Array.isArray(payload.collections?.recordings) ||
-            !Array.isArray(payload.collections?.snapshots)) {
+        if (!response.ok || data.ok !== true || !accept(payload)) {
           throw new Error(data.message || 'Folder list was not confirmed.');
         }
         state = 'verified';
@@ -49,11 +48,14 @@
     const c=payload?.collections;
     const entries=[...(c?.recordings||[]).map(item=>({kind:'recording',item})),
       ...(c?.snapshots||[]).map(item=>({kind:'snapshot',item}))]
-      .filter(x=>typeof x.item?.id==='string' && x.item.id && Number(x.item.frame_count)>0);
+      .filter(x=>typeof x.item?.id==='string' && x.item.id);
     const last=payload?.last_saved_collection;
-    const exact=entries.find(x=>x.kind===last?.kind && x.item.id===last?.id);
+    const exact=entries.find(x=>x.kind===last?.kind && x.item.id===last?.id &&
+      (Number(x.item.frame_count)>0 || payload.catalog_only===true));
     if(exact)return {kind:exact.kind,id:exact.item.id};
-    const ranked=entries.map(x=>({...x,at:Date.parse(x.item.modified_at_utc)}))
+    const candidates=entries.filter(x=>Number(x.item.frame_count)>0);
+    // Legacy collections without readable manifests are not proven empty.
+    const ranked=(candidates.length?candidates:entries.filter(x=>payload.catalog_only===true&&x.item.frame_count===null)).map(x=>({...x,at:Date.parse(x.item.modified_at_utc)}))
       .filter(x=>Number.isFinite(x.at)).sort((a,b)=>b.at-a.at);
     return ranked.length?{kind:ranked[0].kind,id:ranked[0].item.id}:null;
   }

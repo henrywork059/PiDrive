@@ -1388,7 +1388,7 @@ body.v17-cockpit-page[data-v17-unified="true"] #v17AIOutputOpen svg {
 }
 body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage {
   --v17-bottom-edge:calc(var(--v17-edge) + env(safe-area-inset-bottom));
-  --v17-camera-top:calc(var(--v17-icon-size) + 2 * var(--v17-edge));
+  --v17-camera-top:var(--v17-edge);
   --v17-camera-bottom:var(--v17-bottom-edge);
   --v17-icon-glyph:calc(var(--v17-icon-size) * .55);
 }
@@ -1519,7 +1519,9 @@ body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage[data-v17-control-
 body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage[data-v17-control-layout="flow"] #v17CameraActions {grid-area:notice;justify-self:stretch;width:auto;max-width:100%;overflow-wrap:anywhere;}
 body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage[data-v17-control-layout="flow"] > :is(#mdrvPreviewFrame,#aiPreviewFrame) {
   grid-area:camera;justify-self:center;
-  width:min(100%,calc(var(--v17-flow-camera-height,140px) * var(--cockpit-camera-ratio,1.77777778) + 2px))!important;
+  /* In scrollable flow the camera gets the full content width, not a
+     fixed fraction of the viewport height. Natural aspect and overlays stay aligned. */
+  width:100%!important;
 }
 body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage[data-v17-control-layout="flow"] #v17AuthorityControls {grid-area:recovery;justify-self:stretch;width:auto;justify-content:flex-end;flex-wrap:wrap;}
 body.v17-cockpit-page[data-v17-unified="true"] #v17CameraStage[data-v17-control-layout="flow"] #v17UnifiedCaptureDock {grid-area:capture;justify-self:start;align-self:end;max-height:none;width:max-content;overflow-wrap:anywhere;}

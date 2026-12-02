@@ -25,6 +25,7 @@
   }
 
   function formatBytes(bytes) {
+    if (bytes == null) return 'Not scanned';
     const value = Number(bytes || 0);
     if (!Number.isFinite(value) || value <= 0) return '0 B';
     const units = ['B', 'KB', 'MB', 'GB'];
@@ -76,7 +77,14 @@
     let initialSelection=prefix==='v17';
     // Explicit Saved Data refresh may traverse a large SD-card library.
     // Keep the existing cancellation/revision fence and Classic deadline.
-    const folderReader = window.PiSDRecordingReader.createReader(prefix === 'v17' ? {timeoutMs:15000} : {});
+    const v17=prefix==='v17';
+    const folderReader = window.PiSDRecordingReader.createReader(v17 ? {timeoutMs:15000} : {});
+    const detailReader = v17 ? window.PiSDRecordingReader.createReader({timeoutMs:15000,
+      accept:payload=>payload.item?.summary_state==='scanned' && typeof payload.item.id==='string'}) : null;
+    function framesText(item) {
+      if(!item || item.frame_count==null)return 'Unknown';
+      return String(item.frame_count)+(item.summary_state==='catalog'?' (reported)':'');
+    }
 
     function setNotice(message, code = 'PISD-OK-000') {
       if (!els.notice) return;
@@ -97,7 +105,7 @@
       const running = Boolean(item?.running);
       if (els.download) els.download.disabled = !hasItem;
       if (els.delete) {
-        els.delete.disabled = !hasItem || running || window.PiDriveDestructive.busy(els.delete);
+        els.delete.disabled = !hasItem || running || (v17 && item?.summary_state!=='scanned') || window.PiDriveDestructive.busy(els.delete);
         els.delete.title = running ? 'Stop the active recording before deleting this folder.' : 'Delete the selected folder inside the PiSD recordings root.';
       }
     }
@@ -105,9 +113,9 @@
     function updateDetails() {
       const { kind, id: itemId, item } = selectedItem();
       if (els.summary) els.summary.dataset.state = !item ? 'empty' : (!folderReader.verified() ? 'unverified' : (item.running ? 'running' : 'ready'));
-      if (els.name) els.name.textContent = folderDisplayName(item, kind);
-      if (els.frames) els.frames.textContent = item ? String(Number(item.frame_count || 0)) : '0';
-      if (els.size) els.size.textContent = item ? formatBytes(item.bytes) : '0 B';
+      if (els.name) els.name.textContent = v17&&!folderReader.verified()?'Folder inventory unverified':folderDisplayName(item, kind);
+      if (els.frames) els.frames.textContent = v17&&!folderReader.verified()?'Unknown':item ? framesText(item) : '0';
+      if (els.size) els.size.textContent = v17&&!folderReader.verified()?'Unknown':item ? formatBytes(item.bytes) : '0 B';
       if (els.modified) els.modified.textContent = item ? formatDateTime(item.modified_at_utc || item.started_at_utc) : 'n/a';
       if (els.folderId) els.folderId.textContent = item ? shortPath(itemId || item.id) : 'n/a';
       if (els.zip) els.zip.textContent = item ? shortPath(item.download_name || `PiSD_${kind}_${String(itemId || item.id).replaceAll('/', '_')}.zip`) : 'n/a';
@@ -124,7 +132,7 @@
       if (!list.length) {
         const option = document.createElement('option');
         option.value = '';
-        option.textContent = kind === 'snapshot' ? 'No snapshot folders' : 'No recording folders';
+        option.textContent = v17&&!folderReader.verified()?'Folder inventory unverified':kind === 'snapshot' ? 'No snapshot folders' : 'No recording folders';
         els.select.appendChild(option);
         updateDetails();
         if (folderReader.verified()) setNotice(kind === 'snapshot' ? 'No snapshot folders found.' : 'No recording folders found.');
@@ -133,7 +141,7 @@
       for (const item of list) {
         const option = document.createElement('option');
         option.value = item.id;
-        const count = Number(item.frame_count || 0);
+        const count = framesText(item);
         const running = item.running ? ' ACTIVE' : '';
         option.textContent = `${item.date || ''}  ${item.label || item.id}  (${count} frames, ${formatBytes(item.bytes)})${running}`;
         els.select.appendChild(option);
@@ -143,10 +151,30 @@
       if (folderReader.verified()) setNotice(`Selected ${kind}: ${selected.item?.id || selected.item?.label || 'folder'}`);
     }
 
+    async function refreshSelectedDetail() {
+      if(!detailReader || !folderReader.verified())return;
+      const {kind,id,item}=selectedItem();
+      detailReader.invalidate();
+      if(!item || !id || item.summary_state==='scanned')return;
+      const result=await detailReader.read('/api/recording/items?view=detail&kind='+encodeURIComponent(kind)+'&id='+encodeURIComponent(id));
+      if(!result || !detailReader.isCurrent(result.token) || !folderReader.verified())return;
+      const current=selectedItem();
+      if(current.kind!==kind || current.id!==id)return;
+      if(result.error || result.payload.item.id!==id || result.payload.item.kind!==kind){
+        setNotice('Folder found; detailed size/count not confirmed. Download remains available; Refresh to retry details.', 'PISD-REC-007');
+        return;
+      }
+      const key=kind==='snapshot'?'snapshots':'recordings';
+      collections[key]=collections[key].map(entry=>entry.id===id?result.payload.item:entry);
+      renderOptions();
+    }
+
     async function refresh() {
-      const pending = folderReader.read();
-      updateDetails();
-      setNotice('Refreshing saved folders; actions unavailable until confirmed.');
+      detailReader?.invalidate();
+      const pending = folderReader.read(v17?'/api/recording/items?view=catalog':undefined);
+      if(v17)renderOptions();
+      else updateDetails();
+      setNotice('Refreshing saved folders; actions unavailable until confirmed.','PISD-REC-007');
       if (els.root) els.root.textContent = 'Checking…';
       if (els.counts) els.counts.textContent = 'Checking…';
       if (els.storage) els.storage.textContent = 'Checking…';
@@ -154,7 +182,8 @@
       const result = await pending;
       if (!result || !folderReader.isCurrent(result.token)) return;
       if (result.error) {
-        updateDetails();
+        if(v17)renderOptions();
+        else updateDetails();
         setNotice(result.error + ' Check the Pi connection, then Refresh.', 'PISD-REC-007');
         if (els.root) els.root.textContent = 'Unverified';
         if (els.counts) els.counts.textContent = 'Unverified';
@@ -182,6 +211,7 @@
       }
       const visible = els.kind?.value === 'snapshot' ? collections.snapshots : collections.recordings;
       if (visible.length) setNotice(`Loaded ${collections.recordings.length} recordings and ${collections.snapshots.length} snapshot folders.`, payload.code);
+      void refreshSelectedDetail();
     }
 
     function download() {
@@ -203,6 +233,10 @@
         setNotice('Select a folder before deleting.', 'PISD-REC-008');
         return;
       }
+      if(v17 && item.summary_state!=='scanned') {
+        setNotice('Verify selected folder details before deleting.', 'PISD-REC-009');
+        return;
+      }
       if (item.running) {
         setNotice('Stop the active recording before deleting its folder.', 'PISD-REC-009');
         return;
@@ -217,7 +251,7 @@
           return;
         }
         if (els.delete) els.delete.disabled = true;
-        const data = await api('/api/recording/delete', { method: 'POST', body: { kind, id: itemId, confirm: true } });
+        const data = await api('/api/recording/delete', { method: 'POST', body: { kind, id: itemId, confirm: true, ...(v17?{view:'catalog'}:{}) } });
         if (data.ok !== true) throw new Error('Delete was not confirmed.');
         folderReader.invalidate();
         const key = kind === 'snapshot' ? 'snapshots' : 'recordings';
@@ -236,15 +270,17 @@
     els.refresh?.addEventListener('click', refresh);
     els.download?.addEventListener('click', download);
     els.delete?.addEventListener('click', deleteFolder);
-    els.kind?.addEventListener('change', () => {initialSelection=false;renderOptions();});
+    els.kind?.addEventListener('change', () => {initialSelection=false;renderOptions();void refreshSelectedDetail();});
     els.select?.addEventListener('change', () => {
       initialSelection=false;
       const selected = updateDetails();
       if (folderReader.verified() && selected.item) {
         setNotice(`Selected ${selected.kind}: ${selected.id}${selected.item.running ? ' (active recording; deletion unavailable)' : ''}`);
       }
+      void refreshSelectedDetail();
     });
-    updateDetails();
+    if(v17)renderOptions();
+    else updateDetails();
 
     const apiObject = { refresh, updateDetails, renderOptions };
     registry[prefix] = apiObject;
