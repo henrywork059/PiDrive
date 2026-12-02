@@ -1,0 +1,9 @@
+# V17-D05 — translucent AI prediction corridor (2026-12-02)
+
+Owner request: fill the AI prediction corridor with translucent colour. Base PR #153 exact head 8618a44c586200dbf725e81427f2aff95a5f5e9b; main 24a4f5ed5047fc4afa4efa0b34839ddb674fa543. #152 is inherited; #154 is a separate AI06 diagnostic-only branch, not replayed. Version 1.2.0 candidate unchanged. Prior four applicable notes reviewed: AI06_PHYSICAL_MANUAL_THROTTLE_BLOCKER, PATCH_NOTES_PiSD_1_2_0, V17_ACTUAL_PI_FOLLOWUP_20261202, V17_M07_QUALIFICATION_CHECKPOINT.
+
+- v17_cockpit.js: both existing raw prediction SVGs now render the production surfacePath before the unchanged left/right/centre paths. Physical V1 already provides paths.surface; legacy geometry already provides surfacePath. No new geometry, requests, mode or authorization logic. Existing reverse/stale/off/STOP/visibility and unsupported physical corridor behavior retained.
+- v17_cockpit_shell.css: amber theme token with 18% fill-opacity, no surface stroke; dashed boundaries unchanged. Opacity is a provisional design choice, and the existing per-path opacity still applies. Confirmed command teal and Classic unchanged.
+- PiSD_Emulator/scripts/test_ai_browser_scenarios.py: extend existing real legacy and opt-in physical browser cases to assert a nonempty first-layer polygon, computed translucent amber fill, no fill stroke, and unchanged dashed boundaries; existing reverse/STOP/neutral/independent visibility assertions remain.
+
+Source inspection and JS syntax parse performed in connector execution; local git DNS failure prevents checkout, local runtime and matched before/after screenshots. Browser and full mandatory candidate CI NOT RUN at preparation; no owner visual or physical/release acceptance. Draft separate stacked change only; no merge, version bump, promotion, deployment, physical actuation or AI06 guard relaxation. Preserve original V17-D01–D10 and acceptance dimensions.

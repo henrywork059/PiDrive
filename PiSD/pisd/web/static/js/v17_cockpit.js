@@ -138,7 +138,7 @@
     svg.setAttribute("viewBox","0 0 100 100");svg.setAttribute("preserveAspectRatio","none");
     svg.setAttribute("aria-hidden","true");svg.classList.add("v17-manual-prediction-guide");
     svg.setAttribute("hidden","");
-    for(const part of ["leftPath","rightPath","centerPath"]){
+    for(const part of ["surfacePath","leftPath","rightPath","centerPath"]){
       const p=document.createElementNS(ns,"path");p.dataset.part=part;svg.append(p);
     }
     // Same image box, but independent of the actual-command toggle.
@@ -310,7 +310,7 @@
     rawGuide.setAttribute("viewBox","0 0 100 100");rawGuide.setAttribute("preserveAspectRatio","none");
     rawGuide.setAttribute("aria-hidden","true");rawGuide.setAttribute("hidden","");
     rawGuide.classList.add("v17-ai-raw-guide");
-    for(const part of ["leftPath","rightPath","centerPath"]){const p=document.createElementNS(ns,"path");p.dataset.part=part;rawGuide.append(p);}
+    for(const part of ["surfacePath","leftPath","rightPath","centerPath"]){const p=document.createElementNS(ns,"path");p.dataset.part=part;rawGuide.append(p);}
     // Sibling of the original overlay: raw prediction remains independent of
     // the actual guide's existing overlay visibility toggle.
     overlay.after(rawGuide);

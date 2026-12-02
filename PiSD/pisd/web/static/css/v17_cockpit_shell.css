@@ -402,6 +402,14 @@ body.v17-cockpit-page .v17-manual-prediction-guide path {
   vector-effect: non-scaling-stroke;
 }
 
+/* Fill the existing closed prediction polygon without obscuring the camera.
+   The dashed amber edges still distinguish prediction from confirmed command. */
+body.v17-cockpit-page :is(.v17-ai-raw-guide, .v17-manual-prediction-guide) [data-part="surfacePath"] {
+  fill: var(--v17-shell-amber);
+  fill-opacity: .18;
+  stroke: none;
+}
+
 body.v17-cockpit-page .v17-ai-raw-guide,
 body.v17-cockpit-page .v17-manual-prediction-guide {
   position: absolute;
