@@ -136,12 +136,17 @@
       // Keep the pending signal and activation trace separate. Confirmed
       // continuous light follows the existing brain folds as well as branches.
       const continuous=make("g",{class:"v17-prediction-continuous"},icon);
-      ["M48 50V13C35 3 24 13 24 27C12 29 9 43 17 50C9 63 20 77 30 76C34 87 45 85 48 76V50","M24 27Q37 26 37 39","M17 50Q29 41 37 49","M30 76Q27 63 38 60"].forEach((d,i)=>
-        make("path",{d,pathLength:1,style:"--v17-trace-delay:"+(-i*.35)+"s"},continuous));
-      const core=document.createElement("span");
-      core.className="v17-prediction-active-core";
-      core.setAttribute("aria-hidden","true");
-      predict.append(core);
+      // Exact approved trace treatment: diffuse stroke plus pale core.
+      [brain,...branches].forEach((d,i)=>{
+        for(const [cls,width] of [["soft",7.8],["core",3.38]])
+          make("path",{d,pathLength:1,"stroke-width":width,class:"v17-trace-"+cls,style:"--v17-trace-delay:"+(-i*.35)+"s"},continuous);
+      });
+      const halos=make("g",{class:"v17-prediction-halos"},icon);
+      nodes.forEach(([cx,cy],i)=>make("ellipse",{cx,cy,rx:10.4,ry:10.4,stroke:"none",class:"v17-node-halo",style:"--v17-trace-delay:"+(-(i+1)*.35)+"s"},halos));
+      for(const cls of ["v17-prediction-active-core","v17-secondary-light-face"]){
+        const layer=document.createElement("span");layer.className=cls;
+        layer.setAttribute("aria-hidden","true");predict.append(layer);
+      }
       predict.setAttribute("aria-busy","false");
     }
     svg.setAttribute("viewBox","0 0 100 100");svg.setAttribute("preserveAspectRatio","none");
@@ -381,7 +386,7 @@
     }
     function renderRawToggle(){
       const state=showRaw?"On":"Off";
-      rawToggle.textContent="AI guide: "+state;
+      (rawToggle.querySelector("[data-v17-guide-label]")||rawToggle).textContent="AI guide: "+state;
       rawToggle.setAttribute("aria-label","AI guide: "+state+". Raw AI prediction corridor, not a motor command.");
     }
     renderRawToggle();
@@ -786,20 +791,40 @@
   };
   if(unified)for(const button of stage.querySelectorAll(".v17-command-guide-toggle,.v17-raw-guide-toggle:not(.v17-predict-button)")){
     const shape=guideShapes[button.classList.contains("v17-command-guide-toggle")?"actual":"raw"];
+    // Controllers write only this label, never replace the decorative SVG.
+    const label=document.createElement("span");label.dataset.v17GuideLabel="";
+    label.className="v17-visually-hidden";label.textContent=button.textContent;
+    button.textContent="";button.append(label);
+    const energy=document.createElement("span");energy.className="v17-guide-energy";
+    energy.setAttribute("aria-hidden","true");button.append(energy);
     const make=(tag,attrs,parent)=>{
       const el=document.createElementNS("http://www.w3.org/2000/svg",tag);
       for(const [k,v] of Object.entries(attrs))el.setAttribute(k,String(v));
       parent.append(el);return el;
     };
     const icon=make("svg",{viewBox:"0 0 24 24","aria-hidden":"true",focusable:"false",class:"v17-guide-active-trace",fill:"none",stroke:"currentColor","stroke-width":shape.stroke,"stroke-linecap":"round","stroke-linejoin":"round"},button);
-    shape.paths.forEach((d,i)=>make("path",{d,pathLength:1,style:"--v17-trace-delay:"+(-i*.35)+"s"},icon));
-    shape.nodes.forEach(([cx,cy],i)=>make("circle",{cx,cy,r:shape.node,stroke:"none",fill:"currentColor",style:"--v17-trace-delay:"+(-i*.35)+"s"},icon));
+    shape.paths.forEach((d,i)=>{
+      for(const [cls,width] of [["soft",3],["core",1.3]])
+        make("path",{d,pathLength:1,"stroke-width":width,class:"v17-trace-"+cls,style:"--v17-trace-delay:"+(-i*.35)+"s"},icon);
+    });
+    shape.nodes.forEach(([cx,cy],i)=>{
+      const style="--v17-trace-delay:"+(-(i+1)*.35)+"s";
+      make("ellipse",{cx,cy,rx:shape.node*2.6,ry:shape.node*2.6,stroke:"none",class:"v17-node-halo",style},icon);
+      make("circle",{cx,cy,r:shape.node,stroke:"none",fill:"currentColor",class:"v17-guide-terminal",style},icon);
+    });
   }
   const lightButtons=unified&&modeDock?[...modeDock.querySelectorAll("[data-drive-mode]")]:[];
   for(const button of lightButtons){
     for(const cls of ["v17-mode-light-face","v17-mode-light-bloom","v17-mode-particle v17-mode-particle-teal","v17-mode-particle v17-mode-particle-amber"]){
       const layer=document.createElement("span");
       layer.className=cls;layer.setAttribute("aria-hidden","true");button.append(layer);
+    }
+    // The approved second light layer is clipped to the exact border.
+    const rim=document.createElement("span");rim.className="v17-mode-rim";
+    rim.setAttribute("aria-hidden","true");button.append(rim);
+    for(const color of ["teal","amber"]){
+      const light=document.createElement("span");
+      light.className="v17-mode-rim-particle v17-mode-rim-"+color;rim.append(light);
     }
   }
   function measureModeLighting(){
@@ -820,7 +845,8 @@
       const path=r>0
         ? `M${x+r} ${y}H${X-r}A${r} ${r} 0 0 1 ${X} ${y+r}V${Y-r}A${r} ${r} 0 0 1 ${X-r} ${Y}H${x+r}A${r} ${r} 0 0 1 ${x} ${Y-r}V${y+r}A${r} ${r} 0 0 1 ${x+r} ${y}Z`
         : `M${x} ${y}H${X}V${Y}H${x}Z`;
-      const values={"--v17-light-path":`path("${path}")`,"--v17-light-left":`${-left}px`,"--v17-light-top":`${-top}px`,"--v17-light-diameter":`${w*36/66}px`};
+      const mask=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}"><rect x="${x}" y="${y}" width="${X-x}" height="${Y-y}" rx="${r}" fill="none" stroke="white" stroke-width="2"/></svg>`;
+      const values={"--v17-light-path":`path("${path}")`,"--v17-light-left":`${-left}px`,"--v17-light-top":`${-top}px`,"--v17-light-diameter":`${w*36/66}px`,"--v17-rim-diameter":`${w*24/66}px`,"--v17-light-width":`${w}px`,"--v17-light-height":`${h}px`,"--v17-rim-mask":`url("data:image/svg+xml,${encodeURIComponent(mask)}")`};
       for(const [name,value] of Object.entries(values))if(button.style.getPropertyValue(name)!==value)button.style.setProperty(name,value);
       if(button.dataset.v17LightPathReady!=="true")button.dataset.v17LightPathReady="true";
     }

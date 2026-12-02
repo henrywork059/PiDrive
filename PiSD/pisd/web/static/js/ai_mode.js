@@ -554,7 +554,8 @@
     overlayEnabled = Boolean(enabled);
     if (els.aiPreviewFrame) els.aiPreviewFrame.classList.toggle('mdrv-overlay-enabled', overlayEnabled);
     if (els.aiOverlayToggle) {
-      els.aiOverlayToggle.textContent = (document.body.dataset.pisdV17 === 'ai' ? 'Actual guide: ' : 'Overlay: ') + (overlayEnabled ? 'On' : 'Off');
+      const label = els.aiOverlayToggle.querySelector?.('[data-v17-guide-label]') || els.aiOverlayToggle;
+      label.textContent = (document.body.dataset.pisdV17 === 'ai' ? 'Actual guide: ' : 'Overlay: ') + (overlayEnabled ? 'On' : 'Off');
       els.aiOverlayToggle.setAttribute('aria-pressed', overlayEnabled ? 'true' : 'false');
       els.aiOverlayToggle.dataset.state = overlayEnabled ? 'on' : 'off';
     }

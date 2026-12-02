@@ -120,6 +120,15 @@ class AIBrowserScenario(unittest.TestCase):
                                 expect(selected.locator('.v17-mode-particle-teal')).to_have_css('animation-name','v17-active-outline-light')
                                 expect(selected.locator('.v17-mode-particle-amber')).to_have_css('animation-delay','-1.25s')
                                 expect(selected.locator('.v17-mode-particle-teal')).to_have_css('animation-duration','2.5s')
+                                expect(selected.locator('.v17-mode-rim-particle')).to_have_count(2)
+                                expect(selected.locator('.v17-mode-rim-teal')).to_have_css('animation-name','v17-active-outline-light')
+                                expect(selected.locator('.v17-mode-rim-amber')).to_have_css('animation-delay','-1.25s')
+                                expect(selected.locator('.v17-mode-rim-teal')).to_have_css('animation-duration','2.5s')
+                                self.assertTrue(selected.evaluate("""el=>{
+                                    const rim=el.querySelector('.v17-mode-rim'),a=el.querySelector('.v17-mode-particle-teal'),b=rim.querySelector('.v17-mode-rim-teal');
+                                    return getComputedStyle(rim).maskImage!=='none'&&getComputedStyle(rim).opacity==='1'&&
+                                        Math.abs(b.getBoundingClientRect().width/a.getBoundingClientRect().width-2/3)<.02;
+                                }"""))
                             current = status()["ai"]
                             self.assertEqual(current["qualification_watchdog"]["budget_ns"],200_000_000)
                             self.assertEqual(current["qualification_watchdog"]["state"],"armed")
@@ -137,11 +146,14 @@ class AIBrowserScenario(unittest.TestCase):
                                 self.assertTrue(status()["ai"]["drive_output_enabled"])
                             else:
                                 wait(lambda:not zero(runtime))
+                            shot("active-light-"+mode)
                             record("isolated_mode",mode=mode)
                         shot("manual-release")
                         page.locator("#aiStopAll").click()
                         expect(page.locator("#v17DrivingModeDock [aria-pressed='true']")).to_have_count(0,timeout=15000)
                         self.assertTrue(page.locator("#v17DrivingModeDock .v17-mode-particle").evaluate_all(
+                            "els=>els.length===6&&els.every(el=>getComputedStyle(el).animationName==='none'&&getComputedStyle(el).opacity==='0')"))
+                        self.assertTrue(page.locator("#v17DrivingModeDock .v17-mode-rim-particle").evaluate_all(
                             "els=>els.length===6&&els.every(el=>getComputedStyle(el).animationName==='none'&&getComputedStyle(el).opacity==='0')"))
                         wait(lambda:zero(runtime) and not status()["ai"]["drive_output_enabled"])
                         self.assertFalse(recovery()["journal_blocked"])
@@ -470,10 +482,14 @@ class AIBrowserScenario(unittest.TestCase):
                         if not page.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches"):
                             self.assertEqual(motion_geometry["activation"],"v17-prediction-trace-in")
                         if not page.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches || matchMedia('(forced-colors: active)').matches"):
-                            expect(icon.locator('.v17-prediction-signal path').first).to_have_css('animation-duration','2.5s')
+                            expect(icon.locator('.v17-prediction-signal')).to_have_css('opacity','0')
                             expect(button.locator('.v17-prediction-active-core')).to_have_css('animation-name','v17-active-secondary-core')
+                            expect(button.locator('.v17-secondary-light-face')).to_have_css('animation-name','v17-active-secondary-face')
                             expect(icon.locator('.v17-prediction-terminal').first).to_have_css('animation-name','v17-active-neural-node')
-                            expect(icon.locator('.v17-prediction-continuous path')).to_have_count(4)
+                            expect(icon.locator('.v17-prediction-continuous path')).to_have_count(10)
+                            expect(icon.locator('.v17-prediction-continuous .v17-trace-soft')).to_have_count(5)
+                            expect(icon.locator('.v17-prediction-continuous .v17-trace-core')).to_have_count(5)
+                            expect(icon.locator('.v17-prediction-halos ellipse')).to_have_count(4)
                             expect(icon.locator('.v17-prediction-continuous path').first).to_have_css('animation-name','v17-active-guide-trace')
                             expect(icon.locator('.v17-prediction-continuous path').first).to_have_css('animation-duration','2.5s')
                         guide=page.locator(".v17-manual-prediction-guide")
