@@ -366,3 +366,7 @@ Owner authorized PiSD, PiServer and piTrainer to use version `1.0.0`, followed b
 ## Unified 1.1.0 release candidate (2026-12-01)
 
 Owner selected 1.1.0 as next stable target. The earlier 1.0.0 was never promoted. This is a candidate until all applicable release gates pass; existing rollback baselines and physical restrictions remain. See `docs/roadmaps/RELEASE_1_1_0.md`. Subsequent authorized forward fixes use 1.1.x after acceptance.
+
+## Unified 1.2.0 release candidate (2026-12-02)
+
+Owner selected 1.2.0 as the next stable target. Until release gates pass this remains provisional; no earlier candidate is relabeled stable. Existing launchers, settings, storage, authorization and rollback policy remain intact. See `docs/roadmaps/RELEASE_1_2_0.md`.

@@ -37,7 +37,7 @@ test("preserve safety stop, streaming, AI ownership and version",()=>{
  assert.match(ai,/stopAssistDrive\('ai-assist-hidden'\)/);
  assert.match(ai,/if \(document\.hidden \|\| statusPollInFlight\) return/);
  assert.match(ai,/if \(readinessPollBusy \|\| unifiedModeBusy\) return/);
- const m=version.match(/__version__\s*=\s*"(0\.11|1\.0|1\.1)\.(\d+)"/);assert.ok(m&&((m[1]==='1.0'||m[1]==='1.1')||Number(m[2])>=19));
+ const m=version.match(/__version__\s*=\s*"(0\.11|1\.0|1\.1|1\.2)\.(\d+)"/);assert.ok(m&&((m[1]==='1.0'||m[1]==='1.1'||m[1]==='1.2')||Number(m[2])>=19));
 });
 
 /* Execute the actual shared browser reader with controlled network completion.

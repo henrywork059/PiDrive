@@ -51,8 +51,8 @@ class UserCopyR46(unittest.TestCase):
 
     def test_forward_version_preserves_existing_patcher(self):
         text = source("version.py")
-        app = re.search(r'APP_VERSION\s*=\s*"((?:0\.11|1\.0|1\.1)\.\d+)"', text)
-        patch = re.search(r'PATCH_VERSION\s*=\s*"piTrainer_((?:0_11|1_0|1_1)_\d+)"', text)
+        app = re.search(r'APP_VERSION\s*=\s*"((?:0\.11|1\.0|1\.1|1\.2)\.\d+)"', text)
+        patch = re.search(r'PATCH_VERSION\s*=\s*"piTrainer_((?:0_11|1_0|1_1|1_2)_\d+)"', text)
         self.assertIsNotNone(app)
         self.assertIsNotNone(patch)
         parts = tuple(map(int, app.group(1).split(".")))

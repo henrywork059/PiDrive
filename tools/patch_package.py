@@ -19,6 +19,7 @@ COMPONENTS = {
 V1_BASELINES = {"PiSD": (0, 11, 49), "PiServer": (0, 4, 56), "piTrainer": (0, 11, 36)}
 V1_FAMILY = (1, 0)
 V11_FAMILY = (1, 1)
+V12_FAMILY = (1, 2)
 MANIFEST = "PATCH_MANIFEST.json"
 ROOT_FILES = {"README.md", "AGENTS.md", "UI_DESIGN_TOKENS.md", "requirement.txt",
               "run_camera_settings_diagnostic.py", "run_windows.bat", "run_linux_mac.sh"}
@@ -103,7 +104,7 @@ def version(root, sha, component):
     raw = values[0].replace("_", ".")
     require(re.fullmatch(r"\d+\.\d+\.\d+", raw), "Invalid version marker")
     v = tuple(map(int, raw.split(".")))
-    require(v[:2] in (family, V1_FAMILY, V11_FAMILY), "Wrong version family")
+    require(v[:2] in (family, V1_FAMILY, V11_FAMILY, V12_FAMILY), "Wrong version family")
     if component == "piTrainer":
         patch = [ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign)
                  and any(isinstance(t, ast.Name) and t.id == "PATCH_VERSION" for t in n.targets)]
@@ -121,7 +122,8 @@ def authorized_transition(root, component, base, target, old, new):
         return False
     legacy_to_v1 = old == V1_BASELINES[component] and new == (1, 0, 0)
     v1_to_v11 = old == (1, 0, 0) and new == (1, 1, 0)
-    if not (legacy_to_v1 or v1_to_v11):
+    v11_to_v12 = old == (1, 1, 0) and new == (1, 2, 0)
+    if not (legacy_to_v1 or v1_to_v11 or v11_to_v12):
         return False
     note = blob(root, target, note_path(component, new))[0].decode("utf-8")
     previous = ".".join(map(str, old))

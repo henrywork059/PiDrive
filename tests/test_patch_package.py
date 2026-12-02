@@ -314,6 +314,32 @@ class PackageTests(unittest.TestCase):
                 self.assertEqual(package_base(self.root, patched11, c), v11)
                 p.expected(self.root, c, v11, patched11)
                 self.write(c + "/" + marker, self.marker(c, (1, 2, 0)))
+                self.write(p.note_path(c, (1, 2, 0)),
+                           f"Package baseline: {patched11}\nRelease transition: 1.1.1 -> 1.2.0\n")
+                invalid = self.commit("unauthorized source version for 1.2")
+                with self.assertRaisesRegex(ValueError, "Unauthorized"):
+                    p.expected(self.root, c, patched11, invalid)
+                self.git("checkout", "--detach", v11)
+                self.write(c + "/" + marker, self.marker(c, (1, 2, 0)))
+                self.write(p.note_path(c, (1, 2, 0)), f"Package baseline: {v11}\n")
+                bad = self.commit("missing 1.2 transition declaration")
+                with self.assertRaisesRegex(ValueError, "Unauthorized"):
+                    p.expected(self.root, c, v11, bad)
+                self.write(p.note_path(c, (1, 2, 0)),
+                           f"Package baseline: {v11}\nRelease transition: 1.1.0 -> 1.2.0\n")
+                v12 = self.commit("owner-authorized 1.2 candidate")
+                self.assertEqual(package_base(self.root, v12, c), v11)
+                archive = self.root / (c + "-v12.zip")
+                p.build(self.root, c, v11, v12, archive)
+                self.git("checkout", "--detach", v11)
+                self.assertEqual(p.validate(self.root, c, v11, v12, archive)["target_version"], "1.2.0")
+                self.git("checkout", "--detach", v12)
+                self.write(c + "/" + marker, self.marker(c, (1, 2, 1)))
+                self.write(p.note_path(c, (1, 2, 1)), "forward 1.2 patch")
+                patched12 = self.commit("v12 patch")
+                self.assertEqual(package_base(self.root, patched12, c), v12)
+                p.expected(self.root, c, v12, patched12)
+                self.write(c + "/" + marker, self.marker(c, (1, 3, 0)))
                 invalid = self.commit("unauthorized family")
                 with self.assertRaisesRegex(ValueError, "Wrong version family"):
                     p.version(self.root, invalid, c)
