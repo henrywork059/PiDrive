@@ -465,6 +465,15 @@ class AIBrowserScenario(unittest.TestCase):
                         guide=page.locator(".v17-manual-prediction-guide")
                         expect(guide).to_be_visible()
                         self.assertTrue(all(guide.locator("path").evaluate_all("els=>els.map(e=>e.getAttribute('d'))")))
+                        fill=guide.locator('[data-part="surfacePath"]')
+                        expect(fill).to_have_count(1)
+                        self.assertTrue(fill.get_attribute("d"))
+                        self.assertTrue(fill.evaluate("""el=>{
+                            const s=getComputedStyle(el),edge=el.parentElement.querySelector('[data-part="leftPath"]'),e=getComputedStyle(edge);
+                            return el===el.parentElement.firstElementChild && el.getTotalLength()>0 &&
+                                s.fill===e.stroke && s.stroke==='none' && Number(s.fillOpacity)===.18 &&
+                                e.fill==='none' && e.strokeDasharray!=='none';
+                        }"""))
                         self.assertEqual({k:ai.status()[k] for k in tracked},{k:before_ai[k] for k in tracked})
                         with ai._lock:
                             self.assertEqual((ai._manual_correction,ai._manual_correction_at),before_correction)
@@ -648,6 +657,15 @@ class AIBrowserScenario(unittest.TestCase):
                             guide=page.locator(".v17-manual-prediction-guide")
                             expect(guide).to_be_visible(timeout=10000)
                             self.assertTrue(guide.locator('[data-part="centerPath"]').get_attribute("d"))
+                            fill=guide.locator('[data-part="surfacePath"]')
+                            expect(fill).to_have_count(1)
+                            self.assertTrue(fill.get_attribute("d"))
+                            self.assertTrue(fill.evaluate("""el=>{
+                                const s=getComputedStyle(el),edge=el.parentElement.querySelector('[data-part="leftPath"]'),e=getComputedStyle(edge);
+                                return el===el.parentElement.firstElementChild && el.getTotalLength()>0 &&
+                                    s.fill===e.stroke && s.stroke==='none' && Number(s.fillOpacity)===.18 &&
+                                    e.fill==='none' && e.strokeDasharray!=='none';
+                            }"""))
                             self.assertTrue(zero(runtime))
                             self.assertFalse(ai.status()["running"])
                             self.assertFalse(ai.status()["drive_output_enabled"])
