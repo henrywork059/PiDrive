@@ -42,6 +42,10 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         action="store_true",
         help="Print service status JSON and exit without starting Flask.",
     )
+    parser.add_argument("--diagnostics-only", action="store_true",
+                        help="Start stationary Settings Diagnostics without driving routes or physical motor hardware.")
+    parser.add_argument("--diagnostics-physical-camera", action="store_true",
+                        help="Use only the physical camera in diagnostics-only mode; no motor hardware.")
     return parser.parse_args(argv)
 
 
@@ -65,6 +69,11 @@ def build_status_for_cli(hardware_enabled: bool) -> dict:
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(sys.argv[1:] if argv is None else argv)
 
+    if ((args.diagnostics_physical_camera and not args.diagnostics_only)
+            or (args.diagnostics_only and (args.hardware or args.status_only or args.experimental_physical_overlay))):
+        print("Diagnostics-only is mutually exclusive with hardware driving, status-only and experimental overlay.", file=sys.stderr)
+        return 2
+
     if args.experimental_physical_overlay and (not args.hardware or args.status_only):
         print("Experimental physical overlay preview requires --hardware in web server mode.", file=sys.stderr)
         return 2
@@ -75,7 +84,8 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         validate_bind_host(args.host)
-        app = create_app(hardware_enabled=args.hardware, experimental_physical_overlay=args.experimental_physical_overlay)
+        app = create_app(hardware_enabled=args.hardware, experimental_physical_overlay=args.experimental_physical_overlay,
+                         diagnostics_only=args.diagnostics_only, diagnostics_physical_camera=args.diagnostics_physical_camera)
     except RuntimeError as exc:
         reporter = ErrorReporter("launcher")
         report = reporter.report(PiSDErrorCodes.APP_STARTUP_FAILED, f"PiSD startup failed: {exc}", exc=exc)
@@ -83,7 +93,7 @@ def main(argv: list[str] | None = None) -> int:
         print("[PiSD] You can still check service wiring with: python PiSD.py --status-only")
         return 2
 
-    mode = "hardware-enabled" if args.hardware else "simulation-safe"
+    mode = "diagnostics-only" if args.diagnostics_only else ("hardware-enabled" if args.hardware else "simulation-safe")
     print(f"[PiSD] Starting {mode} web sandbox at http://{args.host}:{args.port}")
     app.run(host=args.host, port=args.port, debug=False, threaded=True)
     return 0

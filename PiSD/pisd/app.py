@@ -72,7 +72,25 @@ def create_app(
     qualify_ai_watchdog: bool = False,
     qualify_unified_ai_watchdog: bool = False,
     experimental_physical_overlay: bool = False,
+    diagnostics_only: bool = False,
+    diagnostics_physical_camera: bool = False,
 ):
+    if type(diagnostics_only) is not bool or type(diagnostics_physical_camera) is not bool:
+        raise ValueError("Diagnostic mode flags must be explicit booleans.")
+    if diagnostics_physical_camera and not diagnostics_only:
+        raise ValueError("Physical diagnostic camera requires diagnostics-only mode.")
+    if diagnostics_only:
+        if (hardware_enabled is not False or experimental_physical_overlay or qualify_actuator_recovery
+                or qualify_ai_watchdog or qualify_unified_ai_watchdog
+                or (diagnostics_physical_camera and emulator is not None)
+                or (emulator is not None and runtime_root is None)):
+            raise ValueError("Diagnostics-only cannot coexist with driving or actuator qualification.")
+        from pisd.core.ai06_diagnostics import create_diagnostics_app
+        diagnostic_root = Path(runtime_root).resolve() if runtime_root is not None else PROJECT_ROOT
+        return create_diagnostics_app(diagnostic_root, defaults_path or DEFAULTS_PATH,
+                                      physical_camera=diagnostics_physical_camera, emulator=emulator,
+                                      emulator_frame_port=emulator_frame_port)
+
     if type(experimental_physical_overlay) is not bool or (experimental_physical_overlay and (hardware_enabled is not True or emulator is not None)):
         raise ValueError("Experimental physical overlay preview requires explicit hardware mode and no emulator.")
     if type(qualify_actuator_recovery) is not bool or (qualify_actuator_recovery and (hardware_enabled or runtime_root is None)):
