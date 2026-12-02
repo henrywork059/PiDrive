@@ -199,6 +199,12 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
         state=status();assert not state['running'] and not state['active_session']
         folders=api.get(origin+'/api/recording/items').json()['collections']['recordings']
         item=next(x for x in folders if x['id'].endswith(sid))
+        root=Path(state['root_dir'])
+        folder=Path(item['path'])
+        relative=folder.relative_to(root)
+        assert len(relative.parts)==2 and relative.parts[1]==sid and root.name=='recordings',item
+        assert re.fullmatch(r'\d{4}-\d{2}-\d{2}',relative.parts[0]),relative
+        assert (folder/'frames').is_dir() and all((folder/n).is_file() for n in ('manifest.json','records.jsonl','labels.jsonl'))
         result=api.get(origin+'/api/recording/download.zip',params={'kind':'recording','id':item['id']})
         assert result.ok
         data=result.body();p=output/'v17-m03-recording.zip';p.write_bytes(data)
@@ -209,6 +215,9 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
             rows=[json.loads(x) for x in z.read(labels_name).splitlines()]
             assert rows and len(rows)==manifest['frame_count'] and not manifest['running']
             prefix=labels_name.rsplit('/',1)[0]
+            for name in z.namelist():
+                if not name.endswith('/'):
+                    assert z.read(name)==(folder/name.split('/',1)[1]).read_bytes(),name
             saved_physical=api.get(origin+'/api/settings').json()['settings']['manual_drive']['physical_overlay']
             assert manifest['overlay_settings']['physical_overlay']==saved_physical
             for row in rows:
@@ -236,6 +245,12 @@ def capture_v17_capture(browser,runtime,origin,output,revision):
         expect(page.locator('#v17FileCounts')).to_have_text(f"{len(inventory['collections']['recordings'])} recordings · {len(inventory['collections']['snapshots'])} snapshot folders")
         latest=inventory['last_saved_collection']
         assert latest and latest['kind']=='snapshot',inventory
+        saved=next(x for x in inventory['collections']['snapshots'] if x['id']==latest['id'])
+        saved_folder=Path(saved['path'])
+        rel=saved_folder.relative_to(root)
+        assert len(rel.parts)==2 and rel.parts[0]=='single_captures' and re.fullmatch(r'\d{4}-\d{2}-\d{2}',rel.parts[1]),saved
+        assert any((saved_folder/'frames').glob('*.jpg'))
+        report['checks'].append({'case':'approved_storage_layout','recording_id':relative.as_posix(),'snapshot_id':rel.as_posix(),'root':str(root),'zip_matches_files':True})
         expect(page.locator('#v17FileKind')).to_have_value('snapshot',timeout=15000)
         expect(page.locator('#v17FileSelect')).to_have_value(latest['id'])
         expect(page.locator('#v17FileSummarySize')).not_to_have_text('Not scanned',timeout=15000)

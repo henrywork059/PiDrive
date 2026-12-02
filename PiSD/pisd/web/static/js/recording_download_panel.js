@@ -178,7 +178,7 @@
 
     async function refresh() {
       detailReader?.invalidate();
-      const pending = folderReader.read(v17?'/api/recording/items?view=catalog':undefined);
+      const pending = v17 ? folderReader.read('/api/recording/items?view=catalog') : folderReader.read();
       if(v17)renderOptions();
       else updateDetails();
       setNotice('Refreshing saved folders; actions unavailable until confirmed.','PISD-REC-007');

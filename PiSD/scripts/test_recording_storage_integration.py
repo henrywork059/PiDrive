@@ -122,6 +122,58 @@ class RecordingStorageTests(unittest.TestCase):
         self.assertEqual((legacy/'frames'/'old.jpg').read_bytes(),b'oldjpeg')
         self.assertEqual(self.motor.moves,[])
 
+    def test_capture_path_and_zip_members_match_approved_layout(self):
+        import io
+        import zipfile
+        result=self.svc.capture_once(self.cam,self.motor)
+        self.assertTrue(result['ok'],result)
+        record=result['record']
+        image=Path(record['file'])
+        root=self.root/'recordings'
+        relative=image.relative_to(root)
+        self.assertEqual(relative.parts[0],'single_captures')
+        self.assertRegex(relative.parts[1],r'^\d{4}-\d{2}-\d{2}
+        with patch.object(Path,'iterdir',side_effect=PermissionError(errno.EACCES,'Recording root unreadable')):
+            result=self.svc.list_collections()
+        self.assertFalse(result['ok'])
+        self.assertIn('unreadable',result['message'])
+        self.assertEqual(self.motor.moves,[])
+
+    def test_successful_capture_reports_size_and_preserves_labels(self):
+        result=self.svc.capture_once(self.cam,self.motor,label='safe')
+        self.assertTrue(result['ok'])
+        record=result['record']
+        labels=Path(record['file']).parent.parent/'labels.jsonl'
+        self.assertTrue(labels.exists())
+        self.assertEqual(json.loads(labels.read_text().splitlines()[0])['steering'],0.17)
+        state=self.svc.status()['storage']
+        self.assertGreater(state['session_size_bytes'],0)
+        self.assertEqual(self.motor.moves,[])
+
+if __name__=='__main__':unittest.main()
+)
+        self.assertEqual(relative.parts[2],'frames')
+        self.assertEqual(len(relative.parts),4)
+        self.assertEqual(record['relative_file'],image.relative_to(self.root).as_posix())
+        self.assertEqual(image.read_bytes(),b'fakejpeg')
+        folder=image.parent.parent
+        for name in ('manifest.json','records.jsonl','labels.jsonl'):
+            self.assertTrue((folder/name).is_file(),name)
+        restarted=RecordingService(self.root)
+        inventory=restarted.list_collections(catalog=True)
+        item=inventory['collections']['snapshots'][0]
+        self.assertEqual(item['id'],folder.relative_to(root).as_posix())
+        error,archive,name=restarted.build_collection_zip('snapshot',item['id'])
+        self.assertIsNone(error)
+        with zipfile.ZipFile(io.BytesIO(archive)) as z:
+            self.assertIsNone(z.testzip())
+            for member in z.namelist():
+                if member.endswith('/'):
+                    continue
+                actual=folder/member.split('/',1)[1]
+                self.assertEqual(z.read(member),actual.read_bytes())
+        self.assertEqual(self.motor.moves,[])
+
     def test_unreadable_root_is_not_reported_as_empty_success(self):
         with patch.object(Path,'iterdir',side_effect=PermissionError(errno.EACCES,'Recording root unreadable')):
             result=self.svc.list_collections()
