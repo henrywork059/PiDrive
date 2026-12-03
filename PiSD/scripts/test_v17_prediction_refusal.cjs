@@ -6,6 +6,8 @@ const source=fs.readFileSync(path.join(__dirname,"../pisd/web/static/js/v17_cock
 const start=source.indexOf("  if(predict){"),end=source.indexOf("\n  if(!manual){",start);
 assert.ok(start>=0&&end>start);
 const code=source.slice(start,end);
+const physicalCalibrationGuard=source.match(/const physicalCalibrationUnavailable=[^;]+;/)[0];
+const transition=require("../pisd/web/static/js/v17_transition.js");
 function fixture(){
   function element(){
     const attrs={},classes=new Set(),handlers={},children=[];
@@ -18,16 +20,17 @@ function fixture(){
   }
   const predict=element(),frame=element(),image=element(),cameraNotice=element(),stop=element();
   frame.dataset.previewMode="live";frame.querySelector=()=>element();
-  const win={handlers:{},addEventListener(k,v){this.handlers[k]=v;}};
+  const win={handlers:{},PiSDV17TransitionFactory:transition,addEventListener(k,v){this.handlers[k]=v;}};
   const doc={body:{dataset:{}},hidden:false,createElement:element,createElementNS:element,addEventListener(){}};
   let id=0,requests=0;const timers=new Map();
   const durations=new Map();
   const timer=(fn,ms)=>{timers.set(++id,fn);durations.set(id,ms);return id;};
-  new Function("predict","frame","image","cameraNotice","window","document","manual","unified","byId","MutationObserver","setTimeout","clearTimeout","fetch","AbortController",code)(
-    predict,frame,image,cameraNotice,win,doc,false,true,()=>stop,class{observe(){}disconnect(){}},timer,k=>{timers.delete(k);durations.delete(k);},()=>{requests++;return new Promise(()=>{});},class{signal={};abort(){}});
+  new Function("predict","frame","image","cameraNotice","window","document","manual","unified","byId","MutationObserver","setTimeout","clearTimeout","fetch","AbortController","hardwarePreview",physicalCalibrationGuard+"\n"+code)(
+    predict,frame,image,cameraNotice,win,doc,false,true,()=>stop,class{observe(){}disconnect(){}},timer,k=>{timers.delete(k);durations.delete(k);},()=>{requests++;return new Promise(()=>{});},class{signal={};abort(){}},false);
   return {predict,win,doc,frame,image,stop,timers,durations,requests:()=>requests,click:(trusted=true)=>predict.handlers.click({isTrusted:trusted})};
 }
-const state=(ai={})=>({camera:{running:true},ai_mode:{running:false,drive_output_enabled:false,manual_visual_epoch:1,model_ready:false,model_id:null,...ai}});
+const state=(ai={})=>({ok:true,camera:{running:true},safety:{latched:false},motor:{manual_lease_active:false,last_intended_left:0,last_intended_right:0,last_left:0,last_right:0},ai_mode:{running:false,drive_output_enabled:false,manual_visual_epoch:1,model_ready:false,model_id:null,...ai}});
+const model=(epoch=1)=>state({model_ready:true,model_id:"candidate.onnx",manual_visual_epoch:epoch});
 let f=fixture();
 f.win.PiSDV17ManualPrediction.observe(state(),false);
 assert.equal(f.predict.disabled,false);
@@ -44,6 +47,9 @@ f.win.PiSDV17ManualPrediction.observe(state(),false);assert.ok(f.predict.classes
 for(const fn of [...f.timers.values()])fn();assert.equal(f.predict.classes.has("v17-refused-glow"),false);
 f.click();f.stop.handlers.click();assert.equal(f.predict.classes.has("v17-refused-glow"),false);
 assert.equal(f.timers.size,0);assert.equal(f.requests(),0);
+// No new visual sample is authorized while STOP is pending.
+f.win.PiSDV17ManualPrediction.observe(model(),false);f.click();assert.equal(f.requests(),0);
+f.win.PiSDV17ManualPrediction.completeStop(state(),true);
 f.win.PiSDV17ManualPrediction.observe(state({model_ready:true,model_id:""}),false);f.click();
 assert.equal(f.requests(),0);assert.ok(f.predict.classes.has("v17-refused-glow"));
 f.win.PiSDV17ManualPrediction.observe(state({model_ready:true,model_id:"candidate.onnx"}),false);
@@ -54,12 +60,38 @@ assert.deepEqual([...f.durations.values()],[1500]); // existing timeout, not ext
 f.stop.handlers.click();
 assert.equal(f.predict.dataset.v17PredictionMotion,"idle");assert.equal(f.predict.attrs["aria-busy"],"false");
 assert.equal(f.win.PiSDV17ManualPrediction.isActive(),false);
-f=fixture();
-f.win.PiSDV17ManualPrediction.observe(state({model_ready:true,model_id:"candidate.onnx"}),false);
-f.win.PiSDV17ManualPrediction.resumeAfterStop();
+// Option A retains explicit display intent, never actuator authority.
+assert.equal(f.predict.attrs["aria-pressed"],"true");
+f.win.PiSDV17ManualPrediction.observe(model(2),false);
 assert.equal(f.requests(),1);
+f.win.PiSDV17ManualPrediction.completeStop(model(2),true);
+assert.equal(f.requests(),1); // ACK itself does not start sampling
+f.win.PiSDV17ManualPrediction.observe(model(2),false);
+assert.equal(f.requests(),2);
 assert.equal(f.win.PiSDV17ManualPrediction.isActive(),true);
 f.stop.handlers.click();assert.equal(f.win.PiSDV17ManualPrediction.isActive(),false);
+f.win.PiSDV17ManualPrediction.completeStop(model(3),false);
+f.win.PiSDV17ManualPrediction.observe(model(3),false);
+assert.equal(f.requests(),2);
+assert.equal(f.predict.attrs["aria-pressed"],"false");
+f=fixture();
+f.win.PiSDV17ManualPrediction.observe(model(),false);
+f.stop.handlers.click();
+f.win.PiSDV17ManualPrediction.completeStop(model(2),true);
+f.win.PiSDV17ManualPrediction.observe(model(2),false);
+assert.equal(f.requests(),0); // no intent, no automatic restart
+f.click();assert.equal(f.requests(),1);
+f.stop.handlers.click();
+const moving=model(3);moving.motor.last_left=.2;
+f.win.PiSDV17ManualPrediction.completeStop(moving,true);
+f.win.PiSDV17ManualPrediction.observe(model(3),false);
+assert.equal(f.requests(),1);
+assert.equal(f.predict.attrs["aria-pressed"],"false");
+f.click();assert.equal(f.requests(),2);
+f.stop.handlers.click();f.win.PiSDV17ManualPrediction.cancelStop();
+f.win.PiSDV17ManualPrediction.observe(model(4),false);
+assert.equal(f.requests(),2);
+assert.equal(f.predict.attrs["aria-pressed"],"false");
 f=fixture();f.win.PiSDV17ManualPrediction.observe(state(),true);f.click();
 assert.match(f.predict.title,/connection not confirmed/);assert.equal(f.requests(),0);
 f=fixture();f.doc.body.dataset.v17AIOutputOpen="true";f.win.PiSDV17ManualPrediction.observe(state(),false);assert.equal(f.predict.disabled,true);

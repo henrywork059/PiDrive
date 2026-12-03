@@ -318,9 +318,9 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
         assert abs(raw["throttle"]-.8)<1e-4,raw
         wait(lambda: recording_status()["last_saved_record"].get("motor_state",{}).get("last_command",{}).get("control_source")=="ai")
         shot("ai-drive")
-        # The confirmed-command corridor is now the sole driving guide.
-        # Visual-only prediction is deliberately unavailable during actuation;
-        # raw/safe outputs remain independently observable in backend status.
+        # The confirmed-command corridor and worker raw prediction are
+        # independent display choices. No separate visual inference is
+        # permitted while the driving worker owns inference.
         actual_guide=page.locator(".v17-live-physical-guide")
         actual_toggle=page.locator("#aiOverlayToggle")
         expect(actual_toggle).to_have_attribute("aria-pressed","true")
@@ -341,8 +341,9 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
         page.on("request",track_motion)
         try:
             prediction.click()
-            expect(prediction).to_have_attribute("aria-pressed","false")
-            expect(prediction).to_have_class(re.compile(r"\bv17-refused-glow\b"))
+            expect(prediction).to_have_attribute("aria-pressed","true")
+            expect(prediction).to_have_attribute("data-v17-manual-prediction","shown",timeout=10000)
+            assert ai.status()["visual_prediction_active"] is False
             expect(pad).to_be_hidden()
             page.keyboard.press("ArrowUp")
             page.wait_for_timeout(350)
@@ -351,7 +352,7 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
             assert not zero(runtime)
         finally:page.remove_listener("request",track_motion)
         shot("m07-dual-guide")
-        record("m07_independent_guides",actual_toggle=True,raw_and_safe_distinct=True,visual_refused_during_drive=True,manual_input_blocked_during_drive=True)
+        record("m07_independent_guides",actual_toggle=True,raw_and_safe_distinct=True,worker_raw_display=True,visual_sampler_refused_during_drive=True,manual_input_blocked_during_drive=True)
         # Re-click the active mode to obtain confirmed neutral output before
         # the joystick is restored; no hidden takeover or automatic resume.
         with page.expect_response(lambda r:r.request.method=="POST" and r.url.endswith("/api/control/stop"),timeout=10000) as contextual_stop:
@@ -366,6 +367,12 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
         assert not recording_status()["active_session"]
         assert any(item["id"].endswith(m03_sid) for item in page.request.get(origin+"/api/recording/items").json()["collections"]["recordings"])
         record("contextual_drive_stop",backend_idle=True,drive_output_enabled=False,neutral=True,recording_finalized=True)
+        expect(prediction).to_have_attribute("aria-pressed","true",timeout=10000)
+        expect(prediction).to_have_attribute("data-v17-manual-prediction","shown",timeout=10000)
+        idle();no_pressed_modes()
+        prediction.click()
+        expect(prediction).to_have_attribute("aria-pressed","false")
+        wait(lambda:ai.status()["visual_prediction_active"] is False)
         raw=drive()
         assert abs(raw["throttle"]-.8)<1e-4,raw
         expect(pad).to_be_hidden()
@@ -590,6 +597,8 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
         record("delayed_real_request",status=result.status,neutral=True)
         # Real worker camera stall and explicit rearm; no auto restart.
         drive()
+        prediction.click()
+        expect(prediction).to_have_attribute("data-v17-manual-prediction","shown",timeout=10000)
         assert controller.post("/api/scenarios/camera-fault",base_url=control_origin,json={"active":True}).status_code==200
         wait(lambda: ai.status()["camera_frame_fault_latched"] and zero(runtime) and not ai.status()["running"])
         expect(arm).not_to_be_checked(timeout=10000)
@@ -597,6 +606,7 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
         expect(page.locator("#aiReadyReason")).to_have_attribute("data-v17-header-warning","true")
         expect(page.locator(".v17-readiness .pisd-readiness-reason")).to_have_css("clip-path","none")
         expect(page.locator("#aiReadyReason")).to_be_visible()
+        expect(prediction).to_have_attribute("aria-pressed","false",timeout=10000)
         shot("camera-fault")
         assert controller.post("/api/scenarios/camera-fault",base_url=control_origin,json={"active":False}).status_code==200
         seq=camera.get_jpeg_frame_info()[1]
@@ -615,15 +625,27 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
         expect(arm).not_to_be_checked()
         assert zero(runtime)
         quiet()
+        expect(prediction).to_have_attribute("aria-pressed","false")
         record("camera_fault_explicit_recovery",latched_before_rearm=True,neutral=True,auto_resume=False)
         # Inject actual model inference exception into running real worker.
         drive()
+        prediction.click()
+        expect(prediction).to_have_attribute("data-v17-manual-prediction","shown",timeout=10000)
         with patch.object(ai,"_predict_from_jpeg",side_effect=RuntimeError("V17 test inference fault")):
             wait(lambda: not ai.status()["running"] and zero(runtime))
             expect(arm).not_to_be_checked(timeout=10000)
         quiet()
-        record("model_worker_fault",neutral=True,authority_revoked=True)
+        expect(prediction).to_have_attribute("aria-pressed","false",timeout=10000)
+        record("model_worker_fault",neutral=True,authority_revoked=True,visual_intent_cleared=True)
         drive()
+        stop_all()
+        quiet()
+        expect(prediction).to_have_attribute("aria-pressed","false")
+        # An explicit new selection after fault recovery may survive confirmed
+        # red STOP; no automatic sampling or drive restart from old intent.
+        drive()
+        prediction.click()
+        expect(prediction).to_have_attribute("data-v17-manual-prediction","shown",timeout=10000)
         stop_all()
         quiet()
         expect(prediction).to_have_attribute("aria-pressed","true",timeout=10000)
@@ -631,6 +653,20 @@ def exercise_v17_ai(page, runtime, controller, origin, control_origin, evidence,
         idle()
         shot("explicit-restart-stop")
         record("fresh_restart",neutral_after_stop=True,visual_only_retained=True)
+        # Space STOP must retain the same explicitly selected display while
+        # confirming both independent STOP responses and zero motor output.
+        drive()
+        page.evaluate("document.activeElement?.blur()")
+        with page.expect_response(lambda r:r.request.method=="POST" and r.url.endswith("/api/ai/stop"),timeout=10000) as ai_stop:
+            with page.expect_response(lambda r:r.request.method=="POST" and r.url.endswith("/api/control/stop"),timeout=10000) as control_stop:
+                page.keyboard.press("Space")
+        assert ai_stop.value.ok and ai_stop.value.json()["ai"]["running"] is False
+        neutral_ack(control_stop.value)
+        expect(page.locator("body")).to_have_attribute("data-pisd-v17-transition","confirmed",timeout=15000)
+        expect(prediction).to_have_attribute("aria-pressed","true",timeout=10000)
+        expect(prediction).to_have_attribute("data-v17-manual-prediction","shown",timeout=10000)
+        idle();no_pressed_modes();quiet()
+        record("space_stop_retained_visual",neutral=True,worker_idle=True,visual_only_retained=True)
         # All six directed switches through the real browser and fence.
         full="steering_and_throttle"
         fixed="steering_only"

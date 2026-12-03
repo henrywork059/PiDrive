@@ -289,6 +289,10 @@
       if(svg.hasAttribute("hidden"))visualLighting?.hide();
     },observe(status,offline){
       const ai=status?.ai_mode||status?.ai||{};
+      const previousAI=latestStatus?.ai_mode||latestStatus?.ai||{};
+      // Worker inference failure clears its published timestamp/raw sample.
+      // Do not reinterpret that failed worker as an ordinary idle transition.
+      const workerFailed=(driveSource||previousAI.running===true)&&Boolean(ai.last_error)&&!ai.last_prediction_at_utc;
       latestMotor=status?.motor||{};latestStatus=status;online=!offline;
       const newEpoch=Number.isInteger(ai.manual_visual_epoch)?ai.manual_visual_epoch:null;
       const nextModel=ai.model_id||null;
@@ -302,7 +306,7 @@
       if(unified&&wanted){
         if(!online||document.hidden||status?.safety?.latched===true||status?.unified_ai_fault||
            status?.motor?.actuator_fault_latched===true||status?.motor?.neutral_unconfirmed===true||
-           ai.camera_frame_fault_latched===true||modelChanged||ai.model_ready!==true||
+           ai.camera_frame_fault_latched===true||workerFailed||modelChanged||ai.model_ready!==true||
            (status?.camera?.running!==true&&!restorePending)||cameraNotice.dataset.state==="error"){
           rejectPrediction("Prediction unavailable; enable again after recovery.");
         }else if(stopPending||transitionBusy()){
