@@ -15,7 +15,7 @@ from unittest.mock import patch
 from test_scenarios import ROOT, PiSDRuntime, create_control_app, free_port, wait, zero
 from playwright.sync_api import sync_playwright, expect
 from PIL import Image
-from v17_m02_browser_ai_probe import exercise_v17_ai
+from v17_m02_browser_ai_probe import exercise_v17_ai, wait_for_route_callbacks
 
 sys.path.insert(0, str(ROOT / "piTrainer"))
 from piTrainer.services.data.session_service import list_sessions
@@ -23,6 +23,67 @@ from piTrainer.services.data.record_loader_service import load_records_dataframe
 
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def assert_retained_visual_stop(page, runtime, ai, button, guide):
+    """Exercise pending red STOP and fresh visual-only sampling, never motion."""
+    old_epoch=ai.status()["manual_visual_epoch"]
+    held=[]
+    requests=[]
+    def hold_control(route):
+        held.append((route,route.fetch()))
+    def observe(request):
+        if request.method=="POST" and request.url.endswith((
+            "/api/ai/predict-once","/api/ai/start","/api/control/manual",
+            "/api/ai/manual-throttle","/api/v17/authority/claim"
+        )):
+            requests.append(request.url)
+    page.on("request",observe)
+    page.route("**/api/control/stop",hold_control)
+    try:
+        page.locator("#aiStopAll").click()
+        wait_for_route_callbacks(page,held,timeout_s=10)
+        route,stopped=held.pop()
+        data=stopped.json()
+        assert stopped.ok and data["ok"],data
+        assert data["ai"]["running"] is False and data["ai"]["drive_output_enabled"] is False,data
+        assert data["motor"]["manual_lease_active"] is False,data
+        assert all(abs(float(data["motor"].get(k,1)))<=1e-6 for k in
+                   ("last_intended_left","last_intended_right","last_left","last_right")),data
+        expect(page.locator("body")).to_have_attribute("data-pisd-v17-transition","pending")
+        expect(button).to_have_attribute("aria-pressed","true")
+        expect(button).to_have_attribute("data-v17-prediction-motion","idle")
+        expect(button).to_have_attribute("aria-busy","false")
+        expect(guide).to_be_hidden()
+        assert guide.locator("path").evaluate_all("els=>els.every(e=>!e.getAttribute('d'))")
+        expect(page.locator(".v17-corridor-lighting[data-corridor-kind='visual']")).to_be_hidden()
+        assert zero(runtime) and not ai.status()["running"] and not ai.status()["drive_output_enabled"]
+        requests.clear()
+        # Below the unchanged five-second STOP acknowledgement timeout,
+        # retain the original 1.8-second no-request observation window.
+        page.wait_for_timeout(1800)
+        assert requests==[],requests
+        with page.expect_response(lambda r:r.url.endswith("/api/ai/predict-once") and
+                                  r.request.method=="POST",timeout=15000) as sampled:
+            route.fulfill(response=stopped)
+        result=sampled.value.json()
+        assert result.get("ok") and result.get("visual_only") is True,result
+        assert result["manual_visual_epoch"]>old_epoch,result
+        assert result["manual_visual_epoch"]==ai.status()["manual_visual_epoch"],result
+        expect(page.locator("body")).to_have_attribute("data-pisd-v17-transition","confirmed")
+        expect(button).to_have_attribute("aria-pressed","true")
+        expect(button).to_have_attribute("data-v17-manual-prediction","shown")
+        expect(guide).to_be_visible()
+        assert zero(runtime) and not ai.status()["running"] and not ai.status()["drive_output_enabled"]
+        assert runtime._app.config["pisd_authority_fence"].token is None
+        assert requests and all(r.endswith("/api/ai/predict-once") for r in requests),requests
+        return {"pending_requests":0,"prior_epoch":old_epoch,"fresh_epoch":result["manual_visual_epoch"],
+                "fresh_source_frame_seq":result["source_frame_seq"],"retained_visual_only":True,
+                "neutral":True,"authority_absent":True}
+    finally:
+        page.unroute("**/api/control/stop",hold_control)
+        page.remove_listener("request",observe)
+
 
 class AIBrowserScenario(unittest.TestCase):
     def test_isolated_persistent_recovery_and_three_modes(self):
@@ -700,7 +761,10 @@ class AIBrowserScenario(unittest.TestCase):
                         with page.expect_response(lambda r:r.url.endswith("/api/ai/predict-once") and r.request.method=="POST",timeout=8000):
                             button.click()
                         expect(guide).to_be_visible()
-                        page.locator("#aiStopAll").click()
+                        retained_stop=assert_retained_visual_stop(page,runtime,ai,button,guide)
+                        # The explicit off action, not a confirmed red STOP,
+                        # disables the independent preview and all future samples.
+                        button.click()
                         expect(button).to_have_attribute("aria-pressed","false")
                         expect(guide).to_be_hidden()
                         self.assertTrue(zero(runtime))
@@ -733,7 +797,7 @@ class AIBrowserScenario(unittest.TestCase):
                                 self.assertEqual(label["overlay_settings"]["physical_overlay"],saved_physical)
                                 self.assertEqual(row["overlay_settings"]["physical_overlay"],saved_physical)
                                 with Image.open(io.BytesIO(z.read(prefix+"/"+label["frame"]))) as im:im.verify()
-                        (evidence/"v17-m07-manual-prediction.json").write_text(json.dumps({"revision":os.environ.get("GITHUB_SHA"),"hardware_enabled":False,"raw":data["raw_prediction"],"source_frame_sequences":seqs,"reverse_toggle_check":reverse_toggle_check,"isolated_ai_history":True,"unchanged_motor_command":True,"neutral":zero(runtime),"independent_actual_toggle":True,"off_requests":len(idle_requests),"browser_stop_cancelled":True,"recording_frames":len(labels),"recording_sha256":digest(dest),"screenshot_sha256":screenshots["v17-m07-manual-prediction"]},indent=2))
+                        (evidence/"v17-m07-manual-prediction.json").write_text(json.dumps({"revision":os.environ.get("GITHUB_SHA"),"hardware_enabled":False,"raw":data["raw_prediction"],"source_frame_sequences":seqs,"reverse_toggle_check":reverse_toggle_check,"isolated_ai_history":True,"unchanged_motor_command":True,"neutral":zero(runtime),"independent_actual_toggle":True,"off_requests":len(idle_requests),"browser_stop_cancelled_stale_sample":True,"stop_option_a":retained_stop,"recording_frames":len(labels),"recording_sha256":digest(dest),"screenshot_sha256":screenshots["v17-m07-manual-prediction"]},indent=2))
                         # Deliberately block one visual inference, then exercise
                         # real HTTP handlers on independent Flask clients.
                         import threading
@@ -826,11 +890,11 @@ class AIBrowserScenario(unittest.TestCase):
                             with page.expect_response(lambda r:r.url.endswith("/api/ai/predict-once") and r.request.method=="POST",timeout=15000):
                                 button.click()
                             expect(guide).to_be_visible()
-                            page.locator("#aiStopAll").click()
-                            expect(page.locator("body")).to_have_attribute("data-pisd-v17-transition","confirmed")
+                            stop_evidence=assert_retained_visual_stop(page,runtime,ai,button,guide)
+                            button.click()
                             expect(guide).to_be_hidden()
                             expect(button).to_have_attribute("aria-pressed","false")
-                            expect(button).to_have_attribute("data-v17-prediction-motion","idle")
+                            expect(button).to_have_attribute("data-v17-prediction-motion","deactivate")
                             expect(button).to_have_attribute("aria-busy","false")
                             self.assertTrue(guide.locator("path").evaluate_all("els=>els.every(e=>!e.getAttribute('d'))"))
                             expect(page.locator("#aiOverlayPathSvg")).to_have_attribute("visibility","hidden")
@@ -839,7 +903,7 @@ class AIBrowserScenario(unittest.TestCase):
                             # Confirm neutral physical reference rather than
                             # expecting retired candidate-specific status text.
                             expect(page.locator("#aiPreviewFrame")).to_have_attribute("data-overlay-motion","stopped",timeout=15000)
-                            physical_cases.append({"alias":mode,"visual_only":True,"independent_actual_toggle":True,"stop":True,"neutral":True})
+                            physical_cases.append({"alias":mode,"visual_only":True,"independent_actual_toggle":True,"stop":True,"neutral":True,"stop_option_a":stop_evidence})
                         p=evidence/"v17-physical-driving-candidate.png";page.screenshot(path=str(p),full_page=True)
                         (evidence/"v17-physical-driving-candidate.json").write_text(json.dumps({"revision":os.environ.get("GITHUB_SHA"),"hardware_enabled":False,"manual_raw":True,"ai_raw":True,"legacy_engine_loaded":False,"stop":True,"neutral":zero(runtime),"cases":physical_cases,"screenshot":p.name,"sha256":digest(p)},indent=2))
                         # M04: real generated Keras model via the new workspace.
