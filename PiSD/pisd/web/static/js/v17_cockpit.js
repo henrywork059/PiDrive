@@ -276,6 +276,7 @@
     }
     window.PiSDV17ManualPrediction={stop:()=>suspend(),beginStop,completeStop,
       cancelStop(){if(stopPending){stopPending=false;clear("Prediction paused; enable again explicitly.");}},
+      cancelTransition(){stopPending=false;clear("Prediction transition interrupted; enable again explicitly.");},
       rememberSettingsReturn(){
         try{
           if(unified&&wanted&&!stopPending)sessionStorage.setItem(returnKey,"settings");
@@ -290,9 +291,12 @@
     },observe(status,offline){
       const ai=status?.ai_mode||status?.ai||{};
       const previousAI=latestStatus?.ai_mode||latestStatus?.ai||{};
-      // Worker inference failure clears its published timestamp/raw sample.
-      // Do not reinterpret that failed worker as an ordinary idle transition.
-      const workerFailed=(driveSource||previousAI.running===true)&&Boolean(ai.last_error)&&!ai.last_prediction_at_utc;
+      // Explicit STOP also clears the published timestamp and can retain an
+      // earlier error message. Only a non-transition worker failure is an
+      // inference fault here; hard backend fault latches remain independent.
+      const pausing=stopPending||transitionBusy();
+      const workerFailed=!pausing&&(driveSource||previousAI.running===true)&&
+        Number(ai.loop_consecutive_failures)>0&&Boolean(ai.last_error)&&!ai.last_prediction_at_utc;
       latestMotor=status?.motor||{};latestStatus=status;online=!offline;
       const newEpoch=Number.isInteger(ai.manual_visual_epoch)?ai.manual_visual_epoch:null;
       const nextModel=ai.model_id||null;
@@ -304,12 +308,18 @@
       const modelChanged=modelId!==null&&nextModel!==modelId;
       if(!unified&&active&&(!ready||changed))rejectPrediction("Prediction stopped; enable again explicitly.");
       if(unified&&wanted){
-        if(!online||document.hidden||status?.safety?.latched===true||status?.unified_ai_fault||
-           status?.motor?.actuator_fault_latched===true||status?.motor?.neutral_unconfirmed===true||
-           ai.camera_frame_fault_latched===true||workerFailed||modelChanged||ai.model_ready!==true||
-           (status?.camera?.running!==true&&!restorePending)||cameraNotice.dataset.state==="error"){
-          rejectPrediction("Prediction unavailable; enable again after recovery.");
-        }else if(stopPending||transitionBusy()){
+        let unavailable="";
+        if(!online||document.hidden)unavailable="connection or focus not confirmed";
+        else if(status?.safety?.latched===true||status?.unified_ai_fault||
+                status?.motor?.actuator_fault_latched===true||ai.camera_frame_fault_latched===true)unavailable="safety fault";
+        else if(document.body.dataset.pisdV17Transition==="failed")unavailable="STOP unconfirmed";
+        else if(!pausing&&status?.motor?.neutral_unconfirmed===true)unavailable="neutral output unconfirmed";
+        else if(workerFailed)unavailable="worker inference failed";
+        else if(modelChanged||ai.model_ready!==true)unavailable="model changed or unavailable";
+        else if((status?.camera?.running!==true&&!restorePending)||cameraNotice.dataset.state==="error")unavailable="camera unavailable";
+        if(unavailable){
+          rejectPrediction("Prediction unavailable: "+unavailable+"; enable again after recovery.");
+        }else if(pausing){
           if(active||driveSource)suspend("Prediction paused for safe transition.");
         }else if(ai.running===true){
           if(active)suspend();

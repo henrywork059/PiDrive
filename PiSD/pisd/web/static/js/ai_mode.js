@@ -2398,6 +2398,7 @@
           if(verified?.ai?.running!==true||verified.ai.drive_output_enabled!==true||verified.ai.settings?.output_mode!==requested)throw Error("AI driving readback not confirmed");
           notify("AI driving active","good");
         }catch(error){
+          window.PiSDV17ManualPrediction?.cancelTransition();
           // A failed start or interrupted authority claim must not leave
           // a running drive behind. Never automatically retry activation.
           // Emergency STOP already owns neutralization and the pending
