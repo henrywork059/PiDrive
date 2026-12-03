@@ -172,12 +172,15 @@
     // Explicit display intent survives ordinary controller transitions, not faults.
     let wanted=false,driveSource=false,stopPending=false,restorePending=false;
     const returnKey="pisd.v17.visual-prediction.return";
+    let restoreModel=null;
     // Transfer only a display preference through intentional Settings return.
     // No driving state, actuator credentials or authority are restored.
     if(unified){
       try{
-        restorePending=sessionStorage.getItem(returnKey)==="return";
+        const marker=JSON.parse(sessionStorage.getItem(returnKey)||"null");
         sessionStorage.removeItem(returnKey);
+        restorePending=marker?.phase==="return"&&typeof marker.modelId==="string"&&marker.modelId.length>0;
+        restoreModel=restorePending?marker.modelId:null;
       }catch(_){}
       if(restorePending){wanted=true;predict.setAttribute("aria-pressed","true");}
     }
@@ -202,7 +205,7 @@
       predict.classList.add("v17-refused-glow");refusalTimer=setTimeout(cancelRefusal,unified?2000:1100);
     }
     function clear(reason="",explicit=false,preserve=false){
-      if(!preserve){wanted=false;restorePending=false;}
+      if(!preserve){wanted=false;restorePending=false;restoreModel=null;}
       driveSource=false;
       const wasShown=predict.dataset.v17ManualPrediction==="shown";
       cancelRefusal();
@@ -279,7 +282,8 @@
       cancelTransition(){stopPending=false;clear("Prediction transition interrupted; enable again explicitly.");},
       rememberSettingsReturn(){
         try{
-          if(unified&&wanted&&!stopPending)sessionStorage.setItem(returnKey,"settings");
+          if(unified&&wanted&&!stopPending&&online&&modelId)
+            sessionStorage.setItem(returnKey,JSON.stringify({phase:"settings",modelId}));
           else sessionStorage.removeItem(returnKey);
         }catch(_){}
       },
@@ -305,7 +309,7 @@
       const hz=Number(ai.settings?.update_hz);
       interval=Math.max(500,Number.isFinite(hz)&&hz>0?1000/hz:500);
       const changed=newEpoch!==epoch||nextModel!==modelId;
-      const modelChanged=modelId!==null&&nextModel!==modelId;
+      const modelChanged=(modelId!==null&&nextModel!==modelId)||(restorePending&&nextModel!==restoreModel);
       if(!unified&&active&&(!ready||changed))rejectPrediction("Prediction stopped; enable again explicitly.");
       if(unified&&wanted){
         let unavailable="";
@@ -314,6 +318,10 @@
                 status?.motor?.actuator_fault_latched===true||ai.camera_frame_fault_latched===true)unavailable="safety fault";
         else if(document.body.dataset.pisdV17Transition==="failed")unavailable="STOP unconfirmed";
         else if(!pausing&&status?.motor?.neutral_unconfirmed===true)unavailable="neutral output unconfirmed";
+        else if(restorePending&&(ai.running!==false||ai.drive_output_enabled!==false||
+                status?.motor?.manual_lease_active!==false||
+                !["last_intended_left","last_intended_right","last_left","last_right"].every(k=>
+                  typeof status?.motor?.[k]==="number"&&Number.isFinite(status.motor[k])&&Math.abs(status.motor[k])<=1e-6)))unavailable="Settings return not confirmed idle";
         else if(workerFailed)unavailable="worker inference failed";
         else if(modelChanged||ai.model_ready!==true)unavailable="model changed or unavailable";
         else if((status?.camera?.running!==true&&!restorePending)||cameraNotice.dataset.state==="error")unavailable="camera unavailable";

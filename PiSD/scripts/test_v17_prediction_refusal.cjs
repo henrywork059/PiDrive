@@ -8,7 +8,7 @@ assert.ok(start>=0&&end>start);
 const code=source.slice(start,end);
 const physicalCalibrationGuard=source.match(/const physicalCalibrationUnavailable=[^;]+;/)[0];
 const transition=require("../pisd/web/static/js/v17_transition.js");
-function fixture(){
+function fixture(marker=null){
   function element(){
     const attrs={},classes=new Set(),handlers={},children=[];
     return {attrs,classes,handlers,children,dataset:{},style:{},hidden:false,disabled:false,
@@ -20,14 +20,16 @@ function fixture(){
   }
   const predict=element(),frame=element(),image=element(),cameraNotice=element(),stop=element();
   frame.dataset.previewMode="live";frame.querySelector=()=>element();
+  const storage=new Map(marker===null?[]:[["pisd.v17.visual-prediction.return",marker]]);
+  const sessionStorage={getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
   const win={handlers:{},PiSDV17TransitionFactory:transition,addEventListener(k,v){this.handlers[k]=v;}};
   const doc={body:{dataset:{}},hidden:false,createElement:element,createElementNS:element,addEventListener(){}};
   let id=0,requests=0;const timers=new Map();
   const durations=new Map();
   const timer=(fn,ms)=>{timers.set(++id,fn);durations.set(id,ms);return id;};
-  new Function("predict","frame","image","cameraNotice","window","document","manual","unified","byId","MutationObserver","setTimeout","clearTimeout","fetch","AbortController","hardwarePreview",physicalCalibrationGuard+"\n"+code)(
-    predict,frame,image,cameraNotice,win,doc,false,true,()=>stop,class{observe(){}disconnect(){}},timer,k=>{timers.delete(k);durations.delete(k);},()=>{requests++;return new Promise(()=>{});},class{signal={};abort(){}},false);
-  return {predict,win,doc,frame,image,stop,timers,durations,requests:()=>requests,click:(trusted=true)=>predict.handlers.click({isTrusted:trusted})};
+  new Function("predict","frame","image","cameraNotice","window","document","manual","unified","byId","MutationObserver","setTimeout","clearTimeout","fetch","AbortController","hardwarePreview","sessionStorage",physicalCalibrationGuard+"\n"+code)(
+    predict,frame,image,cameraNotice,win,doc,false,true,()=>stop,class{observe(){}disconnect(){}},timer,k=>{timers.delete(k);durations.delete(k);},()=>{requests++;return new Promise(()=>{});},class{signal={};abort(){}},false,sessionStorage);
+  return {predict,win,doc,frame,image,stop,timers,durations,storage,requests:()=>requests,click:(trusted=true)=>predict.handlers.click({isTrusted:trusted})};
 }
 const state=(ai={})=>({ok:true,camera:{running:true},safety:{latched:false},motor:{manual_lease_active:false,last_intended_left:0,last_intended_right:0,last_left:0,last_right:0},ai_mode:{running:false,drive_output_enabled:false,manual_visual_epoch:1,model_ready:false,model_id:null,...ai}});
 const model=(epoch=1)=>state({model_ready:true,model_id:"candidate.onnx",manual_visual_epoch:epoch});
@@ -118,4 +120,16 @@ assert.equal(f.requests(),1);assert.equal(f.predict.attrs["aria-pressed"],"false
 f=fixture();f.win.PiSDV17ManualPrediction.observe(state(),true);f.click();
 assert.match(f.predict.title,/connection not confirmed/);assert.equal(f.requests(),0);
 f=fixture();f.doc.body.dataset.v17AIOutputOpen="true";f.win.PiSDV17ManualPrediction.observe(state(),false);assert.equal(f.predict.disabled,true);
+const marker=JSON.stringify({phase:"return",modelId:"candidate.onnx"});
+f=fixture(marker);f.win.PiSDV17ManualPrediction.observe(model(),false);
+assert.equal(f.requests(),1);assert.equal(f.storage.size,0);
+f=fixture(marker);f.win.PiSDV17ManualPrediction.observe(state({model_ready:true,model_id:"other.onnx"}),false);
+assert.equal(f.requests(),0);assert.equal(f.predict.attrs["aria-pressed"],"false");
+f=fixture(marker);const nonneutral=model();nonneutral.motor.last_left=.2;
+f.win.PiSDV17ManualPrediction.observe(nonneutral,false);
+assert.equal(f.requests(),0);assert.equal(f.predict.attrs["aria-pressed"],"false");
+f=fixture(JSON.stringify({phase:"settings",modelId:"candidate.onnx"}));f.win.PiSDV17ManualPrediction.observe(model(),false);
+assert.equal(f.requests(),0);assert.equal(f.storage.size,0);
+f=fixture();f.win.PiSDV17ManualPrediction.observe(model(),false);f.click();f.win.PiSDV17ManualPrediction.rememberSettingsReturn();
+assert.deepEqual(JSON.parse(f.storage.get("pisd.v17.visual-prediction.return")),{phase:"settings",modelId:"candidate.onnx"});
 console.log("V17 prediction refusal fixture passed");

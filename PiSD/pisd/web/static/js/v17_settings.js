@@ -112,6 +112,9 @@
   }
   function show(data,source){lastResponse=data;$("v17SettingsResponse").textContent=JSON.stringify(data,null,2);if(source)$("v17ResponseSource").textContent=source;$("v17ExportDiagnostics").disabled=false;}
   async function api(path,method="GET",body){
+    // Any attempted model mutation, including same-ID reload or replacement,
+    // invalidates the old display intent before a possibly ambiguous response.
+    if(method==="POST"&&["/api/ai/load-model","/api/ai/upload-model","/api/ai/delete-model","/api/camera/stop"].includes(path))clearVisualReturn();
     const headers={};
     if(method==="POST")headers["X-PiSD-Settings-Transaction"]="1";
     if(body!==undefined&&!(body instanceof FormData)){headers["Content-Type"]="application/json";body=JSON.stringify(body);}
@@ -122,7 +125,8 @@
       const data=await r.json();show(data,path);
       if(!r.ok||data.ok===false)throw Object.assign(new Error(data.message||"Backend rejected request"),{payload:data,httpStatus:r.status});
       return data;
-    }finally{if(timer!==null)clearTimeout(timer);}
+    }catch(error){clearVisualReturn();throw error;}
+    finally{if(timer!==null)clearTimeout(timer);}
   }
   function adopt(data){
     if(!data.settings||typeof data.settings!=="object")throw Error("Settings readback missing");
@@ -298,8 +302,11 @@
     if(e.defaultPrevented)return;
     if(a.id==="v17SettingsBack"&&e.type==="click"&&e.button===0&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey){
       try{
-        if(sessionStorage.getItem(visualReturnKey)==="settings")sessionStorage.setItem(visualReturnKey,"return");
-      }catch(_){}
+        const marker=JSON.parse(sessionStorage.getItem(visualReturnKey)||"null");
+        if(marker?.phase==="settings"&&typeof marker.modelId==="string"&&marker.modelId.length>0&&!uncertain)
+          sessionStorage.setItem(visualReturnKey,JSON.stringify({phase:"return",modelId:marker.modelId}));
+        else clearVisualReturn();
+      }catch(_){clearVisualReturn();}
     }else if(a.id!=="v17SettingsBack")clearVisualReturn();
     if(!a.matches("[data-v17-stop-transition='classic']"))return;
     e.preventDefault();

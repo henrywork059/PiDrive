@@ -906,9 +906,23 @@ class AIBrowserScenario(unittest.TestCase):
                             physical_cases.append({"alias":mode,"visual_only":True,"independent_actual_toggle":True,"stop":True,"neutral":True,"stop_option_a":stop_evidence})
                         p=evidence/"v17-physical-driving-candidate.png";page.screenshot(path=str(p),full_page=True)
                         (evidence/"v17-physical-driving-candidate.json").write_text(json.dumps({"revision":os.environ.get("GITHUB_SHA"),"hardware_enabled":False,"manual_raw":True,"ai_raw":True,"legacy_engine_loaded":False,"stop":True,"neutral":zero(runtime),"cases":physical_cases,"screenshot":p.name,"sha256":digest(p)},indent=2))
-                        # M04: real generated Keras model via the new workspace.
-                        page.goto(url+"/settings?layout=v17&return=ai",wait_until="domcontentloaded")
+                        # BR02: exercise the actual guarded Settings/Back journey
+                        # with unchanged and changed model, never restoring drive.
+                        button.click()
+                        expect(button).to_have_attribute("data-v17-manual-prediction","shown",timeout=15000)
+                        original_model=ai.status()["model_id"]
+                        page.get_by_role("link",name="Settings",exact=True).click()
                         expect(page.locator("#v17SettingsStatus")).to_contain_text("Saved settings loaded",timeout=15000)
+                        page.get_by_role("link",name="Back to drive").click()
+                        button=page.get_by_role("button",name="AI prediction only — no motor control")
+                        expect(button).to_have_attribute("data-v17-manual-prediction","shown",timeout=15000)
+                        self.assertEqual(ai.status()["model_id"],original_model)
+                        self.assertTrue(zero(runtime))
+                        self.assertFalse(ai.status()["running"])
+                        self.assertFalse(ai.status()["drive_output_enabled"])
+                        page.get_by_role("link",name="Settings",exact=True).click()
+                        expect(page.locator("#v17SettingsStatus")).to_contain_text("Saved settings loaded",timeout=15000)
+                        # M04: real generated Keras model via the new workspace.
                         page.locator("#v17Models").click()
                         expect(page.locator("#v17ModelSelect option[value='browser_fixture.keras']")).to_have_count(1,timeout=15000)
                         copy=Path(temp)/"m04_copy.keras";copy.write_bytes(fixture.read_bytes())
@@ -923,13 +937,28 @@ class AIBrowserScenario(unittest.TestCase):
                         # Settings to the cockpit. Test the newly uploaded
                         # model through its actual supported journey.
                         expect(page.locator("#v17LoadModel")).to_be_enabled(timeout=30000)
-                        page.get_by_role("link",name="Back to drive").click()
-                        expect(page.locator("body")).to_have_attribute("data-v17-unified","true")
-                        expect(page.locator("#aiPreviewFrame")).to_have_attribute("data-preview-mode","live",timeout=15000)
-                        page.locator("#aiStopAll").click()
-                        expect(page.locator("body")).to_have_attribute("data-pisd-v17-transition","confirmed")
-                        button=page.get_by_role("button",name="AI prediction only — no motor control")
-                        expect(button).to_have_attribute("data-v17-visual-epoch",str(ai.status()["manual_visual_epoch"]),timeout=10000)
+                        unexpected=[]
+                        def observe_return(request):
+                            if request.method=="POST" and request.url.endswith(("/api/ai/predict-once","/api/ai/start","/api/control/manual")):
+                                unexpected.append(request.url)
+                        page.on("request",observe_return)
+                        try:
+                            page.get_by_role("link",name="Back to drive").click()
+                            expect(page.locator("body")).to_have_attribute("data-v17-unified","true")
+                            expect(page.locator("#aiPreviewFrame")).to_have_attribute("data-preview-mode","live",timeout=15000)
+                            page.locator("#aiStopAll").click()
+                            expect(page.locator("body")).to_have_attribute("data-pisd-v17-transition","confirmed")
+                            button=page.get_by_role("button",name="AI prediction only — no motor control")
+                            expect(button).to_have_attribute("data-v17-visual-epoch",str(ai.status()["manual_visual_epoch"]),timeout=10000)
+                            expect(button).to_have_attribute("aria-pressed","false")
+                            expect(page.locator(".v17-manual-prediction-guide")).to_be_hidden()
+                            page.wait_for_timeout(1800)
+                            self.assertEqual(unexpected,[])
+                            self.assertTrue(zero(runtime))
+                            self.assertFalse(ai.status()["running"])
+                            self.assertFalse(ai.status()["drive_output_enabled"])
+                        finally:
+                            page.remove_listener("request",observe_return)
                         expect(button).to_be_enabled()
                         with page.expect_response(lambda r:r.url.endswith("/api/ai/predict-once") and r.request.method=="POST",timeout=30000) as predicted:
                             button.click()
@@ -964,6 +993,7 @@ class AIBrowserScenario(unittest.TestCase):
                         p=evidence/"v17-m04-model-workflow.png";page.screenshot(path=str(p),full_page=True)
                         (evidence/"v17-m04-model-workflow.json").write_text(json.dumps({"revision":os.environ.get("GITHUB_SHA"),
                             "hardware_enabled":False,"upload_load_predict_cancel_delete":True,"original_model_retained":True,
+                            "settings_same_model_retained":True,"settings_changed_model_requires_explicit_enable":True,"unexpected_return_requests":len(unexpected),
                             "screenshot":p.name,"sha256":digest(p)},indent=2))
                         self.assertFalse(page_errors,page_errors)
                     finally:
