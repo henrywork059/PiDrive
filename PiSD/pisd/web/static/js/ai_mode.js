@@ -2184,16 +2184,11 @@
     });
     els.aiStopAll?.addEventListener('click', async () => {
       if(unified){
-        const wasDriving=!readinessOffline&&lastReadinessStatus?.ai_mode?.drive_output_enabled===true;
         const stamp=++unifiedModeEpoch;++unifiedStopEpoch;
         const confirmed=await window.PiSDV17Transition.spaceStop();
         const fresh=await refreshStatus();
-        // STOP retains only the existing visual-only prediction, never a
-        // drive worker or lease. No delayed resume after a newer selection.
-        if(wasDriving&&confirmed&&stamp===unifiedModeEpoch&&!document.hidden&&
-           window.PiSDV17TransitionFactory.neutralAck(fresh)&&fresh.safety?.latched===false&&
-           !fresh.unified_ai_fault&&fresh.motor?.actuator_fault_latched!==true&&fresh.motor?.neutral_unconfirmed!==true)
-          window.PiSDV17ManualPrediction?.resumeAfterStop();
+        if(stamp===unifiedModeEpoch)
+          window.PiSDV17ManualPrediction?.completeStop(fresh,confirmed&&!document.hidden);
         return;
       }
       await stopAI();await api('/api/control/stop', { method: 'POST', body: {} }).catch(() => null);
@@ -2242,7 +2237,13 @@
       aiRunning = false;
       if (els.aiRunMode) els.aiRunMode.textContent = 'stopped';
       log('Space STOP shortcut sent.', { source: 'global_space_stop' });
-      setTimeout(() => refreshStatus(), 180);
+      if(!unified)setTimeout(() => refreshStatus(), 180);
+    });
+    window.addEventListener('pisd:v17-stop-confirmed', async event => {
+      if(!unified)return;
+      const stamp=unifiedModeEpoch;
+      const fresh=await refreshStatus();
+      if(stamp===unifiedModeEpoch)window.PiSDV17ManualPrediction?.completeStop(fresh,event.detail?.confirmed===true&&!document.hidden);
     });
     window.addEventListener('pisd:v17-reset-input', () => {
       manualLease.cancel();

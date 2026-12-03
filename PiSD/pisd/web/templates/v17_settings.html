@@ -59,7 +59,7 @@
     <section data-settings-category="{{ category }}" class="st-card" {% if not loop.first %}hidden{% endif %}>
       {% if category != 'Overlays' %}<h2 class="v17-settings-sr-only">{{ category }}</h2>{% endif %}
       {% if category == 'Overlays' %}
-      <div class="v17-overlay-heading"><span id="v17CalNote" class="v17-calibration-note" title="Flat-ground illustration, not measured geometry or collision avoidance.">Physical V1 · Experimental</span><span class="v17-calibration-runtime-note">Unified emulator driving uses this saved calibration. Physical driving retains the existing guide until qualification.</span></div>
+      <div class="v17-overlay-heading"><span id="v17CalNote" class="v17-calibration-note" title="Flat-ground illustration, not measured geometry or collision avoidance.">Physical V1 · Experimental</span><span class="v17-calibration-runtime-note">Unified emulator driving and explicitly enabled experimental physical preview use this saved calibration. Without physical preview authorization the unified hardware guide is unavailable; no legacy calibration is substituted.</span></div>
       <div class="v17-calibration-layout" id="v17Calibration">
         <div class="v17-calibration-preview">
           <div class="v17-preview-panel">

@@ -42,7 +42,8 @@
     // Use the same generation fence and pending-motion drain as guarded
     // navigation so Space cannot be followed by a late start after STOP.
     if (v17AI && typeof window.PiSDV17Transition?.spaceStop === 'function') {
-      await window.PiSDV17Transition.spaceStop();
+      const confirmed=await window.PiSDV17Transition.spaceStop();
+      window.dispatchEvent(new CustomEvent("pisd:v17-stop-confirmed",{detail:{confirmed}}));
       return;
     }
     if (window.location.pathname === '/ai-mode' || v17AI) {

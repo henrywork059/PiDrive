@@ -9,6 +9,9 @@
   const physicalCandidate=document.body.dataset.v17PhysicalCandidate==="true";
   const hardwarePreview=physicalCandidate&&document.body.dataset.v17PhysicalHardwarePreview==="true";
   const usesPhysical=status=>physicalCandidate||unified&&status?.runtime_mode==="emulator";
+  const physicalCalibrationUnavailable=status=>unified&&status?.runtime_mode==="hardware"&&!hardwarePreview;
+  const legacyOverlayDefaults={path_length_scale:1,curve_strength:3.35,opacity:.94,path_width_scale:.34,turn_rate_visual_scale:2.2};
+  const legacyCalibration=status=>({...legacyOverlayDefaults,...(status?.settings?.manual_drive?.overlay||{})});
   function freshPhysicalCamera(status){
     const age=Date.now()-Date.parse(status?.camera?.last_frame_at||"");
     return status?.camera?.running===true&&Number.isFinite(age)&&age>=-1000&&age<=2500;
@@ -166,6 +169,9 @@
     predict.setAttribute("aria-describedby",notice.id);
     let generation=0,nextTimer=null,requestTimer=null,expiryTimer=null,latestMotor={},latestStatus=null,online=false,controller=null;
     let active=false,epoch=null,modelId=null,lastSeq=0,interval=500,ready=false,guideVisible=true,movingReverse=false;
+    // Explicit display intent survives ordinary controller transitions, not faults.
+    let wanted=false,driveSource=false,stopPending=false;
+    const transitionBusy=()=>document.body.dataset.v17AIOutputOpen==="true"||document.body.dataset.v17AIActivationPending==="true"||["locked","pending","failed"].includes(document.body.dataset.pisdV17Transition);
     function refusalReason(){
       const ai=latestStatus?.ai_mode||latestStatus?.ai||{};
       if(!online)return "Prediction unavailable: connection not confirmed.";
@@ -185,7 +191,9 @@
       void predict.offsetWidth;
       predict.classList.add("v17-refused-glow");refusalTimer=setTimeout(cancelRefusal,unified?2000:1100);
     }
-    function clear(reason="",explicit=false){
+    function clear(reason="",explicit=false,preserve=false){
+      if(!preserve)wanted=false;
+      driveSource=false;
       const wasShown=predict.dataset.v17ManualPrediction==="shown";
       cancelRefusal();
       if(unified){
@@ -196,7 +204,7 @@
       controller?.abort();controller=null;lastSeq=0;
       svg.setAttribute("hidden","");visualLighting?.hide();
       for(const p of svg.querySelectorAll("path"))p.setAttribute("d","");predict.dataset.v17ManualPrediction="off";
-      predict.setAttribute("aria-pressed","false");message(reason);
+      predict.setAttribute("aria-pressed",String(unified&&wanted));message(reason);
     }
     function confirmPrediction(){
       // Only the first validated response starts motion. Later samples never
@@ -207,51 +215,32 @@
       }
       predict.dataset.v17ManualPrediction="shown";
     }
-    window.PiSDV17ManualPrediction={stop:()=>clear(),resumeAfterStop:()=>{if(unified&&!active)startVisual();},isActive:()=>active,hasPending:()=>Boolean(controller),setVisible(value){
-      guideVisible=Boolean(value);
-      const hasPath=[...svg.querySelectorAll("path")].some(p=>Boolean(p.getAttribute("d")));
-      svg.toggleAttribute("hidden",!active||!guideVisible||!hasPath||movingReverse);
-      if(svg.hasAttribute("hidden"))visualLighting?.hide();
-    },observe(status,offline){
-      const ai=status?.ai_mode||status?.ai||{};
-      latestMotor=status?.motor||{};latestStatus=status;online=!offline;
-      const newEpoch=Number.isInteger(ai.manual_visual_epoch)?ai.manual_visual_epoch:null;
-      const nextModel=ai.model_id||null;
-      ready=online&&status?.camera?.running===true&&ai.model_ready===true&&
-        ai.running===false&&ai.drive_output_enabled===false&&!ai.camera_frame_fault_latched&&newEpoch!==null&&typeof nextModel==="string"&&nextModel.length>0;
-      const hz=Number(ai.settings?.update_hz);
-      interval=Math.max(500,Number.isFinite(hz)&&hz>0?1000/hz:500);
-      if(active&&(!ready||newEpoch!==epoch||nextModel!==modelId))rejectPrediction("Prediction stopped; enable again explicitly.");
-      // Idle visual-only button remains actionable for refusal feedback;
-      // transaction lock and readiness checks still prevent any request.
-      if(unified)predict.disabled=document.body.dataset.v17AIOutputOpen==="true"||document.body.dataset.v17AIActivationPending==="true";
-      epoch=newEpoch;modelId=nextModel;
-      // Public diagnostic readback only; no authority credential.
-      predict.dataset.v17VisualEpoch=online&&newEpoch!==null?String(newEpoch):"unknown";
-    }};
-    async function sample(stamp){
-      if(!active||stamp!==generation)return;
-      if(!ready||!online||document.hidden||frame.dataset.previewMode!=="live"||cameraNotice.dataset.state==="error"){rejectPrediction("Prediction unavailable; enable again explicitly.");return;}
-      controller=new AbortController();
-      requestTimer=setTimeout(()=>rejectPrediction("Prediction timed out; enable again explicitly."),1500);
-      try{
-        const res=await fetch("/api/ai/predict-once",{method:"POST",headers:{"Content-Type":"application/json","X-PiSD-Manual-Visual-Prediction":"1"},body:"{}",signal:controller.signal});
-        const data=await res.json();if(stamp!==generation||!active)return;
-        const raw=data.raw_prediction;
-        if(res.ok&&data.ok&&data.visual_only===true&&data.manual_visual_epoch!==epoch){
-          rejectPrediction("Prediction stale: AI state changed; enable again after status readback.");return;
-        }
-        if(!res.ok||!data.ok||data.visual_only!==true||data.model_id!==modelId||
-           !Number.isInteger(data.source_frame_seq)||data.source_frame_seq<=lastSeq||
-           ![raw?.steering,raw?.throttle].every(x=>typeof x==="number"&&Number.isFinite(x)&&Math.abs(x)<=1)){
-          rejectPrediction(data.message||"Prediction stale or unavailable; enable again explicitly.");return;
-        }
-        clearTimeout(requestTimer);controller=null;lastSeq=data.source_frame_seq;
-        const physical=usesPhysical(latestStatus);
+    function suspend(reason=""){clear(reason,false,unified&&wanted);}
+    function beginStop(){
+      if(!unified){clear();return;}
+      stopPending=true;suspend("Waiting for STOP confirmation.");
+    }
+    function completeStop(status,confirmed){
+      if(!unified||!stopPending)return;
+      stopPending=false;
+      const ai=status?.ai_mode||status?.ai,physical=status?.hardware_requested===true;
+      if(!confirmed||!window.PiSDV17TransitionFactory.neutralAck({...status,ai})||
+         status?.safety?.latched!==false||status?.unified_ai_fault||
+         status?.motor?.actuator_fault_latched===true||status?.motor?.neutral_unconfirmed===true||
+         (physical&&!window.PiSDV17TransitionFactory.physicalMotorVerified(status.motor))){
+        clear("STOP or neutral output unconfirmed; prediction disabled.");return;
+      }
+      // Only a subsequent valid observation can start visual-only sampling.
+    }
+    function renderPrediction(raw,status){
+      if(physicalCalibrationUnavailable(status)){
+        rejectPrediction("Physical V1 requires explicit experimental hardware preview; legacy guide not substituted.");return false;
+      }
+        const physical=usesPhysical(status);
         if(physical){
-          if(!freshPhysicalCamera(latestStatus)){rejectPrediction("Prediction unavailable: camera frame stale or unconfirmed.");return;}
-          const g=window.PiSDV17LivePhysical.project(latestStatus,image.naturalWidth,image.naturalHeight,raw,false,hardwarePreview);
-          if(!g.ok){rejectPrediction(g.reason||"Prediction unavailable.");return;}
+          if(!freshPhysicalCamera(status)){rejectPrediction("Prediction unavailable: camera frame stale or unconfirmed.");return false;}
+          const g=window.PiSDV17LivePhysical.project(status,image.naturalWidth,image.naturalHeight,raw,false,hardwarePreview);
+          if(!g.ok){rejectPrediction(g.reason||"Prediction unavailable.");return false;}
           // A genuine off-frame prediction is not a failed inference.
           movingReverse=g.previewKind==="reverse";
           for(const p of svg.querySelectorAll("path")){
@@ -263,15 +252,84 @@
           confirmPrediction();
           message(g.previewKind==="unavailable"?"AI prediction: trajectory outside camera view.":movingReverse?"AI prediction: reverse guide hidden.":g.previewKind==="reference"?"AI prediction reference, not motor command.":"AI prediction (raw model, not motor command).");
         }else{
-          const fixed={path_length_scale:1,curve_strength:3.35,opacity:.94,path_width_scale:.34,turn_rate_visual_scale:2.2};
-          const g=window.PiSDOverlayGeometry.roadGuideGeometry({...raw,settings:fixed,defaults:fixed,motorSettings:latestMotor});
+          const fixed=legacyOverlayDefaults,calibration=legacyCalibration(status);
+          const opacity=Math.max(0,Math.min(1,Number(calibration.opacity)));
+          const g=window.PiSDOverlayGeometry.roadGuideGeometry({...raw,settings:calibration,defaults:fixed,motorSettings:status?.motor||{}});
           movingReverse=g.movingReverse===true;
-          for(const p of svg.querySelectorAll("path"))p.setAttribute("d",g[p.dataset.part]);
-          svg.toggleAttribute("hidden",!guideVisible||movingReverse);
-          visualLighting?.update({color:"amber",visible:!svg.hasAttribute("hidden"),forward:raw.throttle>=.02&&freshPhysicalCamera(latestStatus),opacity:1,surfaceAlpha:.18});
+          for(const p of svg.querySelectorAll("path")){p.setAttribute("d",g[p.dataset.part]);p.style.opacity=String(opacity);}
+          svg.toggleAttribute("hidden",!guideVisible||movingReverse||opacity===0);
+          visualLighting?.update({color:"amber",visible:!svg.hasAttribute("hidden"),forward:raw.throttle>=.02&&freshPhysicalCamera(status),opacity,surfaceAlpha:opacity*.18});
           confirmPrediction();
           message(g.movingReverse?"AI prediction: reverse guide hidden.":"AI prediction (raw model, not motor command).");
         }
+      return true;
+    }
+    window.PiSDV17ManualPrediction={stop:()=>suspend(),beginStop,completeStop,isActive:()=>active||driveSource,hasPending:()=>Boolean(controller),setVisible(value){
+      guideVisible=Boolean(value);
+      const hasPath=[...svg.querySelectorAll("path")].some(p=>Boolean(p.getAttribute("d")));
+      svg.toggleAttribute("hidden",!(active||driveSource)||!guideVisible||!hasPath||movingReverse);
+      if(svg.hasAttribute("hidden"))visualLighting?.hide();
+    },observe(status,offline){
+      const ai=status?.ai_mode||status?.ai||{};
+      latestMotor=status?.motor||{};latestStatus=status;online=!offline;
+      const newEpoch=Number.isInteger(ai.manual_visual_epoch)?ai.manual_visual_epoch:null;
+      const nextModel=ai.model_id||null;
+      ready=online&&status?.camera?.running===true&&ai.model_ready===true&&
+        ai.running===false&&ai.drive_output_enabled===false&&!ai.camera_frame_fault_latched&&newEpoch!==null&&typeof nextModel==="string"&&nextModel.length>0;
+      const hz=Number(ai.settings?.update_hz);
+      interval=Math.max(500,Number.isFinite(hz)&&hz>0?1000/hz:500);
+      const changed=newEpoch!==epoch||nextModel!==modelId;
+      if(!unified&&active&&(!ready||changed))rejectPrediction("Prediction stopped; enable again explicitly.");
+      if(unified&&wanted){
+        if(!online||document.hidden||status?.safety?.latched===true||status?.unified_ai_fault||
+           status?.motor?.actuator_fault_latched===true||status?.motor?.neutral_unconfirmed===true||
+           ai.camera_frame_fault_latched===true||ai.model_ready!==true||status?.camera?.running!==true){
+          rejectPrediction("Prediction unavailable; enable again after recovery.");
+        }else if(stopPending||transitionBusy()){
+          if(active||driveSource)suspend("Prediction paused for safe transition.");
+        }else if(ai.running===true){
+          if(active)suspend();
+          const raw=ai.last_raw_prediction;
+          const fresh=Boolean(ai.last_prediction_at_utc)&&Number.isFinite(ai.camera_frame_age_s)&&
+             Number.isFinite(ai.camera_frame_timeout_s)&&ai.camera_frame_age_s<=ai.camera_frame_timeout_s&&
+             [raw?.steering,raw?.throttle].every(x=>typeof x==="number"&&Number.isFinite(x)&&Math.abs(x)<=1);
+          if(fresh&&frame.dataset.previewMode==="live"){
+            driveSource=true;renderPrediction(raw,status);
+          }else if(driveSource)suspend("Waiting for fresh AI prediction.");
+        }else{
+          if((active&&changed)||driveSource)suspend();
+          if(!active&&ready&&ai.visual_prediction_active!==true&&frame.dataset.previewMode==="live"){
+            epoch=newEpoch;modelId=nextModel;startVisual();
+          }
+        }
+      }
+      if(unified)predict.disabled=document.body.dataset.v17AIOutputOpen==="true"||document.body.dataset.v17AIActivationPending==="true";
+      epoch=newEpoch;modelId=nextModel;
+      predict.dataset.v17VisualEpoch=online&&newEpoch!==null?String(newEpoch):"unknown";
+    }};
+    async function sample(stamp){
+      if(!active||stamp!==generation)return;
+      if(!ready||!online||document.hidden||frame.dataset.previewMode!=="live"||cameraNotice.dataset.state==="error"){rejectPrediction("Prediction unavailable; enable again explicitly.");return;}
+      controller=new AbortController();
+      requestTimer=setTimeout(()=>rejectPrediction("Prediction timed out; enable again explicitly."),1500);
+      try{
+        const res=await fetch("/api/ai/predict-once",{method:"POST",headers:{"Content-Type":"application/json","X-PiSD-Manual-Visual-Prediction":"1"},body:"{}",signal:controller.signal});
+        const data=await res.json();if(stamp!==generation||!active)return;
+        const raw=data.raw_prediction;
+        if(unified&&((res.ok&&data.ok&&data.visual_only===true&&data.manual_visual_epoch!==epoch)||
+           data.message==="AI state changed; prediction discarded.")){
+          suspend("Waiting for current AI state.");return;
+        }
+        if(res.ok&&data.ok&&data.visual_only===true&&data.manual_visual_epoch!==epoch){
+          rejectPrediction("Prediction stale: AI state changed; enable again after status readback.");return;
+        }
+        if(!res.ok||!data.ok||data.visual_only!==true||data.model_id!==modelId||
+           !Number.isInteger(data.source_frame_seq)||data.source_frame_seq<=lastSeq||
+           ![raw?.steering,raw?.throttle].every(x=>typeof x==="number"&&Number.isFinite(x)&&Math.abs(x)<=1)){
+          rejectPrediction(data.message||"Prediction stale or unavailable; enable again explicitly.");return;
+        }
+        clearTimeout(requestTimer);controller=null;lastSeq=data.source_frame_seq;
+        if(!renderPrediction(raw,latestStatus))return;
         clearTimeout(expiryTimer);expiryTimer=setTimeout(()=>rejectPrediction("Prediction expired; enable again explicitly."),1500);
         // Schedule only after completion. At most 2 requests/sec, also
         // respect a lower configured AI rate. No catch-up or retry bursts.
@@ -280,19 +338,28 @@
     }
     function startVisual(){
       if(!ready||!online||frame.dataset.previewMode!=="live"||cameraNotice.dataset.state==="error"||document.hidden||document.body.dataset.v17AIOutputOpen==="true"||document.body.dataset.v17AIActivationPending==="true"){rejectPrediction(refusalReason());return;}
-      cancelRefusal();active=true;const stamp=++generation;lastSeq=0;
+      cancelRefusal();wanted=true;driveSource=false;active=true;const stamp=++generation;lastSeq=0;
       predict.dataset.v17ManualPrediction="pending";predict.setAttribute("aria-pressed","true");
       if(unified){predict.dataset.v17PredictionMotion="pending";predict.setAttribute("aria-busy","true");}
       message("Starting visual prediction…");void sample(stamp);
     }
     predict.addEventListener("click",event=>{
       if(event.isTrusted!==true)return;
-      if(active){clear("",true);return;}
-      startVisual();
+      if(active||wanted||driveSource){clear("",true);return;}
+      if(unified){
+        const observed=latestStatus?.ai_mode||latestStatus?.ai||{};
+        if(observed.running===true&&online&&!transitionBusy()&&!stopPending){
+          wanted=true;predict.setAttribute("aria-pressed","true");message("Waiting for fresh AI prediction.");
+          window.PiSDV17ManualPrediction.observe(latestStatus,false);return;
+        }
+      }
+      if(!stopPending)startVisual();
     });
-    for(const event of ["pagehide","blur","pisd:space-stop","pisd:v17-reset-input"])window.addEventListener(event,()=>clear());
+    for(const event of ["pagehide","blur"])window.addEventListener(event,()=>clear());
+    window.addEventListener("pisd:space-stop",beginStop);
+    window.addEventListener("pisd:v17-reset-input",()=>{if(!unified)clear();});
     document.addEventListener("visibilitychange",()=>{if(document.hidden)clear();});
-    byId(manual?"mdrvStopTop":"aiStopAll")?.addEventListener("click",()=>clear());
+    byId(manual?"mdrvStopTop":"aiStopAll")?.addEventListener("click",beginStop);
     image.addEventListener("error",()=>{if(active)rejectPrediction("Camera preview unavailable; enable prediction again after recovery.");else clear();});
     const observer=new MutationObserver(()=>{if(frame.dataset.previewMode!=="live")clear();});
     observer.observe(frame,{attributes:true,attributeFilter:["data-preview-mode"]});
@@ -412,6 +479,7 @@
     function render(){
       const ai=last?.ai_mode||last?.ai||{},command=guideCommand(last),raw=ai.last_raw_prediction;
       if(offline||stopBarrier||previewFailed||document.hidden||frame.dataset.previewMode!=="live"||last?.camera?.running!==true){hide();return;}
+      if(physicalCalibrationUnavailable(last)){hide();physicalMessage("Physical V1 calibration requires explicit experimental hardware preview. Legacy guide not substituted.","warning");return;}
       const validCommand=valid(command),reverse=validCommand&&command.throttle<-.02,forward=validCommand&&command.throttle>=.02;
       frame.dataset.overlayMotion=forward?"forward":reverse?"reverse":"stopped";
       label(!validCommand?"Command unavailable":reverse?"Actual reverse guide hidden":forward?"Confirmed command, not measured motion":"Stationary reference, not measured motion",
@@ -445,10 +513,10 @@
       }
       const fresh=ai.running===true&&ai.model_ready===true&&Boolean(ai.last_prediction_at_utc)&&typeof ai.camera_frame_age_s==="number"&&ai.camera_frame_age_s<=ai.camera_frame_timeout_s&&!ai.camera_frame_fault_latched;
       if(!showRaw||!fresh||!valid(raw)||raw.throttle<-.02){rawGuide.setAttribute("hidden","");rawLighting?.hide();return;}
-      const g=window.PiSDOverlayGeometry.roadGuideGeometry({...raw,settings:fixed,defaults:fixed,motorSettings:last.motor});
-      for(const p of rawGuide.querySelectorAll("path"))p.setAttribute("d",g[p.dataset.part]);
-      rawGuide.removeAttribute("hidden");
-      rawLighting?.update({color:"amber",visible:true,forward:raw.throttle>=.02,opacity:1,surfaceAlpha:.18});
+      const g=window.PiSDOverlayGeometry.roadGuideGeometry({...raw,settings:calibration,defaults:fixed,motorSettings:last.motor});
+      for(const p of rawGuide.querySelectorAll("path")){p.setAttribute("d",g[p.dataset.part]);p.style.opacity=String(opacity);}
+      rawGuide.toggleAttribute("hidden",opacity===0);
+      rawLighting?.update({color:"amber",visible:opacity>0,forward:raw.throttle>=.02,opacity,surfaceAlpha:opacity*.18});
     }
     let lastMotorTimestamp=null,paintRequest=null;
     function schedulePaint(){
