@@ -1,5 +1,18 @@
 # PiSD
 
+## Raspberry Pi quick start (update and launch)
+
+After installing PiSD's dependencies and cloning the authorized repository to `~/PiDrive`, stop existing driving processes, physically isolate motor power and supervise the Pi. For routine development testing of the owner-authorized, qualified `main` revision, run:
+
+```bash
+bash ~/PiDrive/run-pisd.sh
+```
+
+Type `YES` at the terminal confirmation. The launcher checks the configured origin, existing processes and port 5050, preserves local work, fast-forwards to fetched `origin/main`, prints the component, source directory, exact commit and Python interpreter, then launches the real `PiSD/PiSD.py --hardware`. It stops on failures instead of launching a stale revision. Use your existing Python environment; no dependencies or systemd services are installed or changed. If the launcher itself changes during the update, run the same command again. The default bind is loopback (`127.0.0.1:5050`); use your existing authorized SSH tunnel. Only when explicitly authorized for experimental physical overlay preview, append `--experimental-physical-overlay`.
+
+This is an operator-run development convenience, not automatic deployment, a CI/release qualification check, or proof of the loaded runtime/physical safety. Verify the intended main SHA against its qualification before testing. The process/port checks are conservative and do not replace physical isolation or detect every possible competing service. No motor authorization or automatic driving resume is granted.
+
+
 ## R48 read-only startup preflight (0.11.21)
 
 The PiSD **front page** now has a collapsed **Startup preflight** with

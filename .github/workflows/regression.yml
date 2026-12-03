@@ -199,6 +199,10 @@ jobs:
         with:
           python-version: '3.11'
       - run: python -m unittest discover -s tests -p test_cross_component_manifests.py -v
+      - name: Verify PiSD quick launcher with disposable Git repositories
+        run: |
+          bash -n run-pisd.sh
+          python -m unittest discover -s tests -p test_run_pisd.py -v
       - name: Verify changed-file patch package integrity
         run: python -m unittest discover -s tests -p test_patch_package.py -v
       - name: Verify actual forward candidate packages in baseline worktrees
