@@ -7,6 +7,10 @@
   const get=(obj,path)=>path.split(".").reduce((v,k)=>v?.[k],obj);
   let confirmed=null, defaults=null, category=new URLSearchParams(location.search).get("category")==="saved"?"Saved Data":"AI Model", busy=false, uncertain=false, lastResponse=null;
   let allowStopNavigation=false, modelListKnown=false;
+  const visualReturnKey="pisd.v17.visual-prediction.return";
+  function clearVisualReturn(){
+    try{sessionStorage.removeItem(visualReturnKey);}catch(_){}
+  }
   const unknown="Unknown";
   const boolText=(v,yes,no)=>v===true?yes:v===false?no:unknown;
   function summary(id,rows){
@@ -291,7 +295,13 @@
       if(!window.confirm("Discard unsaved settings and leave?"))e.preventDefault();
       else {inputs.forEach(el=>fill(el,get(confirmed,el.dataset.field)));render();}
     }
-    if(e.defaultPrevented||!a.matches("[data-v17-stop-transition='classic']"))return;
+    if(e.defaultPrevented)return;
+    if(a.id==="v17SettingsBack"&&e.type==="click"&&e.button===0&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey){
+      try{
+        if(sessionStorage.getItem(visualReturnKey)==="settings")sessionStorage.setItem(visualReturnKey,"return");
+      }catch(_){}
+    }else if(a.id!=="v17SettingsBack")clearVisualReturn();
+    if(!a.matches("[data-v17-stop-transition='classic']"))return;
     e.preventDefault();
     busy=true;render();status("Waiting for backend STOP acknowledgement before opening Classic.");
     try{

@@ -170,7 +170,17 @@
     let generation=0,nextTimer=null,requestTimer=null,expiryTimer=null,latestMotor={},latestStatus=null,online=false,controller=null;
     let active=false,epoch=null,modelId=null,lastSeq=0,interval=500,ready=false,guideVisible=true,movingReverse=false;
     // Explicit display intent survives ordinary controller transitions, not faults.
-    let wanted=false,driveSource=false,stopPending=false;
+    let wanted=false,driveSource=false,stopPending=false,restorePending=false;
+    const returnKey="pisd.v17.visual-prediction.return";
+    // Transfer only a display preference through intentional Settings return.
+    // No driving state, actuator credentials or authority are restored.
+    if(unified){
+      try{
+        restorePending=sessionStorage.getItem(returnKey)==="return";
+        sessionStorage.removeItem(returnKey);
+      }catch(_){}
+      if(restorePending){wanted=true;predict.setAttribute("aria-pressed","true");}
+    }
     const transitionBusy=()=>document.body.dataset.v17AIOutputOpen==="true"||document.body.dataset.v17AIActivationPending==="true"||["locked","pending","failed"].includes(document.body.dataset.pisdV17Transition);
     function refusalReason(){
       const ai=latestStatus?.ai_mode||latestStatus?.ai||{};
@@ -192,7 +202,7 @@
       predict.classList.add("v17-refused-glow");refusalTimer=setTimeout(cancelRefusal,unified?2000:1100);
     }
     function clear(reason="",explicit=false,preserve=false){
-      if(!preserve)wanted=false;
+      if(!preserve){wanted=false;restorePending=false;}
       driveSource=false;
       const wasShown=predict.dataset.v17ManualPrediction==="shown";
       cancelRefusal();
@@ -264,7 +274,15 @@
         }
       return true;
     }
-    window.PiSDV17ManualPrediction={stop:()=>suspend(),beginStop,completeStop,isActive:()=>active||driveSource,hasPending:()=>Boolean(controller),setVisible(value){
+    window.PiSDV17ManualPrediction={stop:()=>suspend(),beginStop,completeStop,
+      cancelStop(){if(stopPending){stopPending=false;clear("Prediction paused; enable again explicitly.");}},
+      rememberSettingsReturn(){
+        try{
+          if(unified&&wanted&&!stopPending)sessionStorage.setItem(returnKey,"settings");
+          else sessionStorage.removeItem(returnKey);
+        }catch(_){}
+      },
+      isActive:()=>active||driveSource,hasPending:()=>Boolean(controller),setVisible(value){
       guideVisible=Boolean(value);
       const hasPath=[...svg.querySelectorAll("path")].some(p=>Boolean(p.getAttribute("d")));
       svg.toggleAttribute("hidden",!(active||driveSource)||!guideVisible||!hasPath||movingReverse);
@@ -279,11 +297,13 @@
       const hz=Number(ai.settings?.update_hz);
       interval=Math.max(500,Number.isFinite(hz)&&hz>0?1000/hz:500);
       const changed=newEpoch!==epoch||nextModel!==modelId;
+      const modelChanged=modelId!==null&&nextModel!==modelId;
       if(!unified&&active&&(!ready||changed))rejectPrediction("Prediction stopped; enable again explicitly.");
       if(unified&&wanted){
         if(!online||document.hidden||status?.safety?.latched===true||status?.unified_ai_fault||
            status?.motor?.actuator_fault_latched===true||status?.motor?.neutral_unconfirmed===true||
-           ai.camera_frame_fault_latched===true||ai.model_ready!==true||status?.camera?.running!==true){
+           ai.camera_frame_fault_latched===true||modelChanged||ai.model_ready!==true||
+           (status?.camera?.running!==true&&!restorePending)||cameraNotice.dataset.state==="error"){
           rejectPrediction("Prediction unavailable; enable again after recovery.");
         }else if(stopPending||transitionBusy()){
           if(active||driveSource)suspend("Prediction paused for safe transition.");
@@ -294,12 +314,12 @@
              Number.isFinite(ai.camera_frame_timeout_s)&&ai.camera_frame_age_s<=ai.camera_frame_timeout_s&&
              [raw?.steering,raw?.throttle].every(x=>typeof x==="number"&&Number.isFinite(x)&&Math.abs(x)<=1);
           if(fresh&&frame.dataset.previewMode==="live"){
-            driveSource=true;renderPrediction(raw,status);
+            restorePending=false;driveSource=true;renderPrediction(raw,status);
           }else if(driveSource)suspend("Waiting for fresh AI prediction.");
         }else{
           if((active&&changed)||driveSource)suspend();
           if(!active&&ready&&ai.visual_prediction_active!==true&&frame.dataset.previewMode==="live"){
-            epoch=newEpoch;modelId=nextModel;startVisual();
+            epoch=newEpoch;modelId=nextModel;restorePending=false;startVisual();
           }
         }
       }
@@ -337,7 +357,8 @@
       }catch(_){if(stamp===generation)rejectPrediction("Prediction unavailable; enable again explicitly.");}
     }
     function startVisual(){
-      if(!ready||!online||frame.dataset.previewMode!=="live"||cameraNotice.dataset.state==="error"||document.hidden||document.body.dataset.v17AIOutputOpen==="true"||document.body.dataset.v17AIActivationPending==="true"){rejectPrediction(refusalReason());return;}
+      if(!ready||!online||frame.dataset.previewMode!=="live"||cameraNotice.dataset.state==="error"||document.hidden||document.body.dataset.v17AIOutputOpen==="true"||document.body.dataset.v17AIActivationPending==="true"||(unified&&(stopPending||transitionBusy()))){rejectPrediction(refusalReason());return;}
+      if(physicalCalibrationUnavailable(latestStatus)){rejectPrediction("Physical V1 requires explicit experimental hardware preview; legacy guide not substituted.");return;}
       cancelRefusal();wanted=true;driveSource=false;active=true;const stamp=++generation;lastSeq=0;
       predict.dataset.v17ManualPrediction="pending";predict.setAttribute("aria-pressed","true");
       if(unified){predict.dataset.v17PredictionMotion="pending";predict.setAttribute("aria-busy","true");}
@@ -361,7 +382,7 @@
     document.addEventListener("visibilitychange",()=>{if(document.hidden)clear();});
     byId(manual?"mdrvStopTop":"aiStopAll")?.addEventListener("click",beginStop);
     image.addEventListener("error",()=>{if(active)rejectPrediction("Camera preview unavailable; enable prediction again after recovery.");else clear();});
-    const observer=new MutationObserver(()=>{if(frame.dataset.previewMode!=="live")clear();});
+    const observer=new MutationObserver(()=>{if(frame.dataset.previewMode!=="live"&&!restorePending)clear();});
     observer.observe(frame,{attributes:true,attributeFilter:["data-preview-mode"]});
     window.addEventListener("pagehide",()=>observer.disconnect());
     window.addEventListener("pageshow",event=>{if(event.persisted)observer.observe(frame,{attributes:true,attributeFilter:["data-preview-mode"]});});
@@ -451,7 +472,7 @@
     toggle?.addEventListener("click",()=>queueMicrotask(render));
     const paths={surfacePath:byId("aiOverlaySurface"),leftPath:byId("aiOverlayPathWide"),rightPath:byId("aiOverlayPathGuide"),centerPath:byId("aiOverlayPath")};
     const legacyLighting=unified?window.PiSDV17CorridorLighting?.attach(actual,{surface:paths.surfacePath,left:paths.leftPath,right:paths.rightPath,center:paths.centerPath},"legacy"):null;
-    const fixed={path_length_scale:1,curve_strength:3.35,opacity:.94,path_width_scale:.34,turn_rate_visual_scale:2.2};
+    const fixed=legacyOverlayDefaults;
     let last=null,offline=true,showRaw=!unified,stopBarrier=false,previewFailed=false;
     function confirmedNeutral(status){
       const motor=status?.motor,ai=status?.ai_mode||status?.ai;
@@ -491,8 +512,7 @@
         return;
       }
       hidePhysical();physicalMessage("");
-      const saved=unified?last?.settings?.manual_drive?.overlay:null;
-      const calibration=saved&&typeof saved==="object"?saved:fixed;
+      const calibration=unified?legacyCalibration(last):fixed;
       const opacity=typeof calibration.opacity==="number"&&Number.isFinite(calibration.opacity)?Math.min(1,Math.max(0,calibration.opacity)):fixed.opacity;
       if(validCommand&&!reverse&&(unified||forward)&&opacity>0&&window.PiSDOverlayGeometry){
         const g=window.PiSDOverlayGeometry.roadGuideGeometry({...command,settings:calibration,defaults:fixed,motorSettings:last.motor});
@@ -722,7 +742,11 @@
       showAuthorityWarning(state==="confirmed"||routineModePause ? "" : message,
         emergencyPending||(unified&&state==="pending"));
     },
-    navigate: url => window.location.assign(url),
+    navigate: url => {
+      if(unified&&new URL(url,location.href).pathname==="/settings")
+        window.PiSDV17ManualPrediction?.rememberSettingsReturn();
+      window.location.assign(url);
+    },
   });
   window.PiSDV17Transition = transition;
   const guardedNavigationMessage = "Use a normal click to let PiSD confirm STOP before switching pages.";
@@ -858,6 +882,7 @@
       if (blockAlternativeNavigation(event)) return;
       event.preventDefault();
       if (link.getAttribute("aria-current") === "page") return;
+      if(unified&&new URL(link.href,location.href).pathname==="/settings")window.PiSDV17ManualPrediction?.stop();
       void transition.switchTo(link.href);
     });
   }

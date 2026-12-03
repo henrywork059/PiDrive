@@ -2189,6 +2189,7 @@
         const fresh=await refreshStatus();
         if(stamp===unifiedModeEpoch)
           window.PiSDV17ManualPrediction?.completeStop(fresh,confirmed&&!document.hidden);
+        else window.PiSDV17ManualPrediction?.cancelStop();
         return;
       }
       await stopAI();await api('/api/control/stop', { method: 'POST', body: {} }).catch(() => null);
@@ -2244,6 +2245,7 @@
       const stamp=unifiedModeEpoch;
       const fresh=await refreshStatus();
       if(stamp===unifiedModeEpoch)window.PiSDV17ManualPrediction?.completeStop(fresh,event.detail?.confirmed===true&&!document.hidden);
+      else window.PiSDV17ManualPrediction?.cancelStop();
     });
     window.addEventListener('pisd:v17-reset-input', () => {
       manualLease.cancel();

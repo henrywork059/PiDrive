@@ -442,3 +442,5 @@ Owner reiterates main integration. Combined candidate 8f7939f775e54d7a824e8527e2
 ## 2026-12-03 — physical cockpit owner feedback (source preparation)
 
 Owner requests BR01–BR04 fixes without testing first; STOP option A approved. Base 4dc0647dd590284adbed73eb91f8c89a8b3ff934; PiSD 1.2.0 unchanged. See [component note](../../PiSD/PATCH_NOTES/V17_PHYSICAL_COCKPIT_FOLLOWUP_20261203.md). BR02/BR03/BR04 source candidate only, physical preview admission unchanged, BR01 BLOCKED by AI06 physical safety gates. No tests, visual, owner acceptance, release, merge or deployment claim. Next: mandatory emulator and combined-source qualification, remaining parity/persistence and separate physical gates.
+
+- Source follow-up: one-shot prediction visibility preference through confirmed Settings/Files and explicit Back to drive; stale/superseded STOP and changed model cancel visual resume. No testing/qualification performed. Existing physical gate preserved.
