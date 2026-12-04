@@ -1,3 +1,5 @@
 # Full existing workflow, including training, validation and export.
 -r requirements-desktop.txt
 tensorflow>=2.15,<2.19
+# Keep the last qualified Keras with NumPy 1.x; 3.16.0 failed model export.
+keras==3.15.1

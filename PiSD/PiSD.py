@@ -42,6 +42,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         action="store_true",
         help="Print service status JSON and exit without starting Flask.",
     )
+    parser.add_argument("--report-ready", action="store_true", help="Report read-only HTTP startup readiness on loopback; does not authorize driving.")
     parser.add_argument("--diagnostics-only", action="store_true",
                         help="Start stationary Settings Diagnostics without driving routes or physical motor hardware.")
     parser.add_argument("--diagnostics-physical-camera", action="store_true",
@@ -78,6 +79,10 @@ def main(argv: list[str] | None = None) -> int:
         print("Experimental physical overlay preview requires --hardware in web server mode.", file=sys.stderr)
         return 2
 
+    if args.report_ready and (args.status_only or args.diagnostics_only or args.host != "127.0.0.1"):
+        print("--report-ready requires ordinary web server mode on 127.0.0.1.", file=sys.stderr)
+        return 2
+
     if args.status_only:
         print(json.dumps(build_status_for_cli(args.hardware), indent=2))
         return 0
@@ -95,7 +100,11 @@ def main(argv: list[str] | None = None) -> int:
 
     mode = "diagnostics-only" if args.diagnostics_only else ("hardware-enabled" if args.hardware else "simulation-safe")
     print(f"[PiSD] Starting {mode} web sandbox at http://{args.host}:{args.port}")
-    app.run(host=args.host, port=args.port, debug=False, threaded=True)
+    if args.report_ready:
+        from pisd.core.launch_readiness import serve_with_readiness
+        serve_with_readiness(app, args.host, args.port, hardware_requested=args.hardware)
+    else:
+        app.run(host=args.host, port=args.port, debug=False, threaded=True)
     return 0
 
 

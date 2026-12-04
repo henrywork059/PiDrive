@@ -25,7 +25,7 @@ jobs:
           cache-dependency-path: |
             .github/workflows/pisd-emulator-scenarios.yml
             PiSD/requirements*.txt
-      - run: python -m pip install -r PiSD/requirements.txt "tensorflow-cpu==2.16.1" "pandas>=2.2,<3" "playwright>=1.50,<2"
+      - run: python -m pip install -r PiSD/requirements.txt "tensorflow-cpu==2.16.1" "keras==3.15.1" "pandas>=2.2,<3" "playwright>=1.50,<2"
       - run: python -m playwright install --with-deps chromium
       - run: python -m compileall -q PiSD/pisd PiSD_Emulator
       - run: node --check PiSD_Emulator/web/assets/scenarios.js

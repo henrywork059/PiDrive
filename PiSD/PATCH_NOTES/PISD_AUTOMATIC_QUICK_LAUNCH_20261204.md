@@ -1,0 +1,7 @@
+# PiSD automatic operator quick launch — 2026-12-04
+
+Owner requests fully automatic one-liner update, start and readiness without typing YES. Base 1a052c519bcf28ada739b7d04bd82e1dcd51f0b0; previous quick-launch #159 and cockpit #158 integrated, four final main workflows PASS and artifact closure recorded in #159 comment 7383611103. Version 1.2.0 unchanged.
+
+QL01 noninteractive normal launch with stdin closed, QL02 guarded update and automatic bounded launcher self-reexec, QL03 actual loopback HTTP readiness with auth respected and failure reporting. Keep existing canonical origin, process/port checks, tracked/local data protection, ancestry and no-force checks. Existing runtime remains a manual safe-stop prerequisite; no automatic kill, actuator command, rearm, driving authorization, power isolation verification or auto-resume. Readiness is not hardware admission. PIN-only mode reports auth gate reachable, service status unverified. Fifteen-second startup probe after binding, 1s socket timeout, existing Werkzeug threaded server with foreground lifecycle; timeout explicitly reported, no automated kill/restart. These are engineering choices, not physical safety deadlines.
+
+Files: root run-pisd.sh, PiSD/PiSD.py, pisd/core/launch_readiness.py, tests/test_run_pisd.py, PiSD/scripts/test_launch_readiness.py, both READMEs, regression registration, handover. Actual candidate CI required; no physical testing, stable promotion, deployment or merge authorization implied.
