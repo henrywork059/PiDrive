@@ -48,8 +48,8 @@ class LaunchTests(unittest.TestCase):
         p.write_text('#!/bin/sh\n'+body+'\n')
         p.chmod(0o755)
 
-    def launch(self, *args, answer='YES'):
-        return subprocess.run(['bash', str(self.repo/'run-pisd.sh'), *args], cwd=self.root, env=self.env, input=answer+'\n', text=True, capture_output=True, timeout=15)
+    def launch(self, *args):
+        return subprocess.run(['bash', str(self.repo/'run-pisd.sh'), *args], cwd=self.root, env=self.env, stdin=subprocess.DEVNULL, text=True, capture_output=True, timeout=15)
 
     def assert_refused(self, result, phrase):
         self.assertNotEqual(result.returncode, 0, result.stdout+result.stderr)
@@ -65,7 +65,7 @@ class LaunchTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
         self.assertEqual(self.git(self.repo, 'rev-parse', 'HEAD'), self.target)
         self.assertEqual(self.git(self.repo, 'branch', '--show-current'), 'main')
-        self.assertEqual((self.repo/'PiSD/launched').read_text(), '--hardware --experimental-physical-overlay')
+        self.assertEqual((self.repo/'PiSD/launched').read_text(), '--hardware --report-ready --experimental-physical-overlay')
         self.assertEqual((data/'keep.txt').read_text(), 'keep')
         self.assertIn(self.target, result.stdout)
 
@@ -86,8 +86,11 @@ class LaunchTests(unittest.TestCase):
         self.probe('ss', 'echo LISTEN')
         self.assert_refused(self.launch(), 'Port 5050')
 
-    def test_cancelled(self):
-        self.assert_refused(self.launch(answer='NO'), 'Cancelled')
+    def test_noninteractive_start(self):
+        result = self.launch()
+        self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
+        self.assertEqual((self.repo/'PiSD/launched').read_text(), '--hardware --report-ready')
+        self.assertNotIn('Type YES', result.stdout)
 
     def test_fetch_failure(self):
         self.git(self.repo, 'config', 'url.'+str(self.upstream)+'.insteadOf', 'unused')
@@ -102,7 +105,14 @@ class LaunchTests(unittest.TestCase):
         with (self.upstream/'run-pisd.sh').open('a') as f:
             f.write('\n# new launcher\n')
         self.git(self.upstream, 'commit', '-am', 'new launcher')
-        self.assert_refused(self.launch(), 'Launcher updated')
+        result = self.launch()
+        self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
+        self.assertIn('restarting launcher checks automatically', result.stdout)
+        self.assertEqual((self.repo/'PiSD/launched').read_text(), '--hardware --report-ready')
+        self.assertEqual(self.git(self.repo, 'rev-parse', 'HEAD'), self.git(self.upstream, 'rev-parse', 'HEAD'))
+
+    def test_invalid_argument(self):
+        self.assert_refused(self.launch('--unexpected'), 'Usage:')
 
 if __name__ == '__main__':
     unittest.main()
